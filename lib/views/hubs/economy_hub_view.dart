@@ -417,7 +417,7 @@ class _EconomyHubViewState extends State<EconomyHubView> {
                   child: _NeonSectionWrapper(
                     isHighlighted: _highlightedSection == 'categories',
                     glowColor: const Color(0xFF8B5CF6),
-                    child: CategoryBreakdownDeck(expenses: expenses, showTitle: false),
+                    child: CategoryBreakdownDeck(expenses: expenses, showTitle: false, allTime: true),
                   ),
                 ),
                 const SizedBox(height: 24),

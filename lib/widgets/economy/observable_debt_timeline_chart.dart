@@ -1,21 +1,59 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:solducci/models/expense.dart';
-import 'package:solducci/models/expense_split.dart';
+import 'package:solducci/models/group.dart';
 import 'package:solducci/service/auth_service.dart';
-import 'package:solducci/service/expense_service_cached.dart';
-import 'package:solducci/theme/app_theme.dart';
+import 'package:solducci/service/expense_service.dart';
+import 'package:solducci/service/group_service_cached.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
+/// Livelli di zoom discreti della timeline
+enum TimelineZoomLevel {
+  months('Mesi'),
+  weeks('Settimane'),
+  days('Giorni'),
+  transactions('Transazioni');
+
+  final String label;
+  const TimelineZoomLevel(this.label);
+}
+
+/// Dati bilaterali del singolo membro a un punto temporale
+class MemberBilateralShare {
+  final String userId;
+  final String displayName;
+  final String? avatarUrl;
+  final double amount; // > 0: deve all'utente (debitore), < 0: l'utente deve a lui (creditore)
+  final double weight; // Proporzione rispetto al totale della polarità (0..1)
+
+  const MemberBilateralShare({
+    required this.userId,
+    required this.displayName,
+    this.avatarUrl,
+    required this.amount,
+    required this.weight,
+  });
+}
+
+/// Snapshot del saldo a un dato punto della timeline
 class ObservableDebtTimelinePoint {
   final DateTime date;
-  final double netBalance; // > 0 credit, < 0 debt, 0 settled
+  final double netBalance; // > 0: credito, < 0: debito, 0: pareggio
+  final Map<String, double> memberBalances; // Debiti/crediti bilaterali per utente
+  final List<MemberBilateralShare> memberShares; // Quote calcolate e ordinate per peso
   final List<Expense> dayExpenses;
+  final String label;
 
   const ObservableDebtTimelinePoint({
     required this.date,
     required this.netBalance,
+    this.memberBalances = const {},
+    this.memberShares = const [],
     required this.dayExpenses,
+    this.label = '',
   });
 
   bool get isCredit => netBalance > 0.001;
@@ -37,100 +75,78 @@ class ObservableDebtTimelineChart extends StatefulWidget {
   State<ObservableDebtTimelineChart> createState() => _ObservableDebtTimelineChartState();
 }
 
-class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChart> {
-  final _expenseService = ExpenseServiceCached();
-  List<ObservableDebtTimelinePoint> _points = [];
+class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChart>
+    with SingleTickerProviderStateMixin {
+  TimelineZoomLevel _zoomLevel = TimelineZoomLevel.days;
+
+  // Cache dei punti per ciascun livello di zoom
+  final Map<TimelineZoomLevel, List<ObservableDebtTimelinePoint>> _zoomPoints = {};
+
+  List<ObservableDebtTimelinePoint> _currentPoints = [];
+  List<ObservableDebtTimelinePoint> _previousPoints = [];
+
+  List<GroupMember> _groupMembers = [];
   bool _isLoading = true;
   int? _selectedIndex;
+
+  // Morphing animation
+  late AnimationController _morphController;
+  late Animation<double> _morphAnimation;
+
+  // Gesture handling
+  double _initialScale = 1.0;
+  double _panOffset = 0.0;
 
   @override
   void initState() {
     super.initState();
-    _computeTimeline();
+    _morphController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 320),
+    );
+    _morphAnimation = CurvedAnimation(
+      parent: _morphController,
+      curve: Curves.easeInOutCubic,
+    );
+    _loadGroupAndCompute();
   }
 
   @override
   void didUpdateWidget(covariant ObservableDebtTimelineChart oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.expenses != widget.expenses || oldWidget.groupId != widget.groupId) {
-      _computeTimeline();
+      _loadGroupAndCompute();
     }
   }
 
-  Future<void> _computeTimeline() async {
+  @override
+  void dispose() {
+    _morphController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadGroupAndCompute() async {
     final currentUserId = AuthService().currentUserId;
     if (currentUserId == null || widget.expenses.isEmpty) {
-      if (mounted) setState(() {
-        _points = [];
-        _isLoading = false;
-      });
+      if (mounted) {
+        setState(() {
+          _currentPoints = [];
+          _isLoading = false;
+        });
+      }
       return;
     }
 
     try {
-      // 1. Pre-calculate bulk balances for all group expenses
-      final balances = await _expenseService.calculateBulkUserBalances(widget.expenses);
-
-      // 2. Sort expenses chronologically (oldest first) to replay history
-      final chronological = List<Expense>.from(widget.expenses)
-        ..sort((a, b) => a.date.compareTo(b.date));
-
-      // 3. Group by calendar day
-      final expensesByDay = <String, List<Expense>>{};
-      final dateObjectsByDay = <String, DateTime>{};
-
-      for (final exp in chronological) {
-        final key = DateFormat('yyyy-MM-dd').format(exp.date);
-        expensesByDay.putIfAbsent(key, () => []).add(exp);
-        dateObjectsByDay.putIfAbsent(key, () => DateTime(exp.date.year, exp.date.month, exp.date.day));
+      if (widget.groupId != null) {
+        _groupMembers = await GroupServiceCached().getGroupMembers(widget.groupId!);
       }
-
-      // 4. Running cumulative balance
-      double runningBalance = 0.0;
-      final points = <ObservableDebtTimelinePoint>[];
-
-      // Initial point before first transaction (starting at 0)
-      if (dateObjectsByDay.isNotEmpty) {
-        final firstDate = dateObjectsByDay.values.first.subtract(const Duration(days: 1));
-        points.add(ObservableDebtTimelinePoint(
-          date: firstDate,
-          netBalance: 0.0,
-          dayExpenses: const [],
-        ));
-      }
-
-      for (final entry in expensesByDay.entries) {
-        final date = dateObjectsByDay[entry.key]!;
-        final dayExpenses = entry.value;
-
-        // Sum net delta of day's expenses
-        for (final exp in dayExpenses) {
-          final expBalance = balances[exp.id] ?? 0.0;
-          runningBalance += expBalance;
-        }
-
-        points.add(ObservableDebtTimelinePoint(
-          date: date,
-          netBalance: runningBalance,
-          dayExpenses: dayExpenses,
-        ));
-      }
-
-      // If last point date is before today, add today's point holding balance
-      final today = DateTime.now();
-      final todayTrunc = DateTime(today.year, today.month, today.day);
-      if (points.isNotEmpty && points.last.date.isBefore(todayTrunc)) {
-        points.add(ObservableDebtTimelinePoint(
-          date: todayTrunc,
-          netBalance: runningBalance,
-          dayExpenses: const [],
-        ));
-      }
+      _buildAllZoomLevels(currentUserId);
 
       if (mounted) {
         setState(() {
-          _points = points;
-          _selectedIndex = points.isNotEmpty ? points.length - 1 : null;
+          _currentPoints = _zoomPoints[_zoomLevel] ?? [];
+          _selectedIndex = _currentPoints.isNotEmpty ? _currentPoints.length - 1 : null;
           _isLoading = false;
         });
       }
@@ -140,14 +156,239 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
     }
   }
 
-  void _onInteraction(Offset localPosition, double width) {
-    if (_points.length < 2 || width <= 0) return;
-    final step = width / (_points.length - 1);
-    final index = (localPosition.dx / step).round().clamp(0, _points.length - 1);
-    if (_selectedIndex != index) {
-      setState(() {
-        _selectedIndex = index;
-      });
+  void _buildAllZoomLevels(String currentUserId) {
+    _zoomPoints.clear();
+
+    // 1. Ordina le spese in ordine cronologico crescente
+    final chronological = List<Expense>.from(widget.expenses)
+      ..sort((a, b) => a.date.compareTo(b.date));
+
+    // Mappa identità membri
+    final memberMap = <String, GroupMember>{
+      for (final m in _groupMembers) m.userId: m,
+    };
+
+    // 2. Calcola i bilanci bilaterali progressivi
+    final runningMemberBalances = <String, double>{
+      for (final m in _groupMembers)
+        if (m.userId != currentUserId) m.userId: 0.0,
+    };
+
+    // Mappatura per ogni spesa cronologica
+    final transactionPoints = <ObservableDebtTimelinePoint>[];
+    final expensesByDay = <String, List<Expense>>{};
+    final dateByDay = <String, DateTime>{};
+
+    for (final exp in chronological) {
+      final paidBy = exp.paidBy ?? exp.userId;
+      final splits = ExpenseService.calculateSplits(
+        expenseId: exp.id,
+        expense: exp,
+        members: _groupMembers,
+      );
+
+      for (final split in splits) {
+        final splitUserId = split['user_id'] as String;
+        final splitAmount = (split['amount'] as num).toDouble();
+
+        if (paidBy == currentUserId && splitUserId != currentUserId) {
+          // L'utente corrente ha anticipato per splitUserId -> credito verso splitUserId
+          runningMemberBalances[splitUserId] =
+              (runningMemberBalances[splitUserId] ?? 0.0) + splitAmount;
+        } else if (paidBy != currentUserId && splitUserId == currentUserId) {
+          // paidBy ha anticipato per l'utente corrente -> debito verso paidBy
+          runningMemberBalances[paidBy] =
+              (runningMemberBalances[paidBy] ?? 0.0) - splitAmount;
+        }
+      }
+
+      final netBalance = runningMemberBalances.values.fold(0.0, (s, b) => s + b);
+      final shares = _buildShares(netBalance, runningMemberBalances, memberMap);
+
+      transactionPoints.add(ObservableDebtTimelinePoint(
+        date: exp.date,
+        netBalance: netBalance,
+        memberBalances: Map.from(runningMemberBalances),
+        memberShares: shares,
+        dayExpenses: [exp],
+        label: exp.description,
+      ));
+
+      final dayKey = DateFormat('yyyy-MM-dd').format(exp.date);
+      expensesByDay.putIfAbsent(dayKey, () => []).add(exp);
+      dateByDay.putIfAbsent(dayKey, () => DateTime(exp.date.year, exp.date.month, exp.date.day));
+    }
+
+    _zoomPoints[TimelineZoomLevel.transactions] = transactionPoints;
+
+    // 3. Costruisci il livello GIORNI (aggregazione a fine giornata)
+    final dayPoints = <ObservableDebtTimelinePoint>[];
+    final runningByDay = <String, double>{};
+
+    for (final entry in expensesByDay.entries) {
+      final date = dateByDay[entry.key]!;
+      final dayExpenses = entry.value;
+
+      // Recupera l'ultimo snapshot del giorno
+      final lastPoint = transactionPoints.lastWhere(
+        (p) => DateFormat('yyyy-MM-dd').format(p.date) == entry.key,
+      );
+
+      dayPoints.add(ObservableDebtTimelinePoint(
+        date: date,
+        netBalance: lastPoint.netBalance,
+        memberBalances: Map.from(lastPoint.memberBalances),
+        memberShares: lastPoint.memberShares,
+        dayExpenses: dayExpenses,
+        label: DateFormat('dd MMM').format(date),
+      ));
+    }
+
+    // Continuità temporale: se non ci sono nuove spese negli ultimi 14 giorni, estendiamo a oggi
+    final today = DateTime.now();
+    final todayTrunc = DateTime(today.year, today.month, today.day);
+    if (dayPoints.isNotEmpty && dayPoints.last.date.isBefore(todayTrunc)) {
+      final last = dayPoints.last;
+      dayPoints.add(ObservableDebtTimelinePoint(
+        date: todayTrunc,
+        netBalance: last.netBalance,
+        memberBalances: Map.from(last.memberBalances),
+        memberShares: last.memberShares,
+        dayExpenses: const [],
+        label: 'Oggi',
+      ));
+    }
+
+    _zoomPoints[TimelineZoomLevel.days] = dayPoints;
+
+    // 4. Costruisci il livello SETTIMANE
+    final weekPoints = <ObservableDebtTimelinePoint>[];
+    final weeksMap = <String, ObservableDebtTimelinePoint>{};
+
+    for (final p in dayPoints) {
+      final weekKey = '${p.date.year}-W${((p.date.difference(DateTime(p.date.year, 1, 1)).inDays) / 7).ceil()}';
+      weeksMap[weekKey] = p;
+    }
+    weekPoints.addAll(weeksMap.values);
+    _zoomPoints[TimelineZoomLevel.weeks] = weekPoints;
+
+    // 5. Costruisci il livello MESI
+    final monthPoints = <ObservableDebtTimelinePoint>[];
+    final monthsMap = <String, ObservableDebtTimelinePoint>{};
+
+    for (final p in dayPoints) {
+      final monthKey = DateFormat('yyyy-MM').format(p.date);
+      monthsMap[monthKey] = p;
+    }
+    monthPoints.addAll(monthsMap.values);
+    _zoomPoints[TimelineZoomLevel.months] = monthPoints;
+  }
+
+  List<MemberBilateralShare> _buildShares(
+    double netBalance,
+    Map<String, double> memberBalances,
+    Map<String, GroupMember> memberMap,
+  ) {
+    final shares = <MemberBilateralShare>[];
+    final isCredit = netBalance > 0.001;
+    final isDebt = netBalance < -0.001;
+
+    if (!isCredit && !isDebt) return shares;
+
+    if (isCredit) {
+      // Chi ti deve soldi (amount > 0)
+      final debtors = memberBalances.entries.where((e) => e.value > 0.001).toList();
+      final totalCredit = debtors.fold(0.0, (s, e) => s + e.value);
+
+      for (final d in debtors) {
+        final member = memberMap[d.key];
+        final name = member?.nickname ?? member?.email?.split('@').first ?? 'Membro';
+        final weight = totalCredit > 0 ? d.value / totalCredit : 0.0;
+        shares.add(MemberBilateralShare(
+          userId: d.key,
+          displayName: name,
+          avatarUrl: member?.avatarUrl,
+          amount: d.value,
+          weight: weight,
+        ));
+      }
+    } else {
+      // A chi devi soldi (amount < 0)
+      final creditors = memberBalances.entries.where((e) => e.value < -0.001).toList();
+      final totalDebt = creditors.fold(0.0, (s, e) => s + e.value.abs());
+
+      for (final c in creditors) {
+        final member = memberMap[c.key];
+        final name = member?.nickname ?? member?.email?.split('@').first ?? 'Membro';
+        final weight = totalDebt > 0 ? c.value.abs() / totalDebt : 0.0;
+        shares.add(MemberBilateralShare(
+          userId: c.key,
+          displayName: name,
+          avatarUrl: member?.avatarUrl,
+          amount: c.value,
+          weight: weight,
+        ));
+      }
+    }
+
+    shares.sort((a, b) => b.weight.compareTo(a.weight));
+    return shares;
+  }
+
+  void _switchZoom(TimelineZoomLevel newLevel) {
+    if (_zoomLevel == newLevel) return;
+
+    HapticFeedback.selectionClick();
+    final nextPoints = _zoomPoints[newLevel] ?? [];
+
+    setState(() {
+      _previousPoints = List.from(_currentPoints);
+      _zoomLevel = newLevel;
+      _currentPoints = nextPoints;
+      _selectedIndex = nextPoints.isNotEmpty ? nextPoints.length - 1 : null;
+    });
+
+    _morphController.forward(from: 0.0);
+  }
+
+  void _handleScaleStart(ScaleStartDetails details) {
+    _initialScale = 1.0;
+  }
+
+  void _handleScaleUpdate(ScaleUpdateDetails details, double width) {
+    if (details.pointerCount >= 2) {
+      // Pinch gesture
+      final scale = details.scale;
+      if (scale > 1.35) {
+        // Zoom in verso maggiore dettaglio
+        if (_zoomLevel == TimelineZoomLevel.months) {
+          _switchZoom(TimelineZoomLevel.weeks);
+        } else if (_zoomLevel == TimelineZoomLevel.weeks) {
+          _switchZoom(TimelineZoomLevel.days);
+        } else if (_zoomLevel == TimelineZoomLevel.days) {
+          _switchZoom(TimelineZoomLevel.transactions);
+        }
+      } else if (scale < 0.70) {
+        // Zoom out verso panoramica
+        if (_zoomLevel == TimelineZoomLevel.transactions) {
+          _switchZoom(TimelineZoomLevel.days);
+        } else if (_zoomLevel == TimelineZoomLevel.days) {
+          _switchZoom(TimelineZoomLevel.weeks);
+        } else if (_zoomLevel == TimelineZoomLevel.weeks) {
+          _switchZoom(TimelineZoomLevel.months);
+        }
+      }
+    } else {
+      // 1 dito: Pan o Scrubbing puntuale
+      if (_currentPoints.length < 2 || width <= 0) return;
+      final step = width / (_currentPoints.length - 1);
+      final index = (details.localFocalPoint.dx / step).round().clamp(0, _currentPoints.length - 1);
+      if (_selectedIndex != index) {
+        HapticFeedback.selectionClick();
+        setState(() {
+          _selectedIndex = index;
+        });
+      }
     }
   }
 
@@ -155,13 +396,13 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
   Widget build(BuildContext context) {
     if (_isLoading) {
       return Container(
-        height: 220,
+        height: 240,
         alignment: Alignment.center,
-        child: const CircularProgressIndicator(color: Color(0xFF8B5CF6), strokeWidth: 2),
+        child: const CircularProgressIndicator(color: Color(0xFF10B981), strokeWidth: 2),
       );
     }
 
-    if (_points.isEmpty) {
+    if (_currentPoints.isEmpty) {
       return Container(
         height: 180,
         margin: const EdgeInsets.symmetric(horizontal: 16),
@@ -173,224 +414,536 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
         ),
         alignment: Alignment.center,
         child: const Text(
-          'Nessuna transazione per costruire la cronologia del debito.',
+          'Nessuna spesa sufficiente per visualizzare la cronologia del debito.',
           style: TextStyle(color: Colors.white54, fontSize: 13),
         ),
       );
     }
 
-    final selectedPoint = (_selectedIndex != null && _selectedIndex! < _points.length)
-        ? _points[_selectedIndex!]
-        : _points.last;
+    final selectedPoint = (_selectedIndex != null && _selectedIndex! < _currentPoints.length)
+        ? _currentPoints[_selectedIndex!]
+        : _currentPoints.last;
+
+    final isCredit = selectedPoint.isCredit;
+    final isDebt = selectedPoint.isDebt;
+
+    // Profilo utente corrente
+    final currentUser = Supabase.instance.client.auth.currentUser;
+    final currentUserName = currentUser?.userMetadata?['full_name'] as String? ??
+        currentUser?.email?.split('@').first ??
+        'Tu';
+    final currentUserAvatar = currentUser?.userMetadata?['avatar_url'] as String?;
+
+    const bannerHeight = 380.0;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Titolo sezione
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 20, vertical: 8),
+        // Intestazione con Selettore Zoom Discreto
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Icon(Icons.timeline_rounded, size: 18, color: Color(0xFF8B5CF6)),
-              SizedBox(width: 8),
-              Text(
-                'Andamento del Debito nel Tempo',
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
-              ),
-            ],
-          ),
-        ),
-
-        // Grafico canvas
-        Container(
-          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          padding: const EdgeInsets.fromLTRB(16, 20, 16, 14),
-          decoration: BoxDecoration(
-            color: const Color(0xFF141418),
-            borderRadius: BorderRadius.circular(24),
-            border: Border.all(color: const Color(0xFF8B5CF6).withOpacity(0.25), width: 1.2),
-            boxShadow: [
-              BoxShadow(
-                color: const Color(0xFF8B5CF6).withOpacity(0.06),
-                blurRadius: 16,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          child: Column(
-            children: [
-              // Indicatori estremi
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              const Row(
                 children: [
-                  const Row(
-                    children: [
-                      Icon(Icons.arrow_upward_rounded, size: 14, color: Color(0xFF10B981)),
-                      SizedBox(width: 4),
-                      Text('CREDITO (Ti devono)', style: TextStyle(color: Color(0xFF10B981), fontSize: 11, fontWeight: FontWeight.bold)),
-                    ],
-                  ),
-                  const Text('Linea di Pareggio (0,00 €)', style: TextStyle(color: Colors.white38, fontSize: 10)),
-                  const Row(
-                    children: [
-                      Icon(Icons.arrow_downward_rounded, size: 14, color: Color(0xFFF59E0B)),
-                      SizedBox(width: 4),
-                      Text('DEBITO (Devi)', style: TextStyle(color: Color(0xFFF59E0B), fontSize: 11, fontWeight: FontWeight.bold)),
-                    ],
+                  Icon(Icons.auto_graph_rounded, size: 18, color: Color(0xFF10B981)),
+                  SizedBox(width: 8),
+                  Text(
+                    'Andamento Debito & Credito',
+                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
                   ),
                 ],
               ),
-              const SizedBox(height: 16),
-
-              // Canvas con GestureDetector
-              SizedBox(
-                height: 180,
-                width: double.infinity,
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
+              // Pills dei livelli di zoom
+              Container(
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  color: Colors.white.withOpacity(0.06),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(color: Colors.white10),
+                ),
+                child: Row(
+                  children: TimelineZoomLevel.values.map((lvl) {
+                    final isSel = _zoomLevel == lvl;
                     return GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTapDown: (details) => _onInteraction(details.localPosition, constraints.maxWidth),
-                      onHorizontalDragUpdate: (details) => _onInteraction(details.localPosition, constraints.maxWidth),
-                      child: CustomPaint(
-                        size: Size(constraints.maxWidth, 180),
-                        painter: _DebtTimelinePainter(
-                          points: _points,
-                          selectedIndex: _selectedIndex,
+                      onTap: () => _switchZoom(lvl),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: isSel ? const Color(0xFF10B981) : Colors.transparent,
+                          borderRadius: BorderRadius.circular(9),
+                        ),
+                        child: Text(
+                          lvl.label,
+                          style: TextStyle(
+                            color: isSel ? Colors.black : Colors.white60,
+                            fontSize: 10.5,
+                            fontWeight: isSel ? FontWeight.bold : FontWeight.w500,
+                          ),
                         ),
                       ),
                     );
-                  },
+                  }).toList(),
                 ),
-              ),
-              const SizedBox(height: 10),
-
-              // Date range footer
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    DateFormat('dd MMM yyyy').format(_points.first.date),
-                    style: const TextStyle(color: Colors.white38, fontSize: 10),
-                  ),
-                  const Text(
-                    'Tocca o trascina per ispezionare',
-                    style: TextStyle(color: Colors.white24, fontSize: 10, fontStyle: FontStyle.italic),
-                  ),
-                  Text(
-                    DateFormat('dd MMM yyyy').format(_points.last.date),
-                    style: const TextStyle(color: Colors.white38, fontSize: 10),
-                  ),
-                ],
               ),
             ],
           ),
         ),
 
-        // Scheda ispezione data osservabile
-        Container(
-          margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: const Color(0xFF1C1C22),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: selectedPoint.isCredit
-                  ? const Color(0xFF10B981).withOpacity(0.3)
-                  : (selectedPoint.isDebt ? const Color(0xFFF59E0B).withOpacity(0.3) : Colors.white10),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.calendar_today_rounded,
-                        size: 14,
-                        color: selectedPoint.isCredit
-                            ? const Color(0xFF10B981)
-                            : (selectedPoint.isDebt ? const Color(0xFFF59E0B) : Colors.white70),
+        // Banner a tutta ampiezza dello schermo (Full-Width Edge-to-Edge)
+        LayoutBuilder(
+          builder: (context, constraints) {
+            final width = constraints.maxWidth;
+            final stepX = _currentPoints.length > 1 ? width / (_currentPoints.length - 1) : width;
+            final selectedX = (_selectedIndex ?? 0) * stepX;
+
+            return GestureDetector(
+              onScaleStart: _handleScaleStart,
+              onScaleUpdate: (d) => _handleScaleUpdate(d, width),
+              child: Container(
+                width: width,
+                height: bannerHeight,
+                color: const Color(0xFF09090B),
+                child: Stack(
+                  children: [
+                    // 1. Canvas Speculare: Asse Y=0, fasce proporzionali membri e step curve
+                    AnimatedBuilder(
+                      animation: _morphAnimation,
+                      builder: (context, _) {
+                        return CustomPaint(
+                          size: Size(width, bannerHeight),
+                          painter: _SpecularTimelinePainter(
+                            points: _currentPoints,
+                            selectedIndex: _selectedIndex,
+                            selectedPoint: selectedPoint,
+                            morphProgress: _morphAnimation.value,
+                          ),
+                        );
+                      },
+                    ),
+
+                    // 2. Metà Superiore: Avatar Utente Loggato (se in Credito) & Badge Angolo Destro
+                    if (isCredit) ...[
+                      // Avatar Utente (Top-Left, Neon Verde)
+                      Positioned(
+                        top: 14,
+                        left: 14,
+                        child: _buildAvatarWithNeon(
+                          imageUrl: currentUserAvatar,
+                          name: currentUserName,
+                          neonColor: const Color(0xFF10B981),
+                          subtitle: 'In Credito',
+                          isPositive: true,
+                        ),
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        DateFormat('EEEE d MMMM yyyy', 'it_IT').format(selectedPoint.date),
-                        style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                      // Badge Angolo Destro Superiore (FrecciaSu Credito)
+                      Positioned(
+                        top: 14,
+                        right: 14,
+                        child: _buildCornerBadge(
+                          icon: Icons.arrow_upward_rounded,
+                          title: 'CREDITO',
+                          amount: selectedPoint.netBalance,
+                          color: const Color(0xFF10B981),
+                        ),
                       ),
                     ],
+
+                    // 3. Metà Inferiore: Avatar Utente Loggato (se in Debito) & Badge Angolo Destro
+                    if (isDebt) ...[
+                      // Avatar Utente (Bottom-Left, Neon Rosso)
+                      Positioned(
+                        bottom: 14,
+                        left: 14,
+                        child: _buildAvatarWithNeon(
+                          imageUrl: currentUserAvatar,
+                          name: currentUserName,
+                          neonColor: const Color(0xFFEF4444),
+                          subtitle: 'In Debito',
+                          isPositive: false,
+                        ),
+                      ),
+                      // Badge Angolo Destro Inferiore (FrecciaGiu Debito)
+                      Positioned(
+                        bottom: 14,
+                        right: 14,
+                        child: _buildCornerBadge(
+                          icon: Icons.arrow_downward_rounded,
+                          title: 'DEBITO',
+                          amount: selectedPoint.netBalance.abs(),
+                          color: const Color(0xFFEF4444),
+                        ),
+                      ),
+                    ],
+
+                    // 4. Se in Pareggio esatto (Net balance = 0)
+                    if (selectedPoint.isSettled) ...[
+                      Positioned(
+                        top: 14,
+                        right: 14,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withOpacity(0.08),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: Colors.white24),
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(Icons.balance_rounded, size: 14, color: Colors.white70),
+                              SizedBox(width: 5),
+                              Text(
+                                'In Pareggio (0.00 €)',
+                                style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+
+                    // 5. Overlay Fasce Membri con Avatar e Chip (Metà Speculare Opposta)
+                    _buildOppositeHalfMembersOverlay(
+                      width: width,
+                      height: bannerHeight,
+                      selectedPoint: selectedPoint,
+                      isCredit: isCredit,
+                    ),
+
+                    // 6. Chip fluttuante posizionata sul punto selezionato
+                    _buildSelectedPointFloatingChip(
+                      width: width,
+                      height: bannerHeight,
+                      selectedX: selectedX,
+                      selectedPoint: selectedPoint,
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+
+        // Dettaglio contestuale giorno / transazioni in basso
+        _buildBottomContextPanel(selectedPoint),
+      ],
+    );
+  }
+
+  /// Avatar circolare con anello neon
+  Widget _buildAvatarWithNeon({
+    required String? imageUrl,
+    required String name,
+    required Color neonColor,
+    required String subtitle,
+    required bool isPositive,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: const Color(0xFF141418).withOpacity(0.92),
+        borderRadius: BorderRadius.circular(24),
+        border: Border.all(color: neonColor.withOpacity(0.8), width: 1.5),
+        boxShadow: [
+          BoxShadow(
+            color: neonColor.withOpacity(0.35),
+            blurRadius: 12,
+            spreadRadius: 1,
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CircleAvatar(
+            radius: 14,
+            backgroundColor: neonColor.withOpacity(0.2),
+            backgroundImage: (imageUrl != null && imageUrl.isNotEmpty) ? NetworkImage(imageUrl) : null,
+            child: (imageUrl == null || imageUrl.isEmpty)
+                ? Text(
+                    name.isNotEmpty ? name[0].toUpperCase() : '?',
+                    style: TextStyle(color: neonColor, fontSize: 11, fontWeight: FontWeight.bold),
+                  )
+                : null,
+          ),
+          const SizedBox(width: 8),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                name,
+                style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.bold),
+              ),
+              Text(
+                subtitle,
+                style: TextStyle(color: neonColor, fontSize: 9.5, fontWeight: FontWeight.w600),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Badge negli angoli destri (FrecciaSu Credito / FrecciaGiu Debito)
+  Widget _buildCornerBadge({
+    required IconData icon,
+    required String title,
+    required double amount,
+    required Color color,
+  }) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: color.withOpacity(0.18),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: color.withOpacity(0.7), width: 1.2),
+        boxShadow: [
+          BoxShadow(
+            color: color.withOpacity(0.25),
+            blurRadius: 10,
+          ),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: color),
+          const SizedBox(width: 5),
+          Text(
+            '$title ${amount.toStringAsFixed(2)} €',
+            style: TextStyle(
+              color: color,
+              fontSize: 12,
+              fontWeight: FontWeight.bold,
+              letterSpacing: 0.5,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Overlay dei membri nella metà opposta (fasce proporzionali con avatar e chip rosse)
+  Widget _buildOppositeHalfMembersOverlay({
+    required double width,
+    required double height,
+    required ObservableDebtTimelinePoint selectedPoint,
+    required bool isCredit,
+  }) {
+    if (selectedPoint.memberShares.isEmpty) return const SizedBox.shrink();
+
+    final halfHeight = height / 2;
+    // Se l'utente è in credito, i debitori sono nella metà inferiore (top = halfHeight)
+    // Se l'utente è in debito, i creditori sono nella metà superiore (top = 0)
+    final startY = isCredit ? halfHeight : 0.0;
+
+    return Positioned(
+      top: startY,
+      left: 12,
+      child: SizedBox(
+        width: width - 24,
+        height: halfHeight,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: selectedPoint.memberShares.take(4).map((share) {
+            final shareColor = isCredit ? const Color(0xFFEF4444) : const Color(0xFF10B981);
+            final prefix = share.amount > 0 ? '+ ' : '- ';
+
+            return Container(
+              margin: const EdgeInsets.symmetric(vertical: 3),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: const Color(0xFF18181B).withOpacity(0.85),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: shareColor.withOpacity(0.5)),
+                boxShadow: [
+                  BoxShadow(color: shareColor.withOpacity(0.2), blurRadius: 6),
+                ],
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  CircleAvatar(
+                    radius: 12,
+                    backgroundColor: shareColor.withOpacity(0.2),
+                    backgroundImage: (share.avatarUrl != null && share.avatarUrl!.isNotEmpty)
+                        ? NetworkImage(share.avatarUrl!)
+                        : null,
+                    child: (share.avatarUrl == null || share.avatarUrl!.isEmpty)
+                        ? Text(
+                            share.displayName.isNotEmpty ? share.displayName[0].toUpperCase() : '?',
+                            style: TextStyle(color: shareColor, fontSize: 10, fontWeight: FontWeight.bold),
+                          )
+                        : null,
                   ),
+                  const SizedBox(width: 6),
+                  Text(
+                    share.displayName,
+                    style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+                  ),
+                  const SizedBox(width: 8),
                   Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                     decoration: BoxDecoration(
-                      color: selectedPoint.isCredit
-                          ? const Color(0xFF10B981).withOpacity(0.18)
-                          : (selectedPoint.isDebt ? const Color(0xFFF59E0B).withOpacity(0.18) : Colors.white10),
-                      borderRadius: BorderRadius.circular(10),
+                      color: shareColor,
+                      borderRadius: BorderRadius.circular(8),
                     ),
                     child: Text(
-                      selectedPoint.isCredit
-                          ? '+${selectedPoint.netBalance.toStringAsFixed(2)} € Credito'
-                          : (selectedPoint.isDebt
-                              ? '${selectedPoint.netBalance.toStringAsFixed(2)} € Debito'
-                              : '0.00 € Pareggio'),
-                      style: TextStyle(
-                        color: selectedPoint.isCredit
-                            ? const Color(0xFF10B981)
-                            : (selectedPoint.isDebt ? const Color(0xFFF59E0B) : Colors.white70),
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                      ),
+                      '$prefix${share.amount.abs().toStringAsFixed(2)} €',
+                      style: const TextStyle(color: Colors.black, fontSize: 10, fontWeight: FontWeight.bold),
                     ),
                   ),
                 ],
               ),
-              if (selectedPoint.dayExpenses.isNotEmpty) ...[
-                const SizedBox(height: 10),
-                const Divider(color: Colors.white10, height: 1),
-                const SizedBox(height: 10),
-                Text(
-                  '${selectedPoint.dayExpenses.length} ${selectedPoint.dayExpenses.length == 1 ? "movimento in questa data" : "movimenti in questa data"}:',
-                  style: const TextStyle(color: Colors.white54, fontSize: 11),
+            );
+          }).toList(),
+        ),
+      ),
+    );
+  }
+
+  /// Chip fluttuante posizionata sul punto selezionato lungo la curva
+  Widget _buildSelectedPointFloatingChip({
+    required double width,
+    required double height,
+    required double selectedX,
+    required ObservableDebtTimelinePoint selectedPoint,
+  }) {
+    final centerY = height / 2;
+    final maxScale = _calculateMaxScale();
+    final pointY = selectedPoint.netBalance >= 0
+        ? centerY - (selectedPoint.netBalance / maxScale) * (centerY - 36)
+        : centerY + (selectedPoint.netBalance.abs() / maxScale) * (centerY - 36);
+
+    final isCredit = selectedPoint.isCredit;
+    final chipBgColor = isCredit
+        ? const Color(0xFF10B981)
+        : (selectedPoint.isDebt ? const Color(0xFFEF4444) : Colors.white24);
+    final sign = isCredit ? '+' : (selectedPoint.isDebt ? '-' : '');
+    final text = '$sign${selectedPoint.netBalance.abs().toStringAsFixed(2)} €';
+
+    // Clamp orizzontale per non uscire dallo schermo
+    final chipLeft = (selectedX - 35).clamp(10.0, width - 85.0);
+    final chipTop = (pointY - 32).clamp(10.0, height - 36.0);
+
+    return Positioned(
+      left: chipLeft,
+      top: chipTop,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3.5),
+        decoration: BoxDecoration(
+          color: chipBgColor,
+          borderRadius: BorderRadius.circular(10),
+          boxShadow: [
+            BoxShadow(
+              color: chipBgColor.withOpacity(0.5),
+              blurRadius: 8,
+              offset: const Offset(0, 2),
+            ),
+          ],
+        ),
+        child: Text(
+          text,
+          style: const TextStyle(color: Colors.black, fontSize: 11, fontWeight: FontWeight.bold),
+        ),
+      ),
+    );
+  }
+
+  double _calculateMaxScale() {
+    double maxVal = 1.0;
+    for (final p in _currentPoints) {
+      if (p.netBalance.abs() > maxVal) maxVal = p.netBalance.abs();
+    }
+    return maxVal * 1.15;
+  }
+
+  /// Pannellino contestuale inferiore con data e lista spese del giorno
+  Widget _buildBottomContextPanel(ObservableDebtTimelinePoint selectedPoint) {
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: const Color(0xFF141418),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white10),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Row(
+                children: [
+                  const Icon(Icons.calendar_today_rounded, size: 14, color: Color(0xFF10B981)),
+                  const SizedBox(width: 6),
+                  Text(
+                    DateFormat('EEEE dd MMMM yyyy', 'it_IT').format(selectedPoint.date),
+                    style: const TextStyle(color: Colors.white, fontSize: 12.5, fontWeight: FontWeight.bold),
+                  ),
+                ],
+              ),
+              Text(
+                'Saldo: ${selectedPoint.netBalance >= 0 ? "+" : ""}${selectedPoint.netBalance.toStringAsFixed(2)} €',
+                style: TextStyle(
+                  color: selectedPoint.isCredit
+                      ? const Color(0xFF10B981)
+                      : (selectedPoint.isDebt ? const Color(0xFFEF4444) : Colors.white70),
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.bold,
                 ),
-                const SizedBox(height: 6),
-                ...selectedPoint.dayExpenses.map((exp) {
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 2),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Expanded(
-                          child: Text(
-                            exp.description,
-                            style: const TextStyle(color: Colors.white70, fontSize: 12),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                        Text(
-                          '${exp.amount.toStringAsFixed(2)} €',
-                          style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
-                        ),
-                      ],
-                    ),
-                  );
-                }),
-              ],
+              ),
             ],
           ),
-        ),
-      ],
+          if (selectedPoint.dayExpenses.isNotEmpty) ...[
+            const Divider(color: Colors.white10, height: 16),
+            ...selectedPoint.dayExpenses.take(3).map((exp) {
+              return Padding(
+                padding: const EdgeInsets.symmetric(vertical: 3),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: Text(
+                        exp.description,
+                        style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    Text(
+                      '${exp.amount.toStringAsFixed(2)} €',
+                      style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+              );
+            }),
+          ],
+        ],
+      ),
     );
   }
 }
 
-class _DebtTimelinePainter extends CustomPainter {
+/// CustomPainter per il disegno speculare del canvas a due metà
+class _SpecularTimelinePainter extends CustomPainter {
   final List<ObservableDebtTimelinePoint> points;
   final int? selectedIndex;
+  final ObservableDebtTimelinePoint selectedPoint;
+  final double morphProgress;
 
-  _DebtTimelinePainter({required this.points, this.selectedIndex});
+  _SpecularTimelinePainter({
+    required this.points,
+    required this.selectedIndex,
+    required this.selectedPoint,
+    required this.morphProgress,
+  });
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -398,13 +951,30 @@ class _DebtTimelinePainter extends CustomPainter {
 
     final centerY = size.height / 2;
 
-    // 1. Draw Zero center baseline
+    // 1. Calcola maxScale per la mappatura verticale
+    double maxScale = 1.0;
+    for (final p in points) {
+      if (p.netBalance.abs() > maxScale) maxScale = p.netBalance.abs();
+    }
+    maxScale *= 1.15;
+
+    final stepX = points.length > 1 ? size.width / (points.length - 1) : size.width;
+
+    double getY(double balance) {
+      if (balance >= 0) {
+        return centerY - (balance / maxScale) * (centerY - 36);
+      } else {
+        return centerY + (balance.abs() / maxScale) * (centerY - 36);
+      }
+    }
+
+    // 2. Disegna le fasce proporzionali dello sfondo nella metà opposta
+    _paintProportionalMemberStripes(canvas, size, centerY);
+
+    // 3. Linea Asse Zero (Tratteggiata al centro)
     final zeroPaint = Paint()
       ..color = Colors.white24
-      ..strokeWidth = 1.0
-      ..style = PaintingStyle.stroke;
-
-    // Draw dashed zero line
+      ..strokeWidth = 1.0;
     const dashWidth = 5.0;
     const dashSpace = 4.0;
     double startX = 0.0;
@@ -417,34 +987,11 @@ class _DebtTimelinePainter extends CustomPainter {
       startX += dashWidth + dashSpace;
     }
 
-    // 2. Determine max amplitude to symmetrically scale Y-axis
-    double maxAmp = 10.0;
-    for (final p in points) {
-      if (p.netBalance.abs() > maxAmp) {
-        maxAmp = p.netBalance.abs();
-      }
-    }
-    maxAmp *= 1.2; // 20% breathing room
-
-    final stepX = points.length > 1 ? size.width / (points.length - 1) : size.width;
-
-    // Helper: convert balance to canvas Y
-    // Positive balance (credit) -> above center (Y < centerY)
-    // Negative balance (debt) -> below center (Y > centerY)
-    double getY(double balance) {
-      final ratio = balance / maxAmp;
-      return centerY - (ratio * (centerY - 8));
-    }
-
-    // 3. Construct continuous step-line path
-    final linePath = Path();
-    final fillAbovePath = Path();
-    final fillBelowPath = Path();
-
-    fillAbovePath.moveTo(0, centerY);
-    fillBelowPath.moveTo(0, centerY);
-
+    // 4. Costruisci il path a step continuo dei punti
     final renderedOffsets = <Offset>[];
+    final linePath = Path();
+    final fillAbovePath = Path()..moveTo(0, centerY);
+    final fillBelowPath = Path()..moveTo(0, centerY);
 
     for (int i = 0; i < points.length; i++) {
       final x = i * stepX;
@@ -454,15 +1001,13 @@ class _DebtTimelinePainter extends CustomPainter {
       if (i == 0) {
         linePath.moveTo(x, y);
       } else {
-        final prevX = (i - 1) * stepX;
         final prevY = getY(points[i - 1].netBalance);
-        // Step interpolation: horizontal line then vertical step
         linePath.lineTo(x, prevY);
         linePath.lineTo(x, y);
       }
     }
 
-    // 4. Fill paths
+    // Path di riempimento speculare
     for (int i = 0; i < renderedOffsets.length; i++) {
       final cur = renderedOffsets[i];
       if (i == 0) {
@@ -484,77 +1029,129 @@ class _DebtTimelinePainter extends CustomPainter {
     fillBelowPath.lineTo(size.width, centerY);
     fillBelowPath.close();
 
-    // Paint positive area (credit - green)
+    // Gradiente verde per area di credito (superiore)
     final greenGradient = LinearGradient(
       begin: Alignment.topCenter,
       end: Alignment.bottomCenter,
       colors: [
-        const Color(0xFF10B981).withOpacity(0.35),
+        const Color(0xFF10B981).withOpacity(0.30),
         const Color(0xFF10B981).withOpacity(0.0),
       ],
     );
-    final abovePaint = Paint()
-      ..shader = greenGradient.createShader(Rect.fromLTRB(0, 0, size.width, centerY))
-      ..style = PaintingStyle.fill;
-    canvas.drawPath(fillAbovePath, abovePaint);
+    canvas.drawPath(
+      fillAbovePath,
+      Paint()
+        ..shader = greenGradient.createShader(Rect.fromLTRB(0, 0, size.width, centerY))
+        ..style = PaintingStyle.fill,
+    );
 
-    // Paint negative area (debt - amber)
-    final amberGradient = LinearGradient(
+    // Gradiente rosso/ambra per area di debito (inferiore)
+    final redGradient = LinearGradient(
       begin: Alignment.topCenter,
       end: Alignment.bottomCenter,
       colors: [
-        const Color(0xFFF59E0B).withOpacity(0.0),
-        const Color(0xFFF59E0B).withOpacity(0.35),
+        const Color(0xFFEF4444).withOpacity(0.0),
+        const Color(0xFFEF4444).withOpacity(0.30),
       ],
     );
-    final belowPaint = Paint()
-      ..shader = amberGradient.createShader(Rect.fromLTRB(0, centerY, size.width, size.height))
-      ..style = PaintingStyle.fill;
-    canvas.drawPath(fillBelowPath, belowPaint);
+    canvas.drawPath(
+      fillBelowPath,
+      Paint()
+        ..shader = redGradient.createShader(Rect.fromLTRB(0, centerY, size.width, size.height))
+        ..style = PaintingStyle.fill,
+    );
 
-    // 5. Draw main line
+    // 5. Disegna la linea principale della timeline
     final linePaint = Paint()
       ..color = const Color(0xFFA78BFA)
-      ..strokeWidth = 2.4
+      ..strokeWidth = 2.6
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
     canvas.drawPath(linePath, linePaint);
 
-    // 6. Draw selected interactive cursor & crosshair
+    // 6. Cursore verticale del giorno selezionato
     if (selectedIndex != null && selectedIndex! < renderedOffsets.length) {
       final sel = renderedOffsets[selectedIndex!];
-      final selPoint = points[selectedIndex!];
+      final selPt = points[selectedIndex!];
 
-      // Vertical cursor line
+      // Linea guida verticale
       final cursorPaint = Paint()
-        ..color = Colors.white54
+        ..color = Colors.white38
         ..strokeWidth = 1.0;
       canvas.drawLine(Offset(sel.dx, 0), Offset(sel.dx, size.height), cursorPaint);
 
-      // Glowing dot
-      final dotColor = selPoint.isCredit
+      // Cerchio neon del punto selezionato
+      final dotColor = selPt.isCredit
           ? const Color(0xFF10B981)
-          : (selPoint.isDebt ? const Color(0xFFF59E0B) : Colors.white);
+          : (selPt.isDebt ? const Color(0xFFEF4444) : Colors.white);
 
       final glowPaint = Paint()
-        ..color = dotColor.withOpacity(0.4)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 8);
-      canvas.drawCircle(sel, 8, glowPaint);
+        ..color = dotColor.withOpacity(0.5)
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 10);
+      canvas.drawCircle(sel, 9, glowPaint);
 
       final corePaint = Paint()
         ..color = dotColor
         ..style = PaintingStyle.fill;
-      canvas.drawCircle(sel, 4.5, corePaint);
+      canvas.drawCircle(sel, 5, corePaint);
 
-      final whiteInner = Paint()
+      final whiteCenter = Paint()
         ..color = Colors.white
         ..style = PaintingStyle.fill;
-      canvas.drawCircle(sel, 2, whiteInner);
+      canvas.drawCircle(sel, 2.5, whiteCenter);
+    }
+  }
+
+  /// Disegna le fasce colorate proporzionali per membro nella metà speculare
+  void _paintProportionalMemberStripes(Canvas canvas, Size size, double centerY) {
+    final shares = selectedPoint.memberShares;
+    if (shares.isEmpty) return;
+
+    final isCredit = selectedPoint.isCredit;
+    final halfHeight = centerY;
+    final startY = isCredit ? centerY : 0.0;
+
+    double currentY = startY;
+    final stripeColors = isCredit
+        ? [
+            const Color(0xFFEF4444).withOpacity(0.14),
+            const Color(0xFFDC2626).withOpacity(0.10),
+            const Color(0xFFB91C1C).withOpacity(0.12),
+            const Color(0xFF991B1B).withOpacity(0.08),
+          ]
+        : [
+            const Color(0xFF10B981).withOpacity(0.14),
+            const Color(0xFF059669).withOpacity(0.10),
+            const Color(0xFF047857).withOpacity(0.12),
+            const Color(0xFF065F46).withOpacity(0.08),
+          ];
+
+    for (int i = 0; i < shares.length; i++) {
+      final share = shares[i];
+      final stripeHeight = (share.weight * halfHeight).clamp(18.0, halfHeight);
+      final color = stripeColors[i % stripeColors.length];
+
+      final rect = Rect.fromLTWH(0, currentY, size.width, stripeHeight);
+      final stripePaint = Paint()
+        ..color = color
+        ..style = PaintingStyle.fill;
+      canvas.drawRect(rect, stripePaint);
+
+      // Linea di divisione sottile tra fasce
+      final borderPaint = Paint()
+        ..color = (isCredit ? const Color(0xFFEF4444) : const Color(0xFF10B981)).withOpacity(0.18)
+        ..strokeWidth = 0.8;
+      canvas.drawLine(Offset(0, currentY), Offset(size.width, currentY), borderPaint);
+
+      currentY += stripeHeight;
     }
   }
 
   @override
-  bool shouldRepaint(covariant _DebtTimelinePainter oldDelegate) {
-    return oldDelegate.points != points || oldDelegate.selectedIndex != selectedIndex;
+  bool shouldRepaint(covariant _SpecularTimelinePainter oldDelegate) {
+    return oldDelegate.points != points ||
+        oldDelegate.selectedIndex != selectedIndex ||
+        oldDelegate.selectedPoint != selectedPoint ||
+        oldDelegate.morphProgress != morphProgress;
   }
 }

@@ -29,6 +29,8 @@ class _ExpenseListState extends State<ExpenseList> {
   ExpenseFilterCriteria _criteria = const ExpenseFilterCriteria();
   List<GroupMember> _groupMembers = [];
   Map<int, double> _balances = {};
+  bool _isCalculatingBalances = false;
+  String _lastBalanceCalculationKey = '';
 
   @override
   void initState() {
@@ -49,6 +51,7 @@ class _ExpenseListState extends State<ExpenseList> {
       _loadGroupMembers();
       setState(() {
         _balances = {};
+        _lastBalanceCalculationKey = '';
       });
     }
   }
@@ -143,7 +146,7 @@ class _ExpenseListState extends State<ExpenseList> {
       body: StreamBuilder<List<Expense>>(
         stream: _expenseService.stream,
         builder: (context, snapshot) {
-          if (snapshot.connectionState == ConnectionState.waiting) {
+          if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
             return Center(child: CircularProgressIndicator(color: primaryColor, strokeWidth: 2));
           }
 
@@ -157,13 +160,25 @@ class _ExpenseListState extends State<ExpenseList> {
           // Assicura ordinamento decrescente per data
           filteredExpenses.sort((a, b) => b.date.compareTo(a.date));
 
-          // Calcolo ottimizzato saldi debito in background
-          if (filteredExpenses.isNotEmpty && _balances.isEmpty) {
+          // Calcolo ottimizzato saldi debito in background protetto da guard
+          final calculationKey = '${filteredExpenses.length}_${filteredExpenses.isNotEmpty ? filteredExpenses.first.id : 0}';
+          if (filteredExpenses.isNotEmpty && !_isCalculatingBalances && _lastBalanceCalculationKey != calculationKey) {
+            _isCalculatingBalances = true;
+            _lastBalanceCalculationKey = calculationKey;
             WidgetsBinding.instance.addPostFrameCallback((_) async {
               try {
                 final bulk = await _expenseService.calculateBulkUserBalances(filteredExpenses);
-                if (mounted) setState(() => _balances = bulk);
-              } catch (_) {}
+                if (mounted) {
+                  setState(() {
+                    _balances = bulk;
+                    _isCalculatingBalances = false;
+                  });
+                }
+              } catch (_) {
+                if (mounted) {
+                  setState(() => _isCalculatingBalances = false);
+                }
+              }
             });
           }
 

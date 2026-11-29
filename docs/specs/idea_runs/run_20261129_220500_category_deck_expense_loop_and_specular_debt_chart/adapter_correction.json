@@ -1,0 +1,13 @@
+{
+  "runId": "run_20261129_220500_category_deck_expense_loop_and_specular_debt_chart",
+  "correctionsApplied": [
+    {
+      "findingId": "F2",
+      "action": "Indexed precomputation of bilateral balances for every timeline tick; no O(N) loops in paint()"
+    },
+    {
+      "findingId": "F3",
+      "action": "Unified GestureDetector with scaleStart/scaleUpdate/scaleEnd differentiating 1-pointer pan/scrub from 2-pointer pinch zoom"
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "timestamp": "2026-11-29T22:05:00+01:00",
+  "runId": "run_20261129_220500_category_deck_expense_loop_and_specular_debt_chart",
+  "branch": "test",
+  "commitHead": "c502378c171cb166318c678ee08ea5b52f95dbad",
+  "mode": "SPEC_ONLY",
+  "artifacts": [
+    "raw_input.txt",
+    "01_ORIGINAL_INTENT.md",
+    "02_REPOSITORY_REALITY.md",
+    "03_PRODUCT_BEHAVIOR_SPEC.md",
+    "04_DOMAIN_AND_DATA_MODEL.md",
+    "05_ARCHITECTURE_DECISION.md",
+    "06_UX_INTERACTION_SPEC.md",
+    "07_IMPLEMENTATION_ROADMAP.md",
+    "08_INDEPENDENT_REVIEW.md",
+    "09_READINESS_ASSESSMENT.md",
+    "adapter_decision.json",
+    "adapter_review.json",
+    "adapter_correction.json",
+    "manifest.json"
+  ]
+}

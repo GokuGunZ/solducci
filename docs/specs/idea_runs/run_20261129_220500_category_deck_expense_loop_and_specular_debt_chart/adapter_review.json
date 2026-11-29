@@ -1,0 +1,26 @@
+{
+  "runId": "run_20261129_220500_category_deck_expense_loop_and_specular_debt_chart",
+  "reviewStatus": "APPROVED_WITH_CONDITIONS",
+  "findings": [
+    {
+      "id": "F1",
+      "topic": "Root cause verification of Category Deck & Expense List loop",
+      "severity": "CRITICAL",
+      "status": "ACCEPTED"
+    },
+    {
+      "id": "F2",
+      "topic": "Canvas render performance during morphing and proportional stripes",
+      "severity": "MODERATE",
+      "recommendation": "Precompute bilateral balances and cache avatar shader assets",
+      "status": "ACCEPTED_WITH_REQUIREMENT"
+    },
+    {
+      "id": "F3",
+      "topic": "Gesture recognizer priority collision (scrub vs drag vs pinch)",
+      "severity": "MODERATE",
+      "recommendation": "Use ScaleGestureRecognizer with pointerCount branch",
+      "status": "ACCEPTED_WITH_REQUIREMENT"
+    }
+  ]
+}

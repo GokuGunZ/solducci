@@ -7,11 +7,13 @@ import 'package:solducci/views/category_expenses_page.dart';
 class CategoryBreakdownDeck extends StatelessWidget {
   final List<Expense> expenses;
   final bool showTitle;
+  final bool allTime;
 
   const CategoryBreakdownDeck({
     super.key,
     required this.expenses,
     this.showTitle = true,
+    this.allTime = false,
   });
 
   @override
@@ -21,11 +23,15 @@ class CategoryBreakdownDeck extends StatelessWidget {
         .where((e) => e.date.year == now.year && e.date.month == now.month)
         .toList();
 
-    if (monthExpenses.isEmpty) {
+    // Se allTime è true o se non ci sono spese nel mese corrente ma ne esistono storiche,
+    // consideriamo l'intero set di spese per non nascondere le categorie esistenti
+    final targetExpenses = (allTime || monthExpenses.isEmpty) ? expenses : monthExpenses;
+
+    if (targetExpenses.isEmpty) {
       return const SizedBox.shrink();
     }
 
-    final categories = DashboardService.categoryBreakdown(monthExpenses);
+    final categories = DashboardService.categoryBreakdown(targetExpenses);
     categories.sort((a, b) => b.total.compareTo(a.total));
 
     return Column(

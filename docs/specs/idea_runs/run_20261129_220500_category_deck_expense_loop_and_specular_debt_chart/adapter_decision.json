@@ -1,0 +1,13 @@
+{
+  "runId": "run_20261129_220500_category_deck_expense_loop_and_specular_debt_chart",
+  "decision": "ACCEPT_WITH_CONDITIONS",
+  "scope": "CATEGORY_DECK_EXPENSE_LOOP_AND_SPECULAR_DEBT_CHART",
+  "architecturalDirection": "CustomPainter-based specular polarity canvas with precomputed bilateral balance timeline and unified scale gesture handler",
+  "milestones": [
+    "M1_BUGFIXES_CATEGORIES_AND_EXPENSE_LIST_LOOP",
+    "M2_BILATERAL_HISTORICAL_BALANCE_ENGINE",
+    "M3_SPECULAR_TIMELINE_PAINTER_AND_MEMBER_STRIPES",
+    "M4_FOUR_LEVEL_DISCRETE_ZOOM_WITH_CONTINUOUS_MORPHING",
+    "M5_FULL_WIDTH_BANNER_AND_VIEWPORT_CONTINUITY"
+  ]
+}
