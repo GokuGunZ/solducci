@@ -22,13 +22,7 @@ class AppTheme {
         surface: surface,
         error: error,
       ),
-      cardTheme: CardThemeData(
-        color: surface,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(24), // Modern squircle
-        ),
-      ),
+      cardColor: surface,
       textTheme: const TextTheme(
         displayLarge: TextStyle(fontFamily: 'Inter', color: textPrimary, fontWeight: FontWeight.bold),
         titleLarge: TextStyle(fontFamily: 'Inter', color: textPrimary, fontSize: 20, fontWeight: FontWeight.bold),
