@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
@@ -83,7 +82,6 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
   final Map<TimelineZoomLevel, List<ObservableDebtTimelinePoint>> _zoomPoints = {};
 
   List<ObservableDebtTimelinePoint> _currentPoints = [];
-  List<ObservableDebtTimelinePoint> _previousPoints = [];
 
   List<GroupMember> _groupMembers = [];
   bool _isLoading = true;
@@ -94,8 +92,6 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
   late Animation<double> _morphAnimation;
 
   // Gesture handling
-  double _initialScale = 1.0;
-  double _panOffset = 0.0;
 
   @override
   void initState() {
@@ -181,6 +177,7 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
 
     for (final exp in chronological) {
       final paidBy = exp.paidBy ?? exp.userId;
+      if (paidBy == null) continue;
       final splits = ExpenseService.calculateSplits(
         expenseId: exp.id,
         expense: exp,
@@ -223,7 +220,6 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
 
     // 3. Costruisci il livello GIORNI (aggregazione a fine giornata)
     final dayPoints = <ObservableDebtTimelinePoint>[];
-    final runningByDay = <String, double>{};
 
     for (final entry in expensesByDay.entries) {
       final date = dateByDay[entry.key]!;
@@ -342,7 +338,6 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
     final nextPoints = _zoomPoints[newLevel] ?? [];
 
     setState(() {
-      _previousPoints = List.from(_currentPoints);
       _zoomLevel = newLevel;
       _currentPoints = nextPoints;
       _selectedIndex = nextPoints.isNotEmpty ? nextPoints.length - 1 : null;
@@ -352,7 +347,7 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
   }
 
   void _handleScaleStart(ScaleStartDetails details) {
-    _initialScale = 1.0;
+    // scale tracking handled per-update via details.scale
   }
 
   void _handleScaleUpdate(ScaleUpdateDetails details, double width) {
