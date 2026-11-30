@@ -176,8 +176,9 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
     final dateByDay = <String, DateTime>{};
 
     for (final exp in chronological) {
-      final paidBy = exp.paidBy ?? exp.userId;
-      if (paidBy == null) continue;
+      final String? rawPaidBy = exp.paidBy ?? exp.userId;
+      if (rawPaidBy == null || rawPaidBy.isEmpty) continue;
+      final String paidBy = rawPaidBy;
       final splits = ExpenseService.calculateSplits(
         expenseId: exp.id,
         expense: exp,
