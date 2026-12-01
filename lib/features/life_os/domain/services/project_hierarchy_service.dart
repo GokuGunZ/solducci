@@ -1,5 +1,18 @@
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:uuid/uuid.dart';
+
+/// Result of a drag-and-drop reparenting operation.
+class ReparentResult {
+  final bool success;
+  final String? errorMessage;
+
+  const ReparentResult.ok()
+      : success = true,
+        errorMessage = null;
+
+  const ReparentResult.error(this.errorMessage) : success = false;
+}
 
 /// Node representing an item in the project hierarchy tree.
 class ProjectHierarchyNode {
@@ -191,5 +204,100 @@ class ProjectHierarchyService {
     }
 
     return true;
+  }
+
+  /// Atomically moves [dragged] inside [targetParent] (preserving any existing subtree under [dragged]):
+  /// 1. Prevents self-drop or cycles (dropping an ancestor inside one of its descendants).
+  /// 2. Removes old outgoing `part_of` relation(s) of [dragged] and cleans up linked blocks on old parents.
+  /// 3. Creates the new `part_of` relation (`dragged -> targetParent`) and appends a linked block to [targetParent].
+  Future<ReparentResult> reparentNodeWithBlockSync({
+    required LifeEntity dragged,
+    required LifeEntity targetParent,
+    required String userId,
+  }) async {
+    if (dragged.id == targetParent.id) {
+      return const ReparentResult.error('Non puoi spostare un nodo dentro sé stesso.');
+    }
+
+    final createsCycle = await wouldCreateCycle(
+      childId: dragged.id,
+      parentId: targetParent.id,
+    );
+    if (createsCycle) {
+      return const ReparentResult.error('Impossibile spostare un genitore dentro un proprio figlio.');
+    }
+
+    final existingRelations = await relationRepository.getRelationsForSource(dragged.id);
+    final oldPartOfRels = existingRelations
+        .where((r) => r.relationType == RelationType.partOf && r.targetType == TargetType.entity)
+        .toList();
+
+    // Already directly under targetParent? No-op success.
+    if (oldPartOfRels.length == 1 && oldPartOfRels.first.targetId == targetParent.id) {
+      return const ReparentResult.ok();
+    }
+
+    final now = DateTime.now();
+    const uuid = Uuid();
+
+    // 1. Delete old part_of relations and remove linked block from old parents
+    for (final rel in oldPartOfRels) {
+      await relationRepository.deleteRelation(rel.id);
+      if (rel.targetId != targetParent.id) {
+        try {
+          final oldParent = await entityRepository.getEntityById(rel.targetId);
+          if (oldParent != null) {
+            final filteredBlocks = oldParent.blocks.where((b) {
+              if (b.linkedEntityId == dragged.id) return false;
+              if (b.linkedEntityId == null &&
+                  b.content.trim().toLowerCase() == dragged.title.trim().toLowerCase()) {
+                return false;
+              }
+              return true;
+            }).toList();
+            if (filteredBlocks.length != oldParent.blocks.length) {
+              await entityRepository.updateEntity(
+                oldParent.copyWith(blocks: filteredBlocks, updatedAt: now),
+              );
+            }
+          }
+        } catch (_) {}
+      }
+    }
+
+    // 2. Create new part_of relation: dragged -> targetParent
+    final newRelation = EntityRelation(
+      id: uuid.v4(),
+      userId: userId,
+      sourceId: dragged.id,
+      targetType: TargetType.entity,
+      targetId: targetParent.id,
+      relationType: RelationType.partOf,
+      createdAt: now,
+    );
+    await relationRepository.createRelation(newRelation);
+
+    // 3. Append linked block to targetParent's evolutionary stream (if not already present)
+    try {
+      final freshTarget = await entityRepository.getEntityById(targetParent.id) ?? targetParent;
+      final alreadyHasBlock = freshTarget.blocks.any((b) => b.linkedEntityId == dragged.id);
+      if (!alreadyHasBlock) {
+        final block = EntityBlock(
+          id: uuid.v4(),
+          content: dragged.title,
+          position: freshTarget.blocks.length,
+          createdAt: now,
+          linkedEntityId: dragged.id,
+        );
+        await entityRepository.updateEntity(
+          freshTarget.copyWith(
+            blocks: [...freshTarget.blocks, block],
+            updatedAt: now,
+          ),
+        );
+      }
+    } catch (_) {}
+
+    return const ReparentResult.ok();
   }
 }

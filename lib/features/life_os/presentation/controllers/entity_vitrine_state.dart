@@ -54,6 +54,21 @@ class EntityVitrineState extends Equatable {
   bool get isLoading => status == VitrineStatus.loading;
   bool get hasError => errorMessage != null;
 
+  /// Parent entities (outgoing `part_of` relations: current entity is part of parent).
+  List<ConnectedEntityItem> get parentEntities => connectedEntities
+      .where((c) => c.isOutgoing && c.relation.relationType == RelationType.partOf)
+      .toList();
+
+  /// Child entities (incoming `part_of` relations: child is part of current entity).
+  List<ConnectedEntityItem> get childEntities => connectedEntities
+      .where((c) => !c.isOutgoing && c.relation.relationType == RelationType.partOf)
+      .toList();
+
+  /// Lateral/non-hierarchical connections (excludes parents and children to avoid redundancy).
+  List<ConnectedEntityItem> get nonHierarchicalConnections => connectedEntities
+      .where((c) => c.relation.relationType != RelationType.partOf)
+      .toList();
+
   EntityVitrineState copyWith({
     VitrineStatus? status,
     LifeEntity? entity,

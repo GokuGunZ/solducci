@@ -1,0 +1,488 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
+import 'package:solducci/features/life_os/domain/models/models.dart';
+import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
+import 'package:solducci/theme/app_theme.dart';
+
+/// Vertical 3-element Genealogy Hero Column for an Entity page:
+/// 1. Parent(s) above (single neon chip with subtle neon-underlined "genitore" label, OR "Genitori" box if 2+)
+///    followed by a logical downward directional arrow (peeking under the transparent AppBar on initial open)
+/// 2. Current Entity Hero Chip (largest, centered, neon glow matching its Nature; tapping opens Name+Nature sheet)
+/// 3. Child(ren) below (downward directional arrow + single neon chip with "figlio" label, OR "Figli" box if 2+)
+class EntityGenealogyHeroColumn extends StatelessWidget {
+  final LifeEntity currentEntity;
+  final List<ConnectedEntityItem> parents;
+  final List<ConnectedEntityItem> children;
+  final GlobalKey? parentsSectionKey;
+  final VoidCallback onTapCurrentEntity;
+  final VoidCallback? onEntityReturned;
+
+  const EntityGenealogyHeroColumn({
+    super.key,
+    required this.currentEntity,
+    required this.parents,
+    required this.children,
+    this.parentsSectionKey,
+    required this.onTapCurrentEntity,
+    this.onEntityReturned,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final currentColor = LifeOsRoleStyle.roleColor(currentEntity.semanticRole);
+    final parentArrowColor = parents.length == 1
+        ? LifeOsRoleStyle.roleColor(parents.first.entity.semanticRole)
+        : AppTheme.primary;
+    final childArrowColor = children.length == 1
+        ? LifeOsRoleStyle.roleColor(children.first.entity.semanticRole)
+        : currentColor;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 1. PARENTS SECTION (measured via parentsSectionKey for exact initial scroll-peek positioning)
+        if (parents.isNotEmpty) ...[
+          Container(
+            key: parentsSectionKey,
+            padding: const EdgeInsets.only(top: 10, bottom: 4),
+            child: parents.length == 1
+                ? _SingleLinkedNeonChip(
+                    entity: parents.first.entity,
+                    relationCaption: 'genitore',
+                    onTap: () => _openEntity(context, parents.first.entity),
+                  )
+                : _MultiLinkedEntitiesBox(
+                    title: 'Genitori',
+                    items: parents,
+                    onTapEntity: (e) => _openEntity(context, e),
+                  ),
+          ),
+          // Logical downward arrow from Parent(s) -> Current Entity (peeks under transparent header!)
+          _DirectionalFlowArrow(
+            topColor: parentArrowColor,
+            bottomColor: currentColor,
+            height: 44,
+          ),
+        ],
+
+        // 2. CURRENT ENTITY HERO CHIP (largest, centered, neon-rimmed, opens Name + Nature sheet)
+        Center(
+          child: _CurrentEntityHeroChip(
+            entity: currentEntity,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTapCurrentEntity();
+            },
+          ),
+        ),
+
+        // 3. CHILDREN SECTION (downward arrow + single neon chip OR "Figli" aggregator box)
+        if (children.isNotEmpty) ...[
+          _DirectionalFlowArrow(
+            topColor: currentColor,
+            bottomColor: childArrowColor,
+            height: 36,
+          ),
+          if (children.length == 1)
+            _SingleLinkedNeonChip(
+              entity: children.first.entity,
+              relationCaption: 'figlio',
+              onTap: () => _openEntity(context, children.first.entity),
+            )
+          else
+            _MultiLinkedEntitiesBox(
+              title: 'Figli',
+              items: children,
+              onTapEntity: (e) => _openEntity(context, e),
+            ),
+        ],
+      ],
+    );
+  }
+
+  Future<void> _openEntity(BuildContext context, LifeEntity target) async {
+    HapticFeedback.selectionClick();
+    await context.push('/life_os/entity/${target.id}', extra: target);
+    onEntityReturned?.call();
+  }
+}
+
+/// Largest centered neon Hero Chip for the current entity.
+/// Styled like the Nature selector chip, scaled up with neon halo.
+class _CurrentEntityHeroChip extends StatelessWidget {
+  final LifeEntity entity;
+  final VoidCallback onTap;
+
+  const _CurrentEntityHeroChip({
+    required this.entity,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = LifeOsRoleStyle.roleColor(entity.semanticRole);
+    final icon = LifeOsRoleStyle.roleIcon(entity.semanticRole);
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(
+        maxWidth: MediaQuery.sizeOf(context).width - 40,
+        minWidth: 160,
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(26),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+          decoration: BoxDecoration(
+            color: color.withOpacity(0.16),
+            borderRadius: BorderRadius.circular(26),
+            border: Border.all(
+              color: color.withOpacity(0.75),
+              width: 1.6,
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: color.withOpacity(0.38),
+                blurRadius: 22,
+                spreadRadius: 1,
+              ),
+              BoxShadow(
+                color: color.withOpacity(0.16),
+                blurRadius: 8,
+                spreadRadius: 0,
+              ),
+            ],
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(6),
+                decoration: BoxDecoration(
+                  color: color.withOpacity(0.22),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, size: 20, color: color),
+              ),
+              const SizedBox(width: 11),
+              Flexible(
+                child: Text(
+                  entity.title,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 18,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: -0.3,
+                    height: 1.2,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 18,
+                color: color.withOpacity(0.85),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Centered neon chip for a single Parent or single Child,
+/// with a small caption ("genitore" / "figlio") aligned top-left above the chip
+/// underscored by a very thin light-gray subtle-neon line.
+class _SingleLinkedNeonChip extends StatelessWidget {
+  final LifeEntity entity;
+  final String relationCaption;
+  final VoidCallback onTap;
+
+  const _SingleLinkedNeonChip({
+    required this.entity,
+    required this.relationCaption,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = LifeOsRoleStyle.roleColor(entity.semanticRole);
+    final icon = LifeOsRoleStyle.roleIcon(entity.semanticRole);
+
+    return Center(
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: MediaQuery.sizeOf(context).width - 64,
+        ),
+        child: IntrinsicWidth(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              // Small "genitore" / "figlio" label aligned top-left of the chip with subtle light-gray neon underline
+              Padding(
+                padding: const EdgeInsets.only(left: 12, bottom: 5),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      relationCaption,
+                      style: TextStyle(
+                        color: const Color(0xFFD4D4D8).withOpacity(0.88),
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w500,
+                        letterSpacing: 0.45,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Container(
+                      width: 44,
+                      height: 1.1,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFE4E4E7).withOpacity(0.65),
+                        borderRadius: BorderRadius.circular(1),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFFF4F4F5).withOpacity(0.45),
+                            blurRadius: 4,
+                            spreadRadius: 0.3,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Large Neon Chip (slightly smaller than Current Entity Hero Chip)
+              InkWell(
+                onTap: onTap,
+                borderRadius: BorderRadius.circular(22),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: color.withOpacity(0.13),
+                    borderRadius: BorderRadius.circular(22),
+                    border: Border.all(
+                      color: color.withOpacity(0.58),
+                      width: 1.25,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: color.withOpacity(0.28),
+                        blurRadius: 15,
+                        spreadRadius: 0.5,
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, size: 16, color: color),
+                      const SizedBox(width: 8),
+                      Flexible(
+                        child: Text(
+                          entity.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 14.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Icon(
+                        Icons.north_east_rounded,
+                        size: 13,
+                        color: color.withOpacity(0.75),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Aggregator box used when there are 2+ Parents ("Genitori") or 2+ Children ("Figli"),
+/// matching the exact design and icon of the "Connections" box.
+class _MultiLinkedEntitiesBox extends StatelessWidget {
+  final String title;
+  final List<ConnectedEntityItem> items;
+  final ValueChanged<LifeEntity> onTapEntity;
+
+  const _MultiLinkedEntitiesBox({
+    required this.title,
+    required this.items,
+    required this.onTapEntity,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: const Color(0xFF141418),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: AppTheme.primary.withOpacity(0.24)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.link_rounded, size: 15, color: AppTheme.primary),
+              const SizedBox(width: 6),
+              Text(
+                title,
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.2,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                  color: AppTheme.primary.withOpacity(0.18),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  '${items.length}',
+                  style: const TextStyle(
+                    color: AppTheme.primary,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: items.map((item) {
+              final color = LifeOsRoleStyle.roleColor(item.entity.semanticRole);
+              final icon = LifeOsRoleStyle.roleIcon(item.entity.semanticRole);
+              return InkWell(
+                onTap: () => onTapEntity(item.entity),
+                borderRadius: BorderRadius.circular(20),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+                  decoration: BoxDecoration(
+                    color: color.withOpacity(0.13),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: color.withOpacity(0.42), width: 1.1),
+                    boxShadow: [
+                      BoxShadow(
+                        color: color.withOpacity(0.18),
+                        blurRadius: 8,
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, size: 13.5, color: color),
+                      const SizedBox(width: 6),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 180),
+                        child: Text(
+                          item.entity.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.north_east_rounded,
+                        size: 12,
+                        color: Colors.white.withOpacity(0.45),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Glowing vertical connector line + downward arrow head showing logical parent -> child direction.
+class _DirectionalFlowArrow extends StatelessWidget {
+  final Color topColor;
+  final Color bottomColor;
+  final double height;
+
+  const _DirectionalFlowArrow({
+    required this.topColor,
+    required this.bottomColor,
+    this.height = 40,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      height: height,
+      child: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Expanded(
+              child: Container(
+                width: 1.8,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      topColor.withOpacity(0.65),
+                      bottomColor.withOpacity(0.85),
+                    ],
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: bottomColor.withOpacity(0.4),
+                      blurRadius: 6,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            Transform.translate(
+              offset: const Offset(0, -5),
+              child: Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 18,
+                color: bottomColor.withOpacity(0.9),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}

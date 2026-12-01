@@ -2,15 +2,203 @@ import 'package:flutter/material.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
 
+/// Combined modal sheet triggered when tapping the central Current Entity Hero Chip:
+/// displays an inline Name/Title editor at the top AND the full Nature (SemanticRole) selector below.
+class EntityIdentityAndRoleSheet extends StatefulWidget {
+  final String currentTitle;
+  final SemanticRole currentRole;
+  final ValueChanged<String> onRename;
+  final ValueChanged<SemanticRole> onSelectRole;
+
+  const EntityIdentityAndRoleSheet({
+    super.key,
+    required this.currentTitle,
+    required this.currentRole,
+    required this.onRename,
+    required this.onSelectRole,
+  });
+
+  static Future<void> show(
+    BuildContext context, {
+    required String currentTitle,
+    required SemanticRole currentRole,
+    required ValueChanged<String> onRename,
+    required ValueChanged<SemanticRole> onSelectRole,
+  }) {
+    return showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      isScrollControlled: true,
+      builder: (ctx) => EntityIdentityAndRoleSheet(
+        currentTitle: currentTitle,
+        currentRole: currentRole,
+        onRename: onRename,
+        onSelectRole: onSelectRole,
+      ),
+    );
+  }
+
+  @override
+  State<EntityIdentityAndRoleSheet> createState() => _EntityIdentityAndRoleSheetState();
+}
+
+class _EntityIdentityAndRoleSheetState extends State<EntityIdentityAndRoleSheet> {
+  late final TextEditingController _nameController;
+
+  @override
+  void initState() {
+    super.initState();
+    _nameController = TextEditingController(text: widget.currentTitle);
+  }
+
+  @override
+  void dispose() {
+    _nameController.dispose();
+    super.dispose();
+  }
+
+  void _commitTitleIfChanged() {
+    final clean = _nameController.text.trim();
+    if (clean.isNotEmpty && clean != widget.currentTitle.trim()) {
+      widget.onRename(clean);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+
+    return Container(
+      padding: EdgeInsets.fromLTRB(20, 16, 20, 24 + bottomInset),
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.88),
+      decoration: const BoxDecoration(
+        color: Color(0xFF18181B),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+
+            // 1. Editable Entity Name at the top
+            const Text(
+              'NOME ENTITÀ',
+              style: TextStyle(
+                color: Colors.white38,
+                fontSize: 10.5,
+                fontWeight: FontWeight.bold,
+                letterSpacing: 1.0,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: TextField(
+                    controller: _nameController,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                    ),
+                    decoration: InputDecoration(
+                      hintText: 'Nome dell\'entità...',
+                      hintStyle: const TextStyle(color: Colors.white30),
+                      filled: true,
+                      fillColor: const Color(0xFF222228),
+                      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                      border: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide(color: Colors.white.withOpacity(0.08)),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: BorderSide(color: Colors.white.withOpacity(0.08)),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(14),
+                        borderSide: const BorderSide(color: Color(0xFF6366F1), width: 1.4),
+                      ),
+                    ),
+                    textInputAction: TextInputAction.done,
+                    onSubmitted: (_) {
+                      _commitTitleIfChanged();
+                      Navigator.pop(context);
+                    },
+                  ),
+                ),
+                const SizedBox(width: 8),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF6366F1),
+                    foregroundColor: Colors.white,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                  ),
+                  onPressed: () {
+                    _commitTitleIfChanged();
+                    Navigator.pop(context);
+                  },
+                  child: const Text('Salva', style: TextStyle(fontWeight: FontWeight.bold)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 20),
+
+            // 2. Nature (SemanticRole) Selector below
+            const Text(
+              'Che natura ha quest\'entità?',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 17,
+                fontWeight: FontWeight.bold,
+                letterSpacing: -0.3,
+              ),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'Descrive cosa rappresenta prevalentemente nella tua vita.',
+              style: TextStyle(color: Colors.white54, fontSize: 12.5),
+            ),
+            const SizedBox(height: 14),
+            HumanRoleActionSheet(
+              currentRole: widget.currentRole,
+              embedded: true,
+              onSelectRole: (role) {
+                _commitTitleIfChanged();
+                widget.onSelectRole(role);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
 /// Modal sheet for selecting the human nature (SemanticRole)
 class HumanRoleActionSheet extends StatelessWidget {
   final ValueChanged<SemanticRole> onSelectRole;
   final SemanticRole currentRole;
+  final bool embedded;
 
   const HumanRoleActionSheet({
     super.key,
     required this.onSelectRole,
     required this.currentRole,
+    this.embedded = false,
   });
 
   static void show(
@@ -31,96 +219,108 @@ class HumanRoleActionSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tiles = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildRoleTile(
+          context,
+          role: SemanticRole.seed,
+          icon: Icons.eco_outlined,
+          iconColor: const Color(0xFF10B981),
+          title: 'Seme grezzo',
+          subtitle: 'Un pensiero a riposo senza impegni né urgenza.',
+        ),
+        const SizedBox(height: 8),
+        _buildRoleTile(
+          context,
+          role: SemanticRole.project,
+          icon: Icons.rocket_launch_rounded,
+          iconColor: const Color(0xFF6366F1),
+          title: 'Progetto',
+          subtitle: 'Un\'iniziativa chiara orientata al raggiungimento di un traguardo.',
+        ),
+        const SizedBox(height: 8),
+        _buildRoleTile(
+          context,
+          role: SemanticRole.practice,
+          icon: Icons.repeat_rounded,
+          iconColor: const Color(0xFF10B981),
+          title: 'Pratica',
+          subtitle: 'Un\'abitudine, una disciplina o un allenamento continuo nel tempo.',
+        ),
+        const SizedBox(height: 8),
+        _buildRoleTile(
+          context,
+          role: SemanticRole.concept,
+          icon: Icons.menu_book_rounded,
+          iconColor: const Color(0xFF3B82F6),
+          title: 'Conoscenza',
+          subtitle: 'Un concetto, una memoria o un modello mentale utile da consultare.',
+        ),
+        const SizedBox(height: 8),
+        _buildRoleTile(
+          context,
+          role: SemanticRole.idea,
+          icon: Icons.lightbulb_outline_rounded,
+          iconColor: const Color(0xFFF59E0B),
+          title: 'Idea',
+          subtitle: 'Uno spunto aperto in fase di germogliazione e maturazione.',
+        ),
+        const SizedBox(height: 8),
+        _buildRoleTile(
+          context,
+          role: SemanticRole.entity,
+          icon: Icons.category_rounded,
+          iconColor: const Color(0xFFEC4899),
+          title: 'Entità',
+          subtitle: 'Una persona, un luogo, uno strumento o un elemento concreto di riferimento.',
+        ),
+      ],
+    );
+
+    if (embedded) return tiles;
+
     return Container(
       padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
       decoration: const BoxDecoration(
         color: Color(0xFF18181B),
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Center(
-            child: Container(
-              width: 36,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(2),
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 36,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.white24,
+                  borderRadius: BorderRadius.circular(2),
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 16),
-          const Text(
-            'Che natura ha quest\'entità?',
-            style: TextStyle(
-              color: Colors.white,
-              fontSize: 18,
-              fontWeight: FontWeight.bold,
-              letterSpacing: -0.3,
+            const SizedBox(height: 16),
+            const Text(
+              'Che natura ha quest\'entità?',
+              style: TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.bold,
+                letterSpacing: -0.3,
+              ),
             ),
-          ),
-          const SizedBox(height: 4),
-          const Text(
-            'Descrive cosa rappresenta prevalentemente nella tua vita.',
-            style: TextStyle(color: Colors.white54, fontSize: 13),
-          ),
-          const SizedBox(height: 16),
-          _buildRoleTile(
-            context,
-            role: SemanticRole.seed,
-            icon: Icons.eco_outlined,
-            iconColor: Colors.white54,
-            title: 'Seme grezzo',
-            subtitle: 'Un pensiero a riposo senza impegni né urgenza.',
-          ),
-          const SizedBox(height: 8),
-          _buildRoleTile(
-            context,
-            role: SemanticRole.project,
-            icon: Icons.rocket_launch_rounded,
-            iconColor: const Color(0xFF6366F1),
-            title: 'Progetto',
-            subtitle: 'Un\'iniziativa chiara orientata al raggiungimento di un traguardo.',
-          ),
-          const SizedBox(height: 8),
-          _buildRoleTile(
-            context,
-            role: SemanticRole.practice,
-            icon: Icons.repeat_rounded,
-            iconColor: const Color(0xFF10B981),
-            title: 'Pratica',
-            subtitle: 'Un\'abitudine, una disciplina o un allenamento continuo nel tempo.',
-          ),
-          const SizedBox(height: 8),
-          _buildRoleTile(
-            context,
-            role: SemanticRole.concept,
-            icon: Icons.menu_book_rounded,
-            iconColor: const Color(0xFF3B82F6),
-            title: 'Conoscenza',
-            subtitle: 'Un concetto, una memoria o un modello mentale utile da consultare.',
-          ),
-          const SizedBox(height: 8),
-          _buildRoleTile(
-            context,
-            role: SemanticRole.idea,
-            icon: Icons.lightbulb_outline_rounded,
-            iconColor: const Color(0xFFF59E0B),
-            title: 'Idea',
-            subtitle: 'Uno spunto aperto in fase di germogliazione e maturazione.',
-          ),
-          const SizedBox(height: 8),
-          _buildRoleTile(
-            context,
-            role: SemanticRole.entity,
-            icon: Icons.category_rounded,
-            iconColor: const Color(0xFFEC4899),
-            title: 'Entità',
-            subtitle: 'Una persona, un luogo, uno strumento o un elemento concreto di riferimento.',
-          ),
-        ],
+            const SizedBox(height: 4),
+            const Text(
+              'Descrive cosa rappresenta prevalentemente nella tua vita.',
+              style: TextStyle(color: Colors.white54, fontSize: 13),
+            ),
+            const SizedBox(height: 16),
+            tiles,
+          ],
+        ),
       ),
     );
   }

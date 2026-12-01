@@ -137,6 +137,7 @@ class _StructuredCaptureSheetState extends State<StructuredCaptureSheet> {
           title: childText,
           semanticRole: SemanticRole.seed,
           lifecycleState: LifecycleState.active,
+          currentMode: OperationMode.exploration,
           createdAt: now.add(Duration(milliseconds: (i + 1) * 10)),
           updatedAt: now.add(Duration(milliseconds: (i + 1) * 10)),
         );

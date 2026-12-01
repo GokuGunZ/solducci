@@ -4,9 +4,13 @@ import 'package:mocktail/mocktail.dart';
 import 'package:solducci/features/life_os/data/mappers/life_entity_mapper.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_cubit.dart';
+import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
 import 'package:solducci/features/life_os/presentation/controllers/life_os_center_cubit.dart';
+import 'package:solducci/features/life_os/presentation/widgets/entity_genealogy_hero.dart';
 import 'package:solducci/features/life_os/presentation/widgets/favorites_section.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_entity_tile.dart';
 import 'package:solducci/features/life_os/presentation/widgets/recent_seeds_section.dart';
 
 class _MockLifeEntityRepo extends Mock implements LifeEntityRepository {}
@@ -15,11 +19,99 @@ class _MockRelationRepo extends Mock implements EntityRelationRepository {}
 
 class _MockOverlayRepo extends Mock implements UserEntityOverlayRepository {}
 
+class _InMemoryEntityRepo implements LifeEntityRepository {
+  final Map<String, LifeEntity> store = {};
+
+  @override
+  Future<LifeEntity> createEntity(LifeEntity entity) async {
+    store[entity.id] = entity;
+    return entity;
+  }
+
+  @override
+  Future<void> deleteEntity(String id) async {
+    store.remove(id);
+  }
+
+  @override
+  Future<List<LifeEntity>> getEntities({
+    String? groupId,
+    List<String>? groupIds,
+    bool isPersonal = false,
+    SemanticRole? role,
+    LifecycleState? lifecycle,
+  }) async =>
+      store.values.toList();
+
+  @override
+  Future<LifeEntity?> getEntityById(String id) async => store[id];
+
+  @override
+  Future<LifeEntity> updateEntity(LifeEntity entity) async {
+    store[entity.id] = entity;
+    return entity;
+  }
+
+  @override
+  Stream<List<LifeEntity>> watchEntities({
+    String? groupId,
+    bool isPersonal = false,
+  }) =>
+      Stream.value(store.values.toList());
+
+  @override
+  Future<void> updateMeaningfulActivity(String entityId, DateTime activityTime) async {}
+
+  @override
+  Future<DateTime?> recalculateMeaningfulActivity(String entityId) async => null;
+}
+
+class _InMemoryRelationRepo implements EntityRelationRepository {
+  final Map<String, EntityRelation> store = {};
+
+  @override
+  Future<EntityRelation> createRelation(EntityRelation relation) async {
+    store[relation.id] = relation;
+    return relation;
+  }
+
+  @override
+  Future<void> deleteRelation(String id) async {
+    store.remove(id);
+  }
+
+  @override
+  Future<void> deleteRelationsBySource(String sourceId) async {
+    store.removeWhere((_, r) => r.sourceId == sourceId);
+  }
+
+  @override
+  Future<List<EntityRelation>> getRelationsForSource(String sourceId) async =>
+      store.values.where((r) => r.sourceId == sourceId).toList();
+
+  @override
+  Future<List<EntityRelation>> getRelationsForSources(List<String> sourceIds) async {
+    final set = sourceIds.toSet();
+    return store.values.where((r) => set.contains(r.sourceId)).toList();
+  }
+
+  @override
+  Future<List<EntityRelation>> getRelationsForTarget(String targetId, TargetType targetType) async =>
+      store.values.where((r) => r.targetId == targetId && r.targetType == targetType).toList();
+
+  @override
+  Future<EntityRelation> updateRelation(EntityRelation relation) async {
+    store[relation.id] = relation;
+    return relation;
+  }
+}
+
 LifeEntity _makeEntity({
   required String id,
   required String title,
   SemanticRole role = SemanticRole.seed,
   LifecycleState lifecycle = LifecycleState.active,
+  OperationMode? mode = OperationMode.exploration,
   bool isFavorite = false,
   DateTime? createdAt,
   List<EntityBlock> blocks = const [],
@@ -31,6 +123,7 @@ LifeEntity _makeEntity({
     title: title,
     semanticRole: role,
     lifecycleState: lifecycle,
+    currentMode: mode,
     isFavorite: isFavorite,
     createdAt: ts,
     updatedAt: ts,
@@ -136,11 +229,9 @@ void main() {
       );
 
       expect(groups.length, 2);
-      // Promoted project rises to top due to latest child activity
       expect(groups.first.root.id, 'proj-1');
       expect(groups.first.isParentPromoted, isTrue);
       expect(groups.first.children.map((c) => c.id).toList(), ['n1', 'n2']);
-      // Standalone seed follows below
       expect(groups[1].root.id, 's1');
       expect(groups[1].children, isEmpty);
     });
@@ -164,7 +255,92 @@ void main() {
     });
   });
 
-  group('EntityVitrineCubit bilateral connections, favorites & sub-node deletion', () {
+  group('Drag & Drop Reparenting (ProjectHierarchyService.reparentNodeWithBlockSync)', () {
+    test('moving A->B into D in C(->D)(->E) yields C(->D->A->B)(->E), and moving B alone detaches from A', () async {
+      final entityRepo = _InMemoryEntityRepo();
+      final relationRepo = _InMemoryRelationRepo();
+      final service = ProjectHierarchyService(
+        entityRepository: entityRepo,
+        relationRepository: relationRepo,
+      );
+
+      final nodeA = await entityRepo.createEntity(_makeEntity(
+        id: 'A',
+        title: 'Node A',
+        blocks: [
+          EntityBlock(id: 'blk-b', content: 'Node B', createdAt: DateTime(2026, 12, 1), linkedEntityId: 'B'),
+        ],
+      ));
+      final nodeB = await entityRepo.createEntity(_makeEntity(id: 'B', title: 'Node B'));
+      final nodeC = await entityRepo.createEntity(_makeEntity(id: 'C', title: 'Node C'));
+      final nodeD = await entityRepo.createEntity(_makeEntity(id: 'D', title: 'Node D'));
+      final nodeE = await entityRepo.createEntity(_makeEntity(id: 'E', title: 'Node E'));
+
+      await relationRepo.createRelation(EntityRelation(
+        id: 'r-b-a',
+        userId: 'user-1',
+        sourceId: 'B',
+        targetType: TargetType.entity,
+        targetId: 'A',
+        relationType: RelationType.partOf,
+        createdAt: DateTime(2026, 12, 1),
+      ));
+      await relationRepo.createRelation(EntityRelation(
+        id: 'r-d-c',
+        userId: 'user-1',
+        sourceId: 'D',
+        targetType: TargetType.entity,
+        targetId: 'C',
+        relationType: RelationType.partOf,
+        createdAt: DateTime(2026, 12, 1),
+      ));
+      await relationRepo.createRelation(EntityRelation(
+        id: 'r-e-c',
+        userId: 'user-1',
+        sourceId: 'E',
+        targetType: TargetType.entity,
+        targetId: 'C',
+        relationType: RelationType.partOf,
+        createdAt: DateTime(2026, 12, 1),
+      ));
+
+      // 1. Drop A inside D -> C -> D -> A -> B
+      final res1 = await service.reparentNodeWithBlockSync(
+        dragged: nodeA,
+        targetParent: nodeD,
+        userId: 'user-1',
+      );
+      expect(res1.success, isTrue);
+
+      final treeC = await service.buildHierarchyTree(nodeC.id);
+      final dNode = treeC.firstWhere((n) => n.entity.id == 'D');
+      expect(dNode.children.map((n) => n.entity.id).toList(), ['A']);
+      expect(dNode.children.first.children.map((n) => n.entity.id).toList(), ['B']);
+      expect((await entityRepo.getEntityById('D'))!.blocks.any((b) => b.linkedEntityId == 'A'), isTrue);
+
+      // 2. Cycle guard: cannot drop C inside B
+      final resCycle = await service.reparentNodeWithBlockSync(
+        dragged: nodeC,
+        targetParent: nodeB,
+        userId: 'user-1',
+      );
+      expect(resCycle.success, isFalse);
+
+      // 3. Move B alone into E -> detaches B from A (including A's block) and attaches B to E
+      final res2 = await service.reparentNodeWithBlockSync(
+        dragged: nodeB,
+        targetParent: nodeE,
+        userId: 'user-1',
+      );
+      expect(res2.success, isTrue);
+      final updatedA = await entityRepo.getEntityById('A');
+      final updatedE = await entityRepo.getEntityById('E');
+      expect(updatedA!.blocks.any((b) => b.linkedEntityId == 'B'), isFalse);
+      expect(updatedE!.blocks.any((b) => b.linkedEntityId == 'B'), isTrue);
+    });
+  });
+
+  group('EntityVitrineCubit bilateral connections, hierarchy filtering & sub-node deletion', () {
     late _MockLifeEntityRepo entityRepo;
     late _MockRelationRepo relationRepo;
     late _MockOverlayRepo overlayRepo;
@@ -175,24 +351,34 @@ void main() {
       overlayRepo = _MockOverlayRepo();
     });
 
-    test('load() resolves bilateral connections from both outgoing and incoming relations', () async {
+    test('load() separates parents, children, and non-hierarchical Connections cleanly', () async {
       final mainEntity = _makeEntity(id: 'e-main', title: 'Entità Principale');
-      final outgoingTarget = _makeEntity(id: 'e-out', title: 'Target Uscente', role: SemanticRole.concept);
-      final incomingSource = _makeEntity(id: 'e-in', title: 'Sorgente Entrante', role: SemanticRole.entity);
+      final parentEntity = _makeEntity(id: 'e-parent', title: 'Genitore', role: SemanticRole.project);
+      final childEntity = _makeEntity(id: 'e-child', title: 'Figlio', role: SemanticRole.seed);
+      final lateralEntity = _makeEntity(id: 'e-lat', title: 'Collegato Laterale', role: SemanticRole.concept);
 
-      final outRel = EntityRelation(
-        id: 'r-out',
+      final parentRel = EntityRelation(
+        id: 'r-parent',
         userId: 'user-1',
         sourceId: 'e-main',
         targetType: TargetType.entity,
-        targetId: 'e-out',
+        targetId: 'e-parent',
+        relationType: RelationType.partOf,
+        createdAt: DateTime(2026, 12, 1, 9, 0),
+      );
+      final lateralRel = EntityRelation(
+        id: 'r-lat',
+        userId: 'user-1',
+        sourceId: 'e-main',
+        targetType: TargetType.entity,
+        targetId: 'e-lat',
         relationType: RelationType.relatesTo,
         createdAt: DateTime(2026, 12, 1, 10, 0),
       );
-      final inRel = EntityRelation(
-        id: 'r-in',
+      final childRel = EntityRelation(
+        id: 'r-child',
         userId: 'user-1',
-        sourceId: 'e-in',
+        sourceId: 'e-child',
         targetType: TargetType.entity,
         targetId: 'e-main',
         relationType: RelationType.partOf,
@@ -200,11 +386,13 @@ void main() {
       );
 
       when(() => entityRepo.getEntityById('e-main')).thenAnswer((_) async => mainEntity);
-      when(() => entityRepo.getEntityById('e-out')).thenAnswer((_) async => outgoingTarget);
-      when(() => entityRepo.getEntityById('e-in')).thenAnswer((_) async => incomingSource);
-      when(() => relationRepo.getRelationsForSource('e-main')).thenAnswer((_) async => [outRel]);
+      when(() => entityRepo.getEntityById('e-parent')).thenAnswer((_) async => parentEntity);
+      when(() => entityRepo.getEntityById('e-child')).thenAnswer((_) async => childEntity);
+      when(() => entityRepo.getEntityById('e-lat')).thenAnswer((_) async => lateralEntity);
+      when(() => relationRepo.getRelationsForSource('e-main'))
+          .thenAnswer((_) async => [parentRel, lateralRel]);
       when(() => relationRepo.getRelationsForTarget('e-main', TargetType.entity))
-          .thenAnswer((_) async => [inRel]);
+          .thenAnswer((_) async => [childRel]);
       when(() => overlayRepo.getOverlay('e-main')).thenAnswer((_) async => null);
 
       final cubit = EntityVitrineCubit(
@@ -217,8 +405,9 @@ void main() {
 
       await cubit.load();
 
-      expect(cubit.state.connectedEntities.length, 2);
-      expect(cubit.state.connectedEntities.map((c) => c.entity.id).toSet(), {'e-out', 'e-in'});
+      expect(cubit.state.parentEntities.map((c) => c.entity.id).toList(), ['e-parent']);
+      expect(cubit.state.childEntities.map((c) => c.entity.id).toList(), ['e-child']);
+      expect(cubit.state.nonHierarchicalConnections.map((c) => c.entity.id).toList(), ['e-lat']);
       await cubit.close();
     });
 
@@ -328,8 +517,83 @@ void main() {
     });
   });
 
-  group('Widget rendering: FavoritesSection & nested RecentSeedsSection', () {
-    testWidgets('renders FavoritesSection and nested 1-level RecentSeedsSection tiles', (tester) async {
+  group('Widget rendering: Genealogy Hero Column, FavoritesSection & LifeEntityTile', () {
+    testWidgets('EntityGenealogyHeroColumn renders single parent, current chip, and multi-children box', (tester) async {
+      final parent = _makeEntity(id: 'p1', title: 'Progetto Madre', role: SemanticRole.project);
+      final current = _makeEntity(id: 'cur', title: 'Modulo Core', role: SemanticRole.concept);
+      final child1 = _makeEntity(id: 'c1', title: 'Sotto-idea 1');
+      final child2 = _makeEntity(id: 'c2', title: 'Sotto-idea 2');
+
+      bool tappedCurrent = false;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: EntityGenealogyHeroColumn(
+                currentEntity: current,
+                parents: [
+                  ConnectedEntityItem(
+                    entity: parent,
+                    relation: EntityRelation(
+                      id: 'r1',
+                      userId: 'u',
+                      sourceId: 'cur',
+                      targetType: TargetType.entity,
+                      targetId: 'p1',
+                      relationType: RelationType.partOf,
+                      createdAt: DateTime(2026, 12, 1),
+                    ),
+                    isOutgoing: true,
+                  ),
+                ],
+                children: [
+                  ConnectedEntityItem(
+                    entity: child1,
+                    relation: EntityRelation(
+                      id: 'r2',
+                      userId: 'u',
+                      sourceId: 'c1',
+                      targetType: TargetType.entity,
+                      targetId: 'cur',
+                      relationType: RelationType.partOf,
+                      createdAt: DateTime(2026, 12, 1),
+                    ),
+                    isOutgoing: false,
+                  ),
+                  ConnectedEntityItem(
+                    entity: child2,
+                    relation: EntityRelation(
+                      id: 'r3',
+                      userId: 'u',
+                      sourceId: 'c2',
+                      targetType: TargetType.entity,
+                      targetId: 'cur',
+                      relationType: RelationType.partOf,
+                      createdAt: DateTime(2026, 12, 1),
+                    ),
+                    isOutgoing: false,
+                  ),
+                ],
+                onTapCurrentEntity: () => tappedCurrent = true,
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('genitore'), findsOneWidget);
+      expect(find.text('Progetto Madre'), findsOneWidget);
+      expect(find.text('Modulo Core'), findsOneWidget);
+      expect(find.text('Figli'), findsOneWidget);
+      expect(find.text('Sotto-idea 1'), findsOneWidget);
+      expect(find.text('Sotto-idea 2'), findsOneWidget);
+
+      await tester.tap(find.text('Modulo Core'));
+      expect(tappedCurrent, isTrue);
+    });
+
+    testWidgets('renders FavoritesSection, nested 1-level RecentSeedsSection, and LifeEntityTile', (tester) async {
       final fav = _makeEntity(id: 'f1', title: 'Entità Preferita', role: SemanticRole.entity, isFavorite: true);
       final rootX = _makeEntity(id: 'x', title: 'Seme Principale X');
       final child1 = _makeEntity(id: 'c1', title: 'Pensiero Annidato 1');
@@ -362,6 +626,7 @@ void main() {
       expect(find.text('Seme Principale X'), findsOneWidget);
       expect(find.text('Pensiero Annidato 1'), findsOneWidget);
       expect(find.text('Pensiero Annidato 2'), findsOneWidget);
+      expect(find.byType(LifeEntityTile), findsOneWidget);
     });
   });
 }

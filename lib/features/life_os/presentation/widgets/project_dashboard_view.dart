@@ -5,6 +5,7 @@ import 'package:solducci/features/life_os/domain/models/project_scope_context.da
 import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connections_section.dart';
+import 'package:solducci/features/life_os/presentation/widgets/entity_genealogy_hero.dart';
 import 'package:solducci/features/life_os/presentation/widgets/living_block_card.dart';
 import 'package:solducci/theme/app_theme.dart';
 
@@ -13,7 +14,10 @@ import 'package:solducci/theme/app_theme.dart';
 /// computed by [ProjectScopeContext].
 class ProjectDashboardView extends StatefulWidget {
   final LifeEntity rootProject;
+  final List<ConnectedEntityItem> parents;
+  final List<ConnectedEntityItem> children;
   final List<ConnectedEntityItem> connections;
+  final VoidCallback? onTapCurrentEntity;
   final VoidCallback? onAddConnection;
   final VoidCallback? onConnectionReturned;
   final VoidCallback onSwitchToFolders;
@@ -22,11 +26,15 @@ class ProjectDashboardView extends StatefulWidget {
   final void Function(String blockId, String text)? onUpdateThought;
   final void Function(String blockId)? onDeleteThought;
   final void Function(EntityBlock block)? onDeleteBlock;
+  final LifeEntity? Function(EntityBlock block)? linkedEntityResolver;
 
   const ProjectDashboardView({
     super.key,
     required this.rootProject,
+    this.parents = const [],
+    this.children = const [],
     this.connections = const [],
+    this.onTapCurrentEntity,
     this.onAddConnection,
     this.onConnectionReturned,
     required this.onSwitchToFolders,
@@ -35,6 +43,7 @@ class ProjectDashboardView extends StatefulWidget {
     this.onUpdateThought,
     this.onDeleteThought,
     this.onDeleteBlock,
+    this.linkedEntityResolver,
   });
 
   @override
@@ -120,13 +129,28 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 80),
       children: [
-        // 1. Hero Header
+        // 1. Vertical Genealogy Hero Column (Parents -> Current Project -> Children)
         if (modules.contains(ProjectModuleType.heroHeader)) ...[
-          _buildHeroHeader(scope),
+          EntityGenealogyHeroColumn(
+            currentEntity: widget.rootProject,
+            parents: widget.parents,
+            children: widget.children,
+            onTapCurrentEntity: widget.onTapCurrentEntity ?? () {},
+            onEntityReturned: widget.onConnectionReturned,
+          ),
+          if (widget.rootProject.description != null &&
+              widget.rootProject.description!.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            Text(
+              widget.rootProject.description!,
+              textAlign: TextAlign.center,
+              style: const TextStyle(color: Colors.white70, fontSize: 13.5, height: 1.45),
+            ),
+          ],
           const SizedBox(height: 16),
         ],
 
-        // 1b. Bilateral Connections Base Property
+        // 1b. Bilateral Connections Base Property (non-hierarchical links only)
         EntityConnectionsPropertyRow(
           connections: widget.connections,
           onAddConnection: widget.onAddConnection,
@@ -157,80 +181,6 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
           _buildThoughtStream(),
         ],
       ],
-    );
-  }
-
-  Widget _buildHeroHeader(ProjectScopeContext? scope) {
-    final totalItems = scope?.descendants.length ?? 0;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF18181B),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withOpacity(0.06)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                decoration: BoxDecoration(
-                  color: AppTheme.primary.withOpacity(0.18),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(Icons.account_tree_outlined, color: AppTheme.primary, size: 14),
-                    SizedBox(width: 4),
-                    Text(
-                      'PROGETTO RADICE',
-                      style: TextStyle(
-                        color: AppTheme.primary,
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const Spacer(),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                decoration: BoxDecoration(
-                  color: const Color(0xFF27272A),
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  '$totalItems ${totalItems == 1 ? "elemento" : "elementi"}',
-                  style: const TextStyle(color: Colors.white70, fontSize: 11),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Text(
-            widget.rootProject.title,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-              letterSpacing: -0.4,
-            ),
-          ),
-          if (widget.rootProject.description != null &&
-              widget.rootProject.description!.isNotEmpty) ...[
-            const SizedBox(height: 6),
-            Text(
-              widget.rootProject.description!,
-              style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.4),
-            ),
-          ],
-        ],
-      ),
     );
   }
 
@@ -409,6 +359,7 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
             for (final block in blocks)
               LivingBlockCard(
                 block: block,
+                linkedEntity: widget.linkedEntityResolver?.call(block),
                 onUpdate: (newText) => widget.onUpdateThought?.call(block.id, newText),
                 onDelete: () {
                   if (widget.onDeleteBlock != null) {
@@ -417,6 +368,7 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
                     widget.onDeleteThought?.call(block.id);
                   }
                 },
+                onEntityReturned: widget.onConnectionReturned,
               ),
 
           const SizedBox(height: 8),

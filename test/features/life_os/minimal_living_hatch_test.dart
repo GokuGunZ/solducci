@@ -256,11 +256,11 @@ void main() {
 
       expect(cubit.state.seeds.length, equals(4));
 
-      // Verify all 4 are seeds, active, with null currentMode (Amendment A)
+      // Verify all 4 are seeds, active, defaulting to exploration mode on capture
       for (final seed in cubit.state.seeds) {
         expect(seed.semanticRole, equals(SemanticRole.seed));
         expect(seed.lifecycleState, equals(LifecycleState.active));
-        expect(seed.currentMode, isNull, reason: 'Amendment A: no synthetic mode on raw capture');
+        expect(seed.currentMode, equals(OperationMode.exploration));
       }
 
       await cubit.close();

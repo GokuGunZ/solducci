@@ -5,6 +5,7 @@ import 'package:solducci/features/life_os/data/mappers/life_entity_mapper.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/presentation/views/entity_vitrine_view.dart';
+import 'package:solducci/features/life_os/presentation/widgets/living_block_card.dart';
 import 'package:solducci/models/dashboard_config.dart';
 import 'package:solducci/widgets/dashboard/context/dashboard_context_scope.dart';
 import 'package:solducci/widgets/dashboard/widgets/life_os/life_os_capture_widget.dart';
@@ -528,7 +529,8 @@ void main() {
       expect(created.length, equals(1));
       expect(created.first.title, equals('Pensiero al volo'));
       expect(created.first.semanticRole, equals(SemanticRole.seed));
-      expect(created.first.currentMode, isNull, reason: 'Must default to null currentMode');
+      expect(created.first.currentMode, equals(OperationMode.exploration),
+          reason: 'New seeds default to exploration mode');
     });
 
     testWidgets('Recent Seeds Widget displays resting seeds with title', (tester) async {
@@ -655,12 +657,11 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      // 1. Title is rendered without premature ellipsis in an inline TextField
+      // 1. Title is rendered inside the central neon Hero Chip
       expect(find.text('Esplorazione Modulare'), findsOneWidget);
 
-      // 2. Compact semantic chips are visible under title
-      expect(find.text('Idea'), findsOneWidget);
-      expect(find.text('Esplorazione'), findsOneWidget);
+      // 2. Compact mode & focus chips are visible below description (Nature chip is now the central Hero Chip)
+      expect(find.text('In esplorazione'), findsOneWidget);
       expect(find.text('Focus ☆'), findsOneWidget);
 
       // 3. Floating composer is present at the bottom
@@ -718,7 +719,13 @@ void main() {
       expect(find.text('Testo iniziale del blocco'), findsOneWidget);
 
       // Open menu on block and select edit
-      await tester.tap(find.byIcon(Icons.more_horiz_rounded));
+      final blockMenuFinder = find.descendant(
+        of: find.byType(LivingBlockCard),
+        matching: find.byIcon(Icons.more_vert_rounded),
+      );
+      await tester.ensureVisible(blockMenuFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(blockMenuFinder);
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('Modifica blocco'));

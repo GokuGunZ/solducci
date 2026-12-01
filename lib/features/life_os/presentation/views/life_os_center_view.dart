@@ -163,11 +163,12 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
                     ),
                     const SizedBox(height: 24),
 
-                    // 4. Recent Seeds Section (1-level nested grouping)
+                    // 4. Recent Seeds Section (1-level nested grouping + Drag & Drop)
                     RecentSeedsSection(
                       seeds: state.seeds,
                       seedGroups: state.recentSeedGroups,
                       onRefresh: () => cubit.loadEntities(),
+                      onDropNode: (dragged, target) => _handleReparentDrop(context, cubit, dragged, target),
                       onToggleFavorite: (entity) => cubit.toggleFavorite(entity),
                       onArchive: (entity) => cubit.archiveEntity(entity),
                       onDelete: (entity) => cubit.deleteEntity(entity),
@@ -175,10 +176,11 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
                     ),
                     const SizedBox(height: 24),
 
-                    // 5. Active Entities Section (if present)
+                    // 5. Active Entities Section (unified tile UI + Drag & Drop)
                     if (state.activeEntities.isNotEmpty) ...[
                       ActiveEntitiesSection(
                         entities: state.activeEntities,
+                        onDropNode: (dragged, target) => _handleReparentDrop(context, cubit, dragged, target),
                         onToggleFavorite: (entity) => cubit.toggleFavorite(entity),
                         onArchive: (entity) => cubit.archiveEntity(entity),
                         onDelete: (entity) => cubit.deleteEntity(entity),
@@ -212,6 +214,27 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
             ],
           );
         },
+      ),
+    );
+  }
+
+  Future<void> _handleReparentDrop(
+    BuildContext context,
+    LifeOsCenterCubit cubit,
+    LifeEntity dragged,
+    LifeEntity target,
+  ) async {
+    final result = await cubit.reparentNode(dragged: dragged, targetParent: target);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          result.success
+              ? 'Spostato "${dragged.title}" dentro "${target.title}"'
+              : (result.errorMessage ?? 'Impossibile spostare il nodo.'),
+        ),
+        backgroundColor: result.success ? AppTheme.success : AppTheme.error,
+        duration: const Duration(seconds: 2),
       ),
     );
   }

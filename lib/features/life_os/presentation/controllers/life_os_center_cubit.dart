@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -183,10 +184,13 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
         ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 
       final Map<String, String> childToParent = {};
-      if (_relationRepository != null && seeds.isNotEmpty) {
+      if (_relationRepository != null && (seeds.isNotEmpty || active.isNotEmpty)) {
         try {
-          final seedIds = seeds.take(30).map((s) => s.id).toList();
-          final rels = await _relationRepository.getRelationsForSources(seedIds);
+          final sourceIds = <String>{
+            ...seeds.take(40).map((s) => s.id),
+            ...active.take(40).map((a) => a.id),
+          }.toList();
+          final rels = await _relationRepository.getRelationsForSources(sourceIds);
           for (final rel in rels) {
             if (rel.relationType == RelationType.partOf && rel.targetType == TargetType.entity) {
               childToParent.putIfAbsent(rel.sourceId, () => rel.targetId);
@@ -258,7 +262,7 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
       description: description?.trim().isEmpty == true ? null : description?.trim(),
       semanticRole: SemanticRole.seed,
       lifecycleState: LifecycleState.active,
-      currentMode: null,
+      currentMode: OperationMode.exploration,
       createdAt: now,
       updatedAt: now,
     );
@@ -485,6 +489,51 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
       recentSeedGroups: groups,
       childToParentMap: updatedMap,
     ));
+  }
+
+  /// Moves [dragged] inside [targetParent] via drag-and-drop reparenting.
+  /// Preserves any existing children under [dragged] (e.g. moving A->B into D creates D->A->B).
+  Future<ReparentResult> reparentNode({
+    required LifeEntity dragged,
+    required LifeEntity targetParent,
+  }) async {
+    if (_relationRepository == null) {
+      return const ReparentResult.error('Servizio relazioni non disponibile.');
+    }
+
+    final hierarchyService = ProjectHierarchyService(
+      entityRepository: _entityRepository,
+      relationRepository: _relationRepository,
+    );
+
+    try {
+      final result = await hierarchyService.reparentNodeWithBlockSync(
+        dragged: dragged,
+        targetParent: targetParent,
+        userId: _currentUserId ?? '',
+      );
+      if (!result.success) return result;
+
+      // Immediately update local parent map and rebuild recent seed groups
+      final updatedMap = Map<String, String>.from(state.childToParentMap)
+        ..[dragged.id] = targetParent.id;
+      final updatedGroups = buildRecentSeedGroups(
+        seeds: state.seeds,
+        activeEntities: state.activeEntities,
+        childToParentMap: updatedMap,
+      );
+
+      emit(state.copyWith(
+        childToParentMap: updatedMap,
+        recentSeedGroups: updatedGroups,
+      ));
+
+      // Background sync to keep blocks/timestamps consistent
+      await loadEntities();
+      return const ReparentResult.ok();
+    } catch (e) {
+      return ReparentResult.error('Errore durante lo spostamento: $e');
+    }
   }
 
   /// Retries capturing the last failed seed title

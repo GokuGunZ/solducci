@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:go_router/go_router.dart';
 import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_action_dialogs.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_entity_tile.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:solducci/widgets/solducci_app_bar.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 enum ExplorerSortOption {
   newest('Più recenti'),
@@ -20,11 +23,13 @@ enum ExplorerSortOption {
 class LifeOsExplorerView extends StatefulWidget {
   final SemanticRole? initialRole;
   final LifeEntityRepository? entityRepository;
+  final EntityRelationRepository? relationRepository;
 
   const LifeOsExplorerView({
     super.key,
     this.initialRole,
     this.entityRepository,
+    this.relationRepository,
   });
 
   @override
@@ -33,8 +38,10 @@ class LifeOsExplorerView extends StatefulWidget {
 
 class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
   late final LifeEntityRepository _entityRepository;
+  EntityRelationRepository? _relationRepository;
 
   List<LifeEntity> _entities = [];
+  Map<String, String> _childToParentMap = {};
   bool _isLoading = true;
   String? _errorMessage;
 
@@ -50,6 +57,8 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
   void initState() {
     super.initState();
     _entityRepository = widget.entityRepository ?? getIt<LifeEntityRepository>();
+    _relationRepository = widget.relationRepository ??
+        (getIt.isRegistered<EntityRelationRepository>() ? getIt<EntityRelationRepository>() : null);
     _selectedRole = widget.initialRole;
     _loadEntities();
   }
@@ -60,6 +69,14 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
     super.dispose();
   }
 
+  String get _currentUserId {
+    try {
+      return Supabase.instance.client.auth.currentUser?.id ?? 'local-user';
+    } catch (_) {
+      return 'local-user';
+    }
+  }
+
   Future<void> _loadEntities() async {
     setState(() {
       _isLoading = true;
@@ -68,9 +85,24 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
 
     try {
       final items = await _entityRepository.getEntities();
+      final Map<String, String> parentMap = {};
+      if (_relationRepository != null && items.isNotEmpty) {
+        try {
+          final rels = await _relationRepository!.getRelationsForSources(
+            items.map((e) => e.id).toList(),
+          );
+          for (final rel in rels) {
+            if (rel.relationType == RelationType.partOf && rel.targetType == TargetType.entity) {
+              parentMap.putIfAbsent(rel.sourceId, () => rel.targetId);
+            }
+          }
+        } catch (_) {}
+      }
+
       if (mounted) {
         setState(() {
           _entities = items;
+          _childToParentMap = parentMap;
           _isLoading = false;
         });
       }
@@ -86,29 +118,24 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
 
   List<LifeEntity> get _filteredEntities {
     return _entities.where((entity) {
-      // 0. Lifecycle filter (active vs archived)
       if (_showArchived) {
         if (!entity.isArchived) return false;
       } else {
         if (entity.isArchived) return false;
       }
 
-      // 0b. Favorites filter
       if (_favoritesOnly && !entity.isFavorite) {
         return false;
       }
 
-      // 1. Role Filter
       if (_selectedRole != null && entity.semanticRole != _selectedRole) {
         return false;
       }
 
-      // 2. Mode Filter
       if (_selectedMode != null && entity.currentMode != _selectedMode) {
         return false;
       }
 
-      // 3. Search Query Filter
       if (_searchQuery.isNotEmpty) {
         final query = _searchQuery.toLowerCase();
         final titleMatch = entity.title.toLowerCase().contains(query);
@@ -133,76 +160,115 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
       });
   }
 
-  Color _roleColor(SemanticRole role) {
-    switch (role) {
-      case SemanticRole.project:
-        return const Color(0xFF6366F1);
-      case SemanticRole.practice:
-        return const Color(0xFF10B981);
-      case SemanticRole.concept:
-        return const Color(0xFF3B82F6);
-      case SemanticRole.idea:
-        return const Color(0xFFF59E0B);
-      case SemanticRole.entity:
-        return const Color(0xFFEC4899);
-      case SemanticRole.seed:
-        return const Color(0xFF10B981);
+  /// Groups filtered entities into 1-level tiles when browsing without an active text search,
+  /// using the exact same visual hierarchy as Semi Recenti.
+  List<({LifeEntity root, List<LifeEntity> children, Map<String, int> grandchildCounts})>
+      _buildDisplayTiles(List<LifeEntity> filtered) {
+    if (_searchQuery.isNotEmpty || _showArchived || _favoritesOnly || _childToParentMap.isEmpty) {
+      return filtered
+          .map((e) => (root: e, children: const <LifeEntity>[], grandchildCounts: const <String, int>{}))
+          .toList();
+    }
+
+    final filteredIds = filtered.map((e) => e.id).toSet();
+    final Map<String, List<LifeEntity>> directChildren = {};
+    final Map<String, int> grandCounts = {};
+    final Set<String> nestedIds = {};
+
+    for (final entity in filtered) {
+      final parentId = _childToParentMap[entity.id];
+      if (parentId == null || !filteredIds.contains(parentId) || parentId == entity.id) {
+        continue;
+      }
+      final grandParentId = _childToParentMap[parentId];
+      if (grandParentId != null && filteredIds.contains(grandParentId) && grandParentId != parentId) {
+        // Level 2+: count on parent badge
+        grandCounts[parentId] = (grandCounts[parentId] ?? 0) + 1;
+        nestedIds.add(entity.id);
+      } else {
+        directChildren.putIfAbsent(parentId, () => []).add(entity);
+        nestedIds.add(entity.id);
+      }
+    }
+
+    final result = <({LifeEntity root, List<LifeEntity> children, Map<String, int> grandchildCounts})>[];
+    for (final entity in filtered) {
+      if (nestedIds.contains(entity.id)) continue;
+      final kids = List<LifeEntity>.from(directChildren[entity.id] ?? const [])
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+      final localGrand = <String, int>{};
+      for (final kid in kids) {
+        final gc = grandCounts[kid.id];
+        if (gc != null && gc > 0) localGrand[kid.id] = gc;
+      }
+      result.add((root: entity, children: kids, grandchildCounts: localGrand));
+    }
+    return result;
+  }
+
+  Future<void> _handleDropNode(LifeEntity dragged, LifeEntity target) async {
+    if (_relationRepository == null) return;
+    final hierarchyService = ProjectHierarchyService(
+      entityRepository: _entityRepository,
+      relationRepository: _relationRepository!,
+    );
+    final result = await hierarchyService.reparentNodeWithBlockSync(
+      dragged: dragged,
+      targetParent: target,
+      userId: _currentUserId,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          result.success
+              ? 'Spostato "${dragged.title}" dentro "${target.title}"'
+              : (result.errorMessage ?? 'Impossibile spostare il nodo.'),
+        ),
+        backgroundColor: result.success ? AppTheme.success : AppTheme.error,
+        duration: const Duration(seconds: 2),
+      ),
+    );
+    if (result.success) {
+      await _loadEntities();
     }
   }
 
-  String _roleLabel(SemanticRole role) {
-    switch (role) {
-      case SemanticRole.project:
-        return 'Progetto';
-      case SemanticRole.practice:
-        return 'Pratica';
-      case SemanticRole.concept:
-        return 'Conoscenza';
-      case SemanticRole.idea:
-        return 'Idea';
-      case SemanticRole.entity:
-        return 'Entità';
-      case SemanticRole.seed:
-        return 'Seme';
-    }
+  Future<void> _toggleFavorite(LifeEntity entity) async {
+    HapticFeedback.selectionClick();
+    final updated = entity.copyWith(isFavorite: !entity.isFavorite, updatedAt: DateTime.now());
+    try {
+      await _entityRepository.updateEntity(updated);
+      await _loadEntities();
+    } catch (_) {}
   }
 
-  IconData _roleIcon(SemanticRole role) {
-    switch (role) {
-      case SemanticRole.project:
-        return Icons.rocket_launch_rounded;
-      case SemanticRole.practice:
-        return Icons.repeat_rounded;
-      case SemanticRole.concept:
-        return Icons.menu_book_rounded;
-      case SemanticRole.idea:
-        return Icons.lightbulb_outline_rounded;
-      case SemanticRole.entity:
-        return Icons.category_rounded;
-      case SemanticRole.seed:
-        return Icons.eco_rounded;
-    }
+  Future<void> _toggleArchive(LifeEntity entity) async {
+    final nextState = entity.isArchived ? LifecycleState.active : LifecycleState.archived;
+    try {
+      await _entityRepository.updateEntity(
+        entity.copyWith(lifecycleState: nextState, updatedAt: DateTime.now()),
+      );
+      await _loadEntities();
+    } catch (_) {}
   }
 
-  String _formatDate(DateTime date) {
-    final now = DateTime.now();
-    final diff = now.difference(date);
-    if (diff.inMinutes < 60) {
-      return 'Poco fa';
-    } else if (diff.inHours < 24 && date.day == now.day) {
-      return 'Oggi';
-    } else if (diff.inDays < 2) {
-      return 'Ieri';
-    } else if (diff.inDays < 30) {
-      return '${diff.inDays} gg fa';
-    } else {
-      return '${date.day}/${date.month}/${date.year}';
-    }
+  Future<void> _deleteEntity(LifeEntity entity) async {
+    final confirmed = await showDeleteEntityConfirmDialog(
+      context,
+      entityTitle: entity.title,
+    );
+    if (!confirmed) return;
+    try {
+      await _entityRepository.deleteEntity(entity.id);
+      await _loadEntities();
+    } catch (_) {}
   }
 
   @override
   Widget build(BuildContext context) {
     final filtered = _filteredEntities;
+    final displayTiles = _buildDisplayTiles(filtered);
 
     return Scaffold(
       backgroundColor: const Color(0xFF09090B),
@@ -222,7 +288,7 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
               ),
             ),
             Text(
-              'Esplora tutti i semi ed entità',
+              'Esplora, filtra e trascina semi ed entità',
               style: TextStyle(color: Colors.white54, fontSize: 11),
             ),
           ],
@@ -356,7 +422,7 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
             ),
           ),
 
-          // 2. Results List
+          // 2. Results List (Unified LifeEntityTile + Drag & Drop)
           Expanded(
             child: _isLoading
                 ? const Center(child: CircularProgressIndicator(color: AppTheme.primary))
@@ -384,7 +450,7 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
                           ),
                         ),
                       )
-                    : filtered.isEmpty
+                    : displayTiles.isEmpty
                         ? Center(
                             child: Padding(
                               padding: const EdgeInsets.all(32),
@@ -417,11 +483,23 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
                               physics: const AlwaysScrollableScrollPhysics(
                                 parent: BouncingScrollPhysics(),
                               ),
-                              itemCount: filtered.length,
-                              separatorBuilder: (_, __) => const SizedBox(height: 10),
+                              itemCount: displayTiles.length,
+                              separatorBuilder: (_, __) => const SizedBox(height: 8),
                               itemBuilder: (context, index) {
-                                final entity = filtered[index];
-                                return _buildEntityCard(entity);
+                                final tile = displayTiles[index];
+                                return LifeEntityTile(
+                                  entity: tile.root,
+                                  children: tile.children,
+                                  grandchildCounts: tile.grandchildCounts,
+                                  showModeBadge: true,
+                                  showBlockCount: true,
+                                  enableDragAndDrop: _relationRepository != null && !_showArchived,
+                                  onDropNode: _handleDropNode,
+                                  onToggleFavorite: _toggleFavorite,
+                                  onArchive: _toggleArchive,
+                                  onDelete: _deleteEntity,
+                                  onEntityReturned: _loadEntities,
+                                );
                               },
                             ),
                           ),
@@ -433,7 +511,7 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
 
   Widget _buildRoleFilterChip({required String label, required SemanticRole? role}) {
     final isSelected = _selectedRole == role;
-    final color = role != null ? _roleColor(role) : AppTheme.primary;
+    final color = role != null ? LifeOsRoleStyle.roleColor(role) : AppTheme.primary;
 
     return InkWell(
       onTap: () => setState(() => _selectedRole = role),
@@ -452,7 +530,7 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
           mainAxisSize: MainAxisSize.min,
           children: [
             if (role != null) ...[
-              Icon(_roleIcon(role), size: 12, color: isSelected ? color : Colors.white54),
+              Icon(LifeOsRoleStyle.roleIcon(role), size: 12, color: isSelected ? color : Colors.white54),
               const SizedBox(width: 4),
             ],
             Text(
@@ -502,206 +580,6 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
                 fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
               ),
             ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  Future<void> _toggleFavorite(LifeEntity entity) async {
-    HapticFeedback.selectionClick();
-    final updated = entity.copyWith(isFavorite: !entity.isFavorite, updatedAt: DateTime.now());
-    try {
-      await _entityRepository.updateEntity(updated);
-      await _loadEntities();
-    } catch (_) {}
-  }
-
-  Future<void> _toggleArchive(LifeEntity entity) async {
-    final nextState = entity.isArchived ? LifecycleState.active : LifecycleState.archived;
-    try {
-      await _entityRepository.updateEntity(
-        entity.copyWith(lifecycleState: nextState, updatedAt: DateTime.now()),
-      );
-      await _loadEntities();
-    } catch (_) {}
-  }
-
-  Future<void> _deleteEntity(LifeEntity entity) async {
-    final confirmed = await showDeleteEntityConfirmDialog(
-      context,
-      entityTitle: entity.title,
-    );
-    if (!confirmed) return;
-    try {
-      await _entityRepository.deleteEntity(entity.id);
-      await _loadEntities();
-    } catch (_) {}
-  }
-
-  Widget _buildEntityCard(LifeEntity entity) {
-    final roleColor = _roleColor(entity.semanticRole);
-
-    return InkWell(
-      onTap: () async {
-        await context.push('/life_os/entity/${entity.id}', extra: entity);
-        _loadEntities();
-      },
-      borderRadius: BorderRadius.circular(14),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: const Color(0xFF18181B),
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Colors.white.withOpacity(0.06)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // Top Row: Role Badge + Mode + Date
-            Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
-                  decoration: BoxDecoration(
-                    color: roleColor.withOpacity(0.16),
-                    borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: roleColor.withOpacity(0.3), width: 0.8),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(_roleIcon(entity.semanticRole), size: 11, color: roleColor),
-                      const SizedBox(width: 4),
-                      Text(
-                        _roleLabel(entity.semanticRole),
-                        style: TextStyle(color: roleColor, fontSize: 10.5, fontWeight: FontWeight.bold),
-                      ),
-                    ],
-                  ),
-                ),
-                if (entity.currentMode != null) ...[
-                  const SizedBox(width: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.06),
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                    child: Text(
-                      entity.currentMode!.value,
-                      style: const TextStyle(color: Colors.white70, fontSize: 10),
-                    ),
-                  ),
-                ],
-                const Spacer(),
-                Text(
-                  _formatDate(entity.createdAt),
-                  style: const TextStyle(color: Colors.white38, fontSize: 11),
-                ),
-                PopupMenuButton<String>(
-                  icon: const Icon(Icons.more_vert_rounded, color: Colors.white38, size: 17),
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
-                  color: const Color(0xFF222228),
-                  onSelected: (val) {
-                    if (val == 'favorite') {
-                      _toggleFavorite(entity);
-                    } else if (val == 'archive') {
-                      _toggleArchive(entity);
-                    } else if (val == 'delete') {
-                      _deleteEntity(entity);
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    PopupMenuItem(
-                      value: 'favorite',
-                      child: Row(
-                        children: [
-                          Icon(
-                            entity.isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
-                            size: 16,
-                            color: const Color(0xFFF59E0B),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            entity.isFavorite ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti',
-                            style: const TextStyle(color: Colors.white, fontSize: 13),
-                          ),
-                        ],
-                      ),
-                    ),
-                    PopupMenuItem(
-                      value: 'archive',
-                      child: Row(
-                        children: [
-                          Icon(
-                            entity.isArchived ? Icons.unarchive_outlined : Icons.archive_outlined,
-                            size: 16,
-                            color: Colors.amberAccent,
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            entity.isArchived ? 'Ripristina' : 'Archivia',
-                            style: const TextStyle(color: Colors.white70, fontSize: 13),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const PopupMenuItem(
-                      value: 'delete',
-                      child: Row(
-                        children: [
-                          Icon(Icons.delete_forever_rounded, size: 16, color: Colors.redAccent),
-                          SizedBox(width: 8),
-                          Text('Elimina', style: TextStyle(color: Colors.redAccent, fontSize: 13)),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-
-            // Title
-            Text(
-              entity.title,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 14.5,
-                fontWeight: FontWeight.w600,
-                height: 1.3,
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-
-            // Optional Description
-            if (entity.description != null && entity.description!.isNotEmpty) ...[
-              const SizedBox(height: 4),
-              Text(
-                entity.description!,
-                style: const TextStyle(color: Colors.white54, fontSize: 12, height: 1.3),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-
-            // Living Blocks / Flow Indicator
-            if (entity.blocks.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  const Icon(Icons.bubble_chart_outlined, color: Color(0xFF8B5CF6), size: 13),
-                  const SizedBox(width: 4),
-                  Text(
-                    '${entity.blocks.length} ${entity.blocks.length == 1 ? "pensiero nel flusso" : "pensieri nel flusso"}',
-                    style: TextStyle(color: const Color(0xFF8B5CF6).withOpacity(0.9), fontSize: 11, fontWeight: FontWeight.w500),
-                  ),
-                ],
-              ),
-            ],
           ],
         ),
       ),

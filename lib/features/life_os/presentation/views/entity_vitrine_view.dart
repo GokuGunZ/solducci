@@ -9,7 +9,10 @@ import 'package:solducci/features/life_os/presentation/controllers/entity_vitrin
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_action_dialogs.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connections_section.dart';
+import 'package:solducci/features/life_os/presentation/widgets/entity_genealogy_hero.dart';
 import 'package:solducci/features/life_os/presentation/widgets/human_intention_action_sheet.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
+import 'package:solducci/features/life_os/presentation/widgets/living_block_card.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:solducci/widgets/solducci_app_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/project_dashboard_view.dart';
@@ -60,12 +63,13 @@ enum ProjectTabMode { panoramica, cartelle, grafo }
 class _EntityVitrineContentState extends State<_EntityVitrineContent> {
   ProjectTabMode _projectTabMode = ProjectTabMode.panoramica;
   final GlobalKey<ProjectGraphViewState> _graphKey = GlobalKey<ProjectGraphViewState>();
+  final ScrollController _scrollController = ScrollController();
+  final GlobalKey _parentsSectionKey = GlobalKey();
+  bool _didApplyInitialParentScroll = false;
 
-  late TextEditingController _titleController;
   late TextEditingController _descController;
   late TextEditingController _composerController;
 
-  final FocusNode _titleFocusNode = FocusNode();
   final FocusNode _descFocusNode = FocusNode();
   final FocusNode _composerFocusNode = FocusNode();
 
@@ -76,15 +80,8 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
     super.initState();
     final cubit = context.read<EntityVitrineCubit>();
     final initial = cubit.state.entity;
-    _titleController = TextEditingController(text: initial?.title ?? '');
     _descController = TextEditingController(text: initial?.description ?? '');
     _composerController = TextEditingController();
-
-    _titleFocusNode.addListener(() {
-      if (!_titleFocusNode.hasFocus) {
-        _saveTitle();
-      }
-    });
 
     _descFocusNode.addListener(() {
       if (!_descFocusNode.hasFocus) {
@@ -95,25 +92,27 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
 
   @override
   void dispose() {
-    _titleController.dispose();
+    _scrollController.dispose();
     _descController.dispose();
     _composerController.dispose();
-    _titleFocusNode.dispose();
     _descFocusNode.dispose();
     _composerFocusNode.dispose();
     super.dispose();
   }
 
-  void _saveTitle() {
-    final entity = context.read<EntityVitrineCubit>().state.entity;
-    if (entity == null) return;
-    final clean = _titleController.text.trim();
-    if (clean.isNotEmpty && clean != entity.title) {
-      context.read<EntityVitrineCubit>().updateDetails(
-            title: clean,
-            description: _descController.text,
-          );
-    }
+  void _scheduleInitialParentScrollIfNeeded(bool hasParents) {
+    if (!hasParents || _didApplyInitialParentScroll) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _didApplyInitialParentScroll || !_scrollController.hasClients) return;
+      final box = _parentsSectionKey.currentContext?.findRenderObject() as RenderBox?;
+      if (box == null) return;
+      final targetOffset = (box.size.height + 28.0).clamp(
+        0.0,
+        _scrollController.position.maxScrollExtent,
+      );
+      _scrollController.jumpTo(targetOffset);
+      _didApplyInitialParentScroll = true;
+    });
   }
 
   void _saveDescription() {
@@ -122,10 +121,24 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
     final clean = _descController.text.trim();
     if (clean != (entity.description ?? '')) {
       context.read<EntityVitrineCubit>().updateDetails(
-            title: _titleController.text,
+            title: entity.title,
             description: clean,
           );
     }
+  }
+
+  void _openIdentityAndRoleSheet(BuildContext context, LifeEntity entity) {
+    final cubit = context.read<EntityVitrineCubit>();
+    EntityIdentityAndRoleSheet.show(
+      context,
+      currentTitle: entity.title,
+      currentRole: entity.semanticRole,
+      onRename: (newTitle) => cubit.updateDetails(
+        title: newTitle,
+        description: entity.description,
+      ),
+      onSelectRole: (role) => cubit.setRole(role),
+    );
   }
 
   void _submitComposer() {
@@ -133,99 +146,6 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
     if (text.isEmpty) return;
     context.read<EntityVitrineCubit>().addBlock(text);
     _composerController.clear();
-  }
-
-  String _roleShortLabel(SemanticRole role) {
-    switch (role) {
-      case SemanticRole.seed:
-        return 'Seme';
-      case SemanticRole.project:
-        return 'Progetto';
-      case SemanticRole.practice:
-        return 'Pratica';
-      case SemanticRole.concept:
-        return 'Concetto';
-      case SemanticRole.idea:
-        return 'Idea';
-      case SemanticRole.entity:
-        return 'Entità';
-    }
-  }
-
-  Color _roleColor(SemanticRole role) {
-    switch (role) {
-      case SemanticRole.project:
-        return const Color(0xFF6366F1);
-      case SemanticRole.practice:
-        return const Color(0xFF10B981);
-      case SemanticRole.concept:
-        return const Color(0xFF3B82F6);
-      case SemanticRole.idea:
-        return const Color(0xFFF59E0B);
-      case SemanticRole.entity:
-        return const Color(0xFFEC4899);
-      case SemanticRole.seed:
-        return Colors.white54;
-    }
-  }
-
-  IconData _roleIcon(SemanticRole role) {
-    switch (role) {
-      case SemanticRole.project:
-        return Icons.rocket_launch_rounded;
-      case SemanticRole.practice:
-        return Icons.repeat_rounded;
-      case SemanticRole.concept:
-        return Icons.menu_book_rounded;
-      case SemanticRole.idea:
-        return Icons.lightbulb_outline_rounded;
-      case SemanticRole.entity:
-        return Icons.category_rounded;
-      case SemanticRole.seed:
-        return Icons.eco_outlined;
-    }
-  }
-
-  String _modeShortLabel(OperationMode? mode) {
-    if (mode == null) return 'A riposo';
-    switch (mode) {
-      case OperationMode.exploration:
-        return 'Esplorazione';
-      case OperationMode.execution:
-        return 'Esecuzione';
-      case OperationMode.practice:
-        return 'In Pratica';
-      case OperationMode.reflection:
-        return 'Riflessione';
-    }
-  }
-
-  Color _modeColor(OperationMode? mode) {
-    if (mode == null) return Colors.white38;
-    switch (mode) {
-      case OperationMode.exploration:
-        return const Color(0xFFF59E0B);
-      case OperationMode.execution:
-        return const Color(0xFF6366F1);
-      case OperationMode.practice:
-        return const Color(0xFF10B981);
-      case OperationMode.reflection:
-        return const Color(0xFF3B82F6);
-    }
-  }
-
-  IconData _modeIcon(OperationMode? mode) {
-    if (mode == null) return Icons.pause_circle_outline_rounded;
-    switch (mode) {
-      case OperationMode.exploration:
-        return Icons.search_rounded;
-      case OperationMode.execution:
-        return Icons.bolt_rounded;
-      case OperationMode.practice:
-        return Icons.fitness_center_rounded;
-      case OperationMode.reflection:
-        return Icons.self_improvement_rounded;
-    }
   }
 
   @override
@@ -286,10 +206,7 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
           );
         }
 
-        // Sync title and description if not focused
-        if (!_titleFocusNode.hasFocus && _titleController.text != entity.title) {
-          _titleController.text = entity.title;
-        }
+        // Sync description if not focused
         if (!_descFocusNode.hasFocus &&
             _descController.text != (entity.description ?? '')) {
           _descController.text = entity.description ?? '';
@@ -305,11 +222,17 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
 
         final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
         final safeBottom = MediaQuery.paddingOf(context).bottom;
+        final safeTop = MediaQuery.paddingOf(context).top;
+        final headerHeight = safeTop + kToolbarHeight;
         // Avoid double inset compensation: Scaffold(resizeToAvoidBottomInset: true)
         // already lifts body above keyboard. We anchor 8px above keyboard when open.
         final composerBottom = bottomInset > 0 ? 8.0 : (safeBottom > 0 ? safeBottom + 4.0 : 16.0);
 
         final isProject = entity.semanticRole == SemanticRole.project;
+        final hasParents = state.parentEntities.isNotEmpty;
+        if (!isProject) {
+          _scheduleInitialParentScrollIfNeeded(hasParents);
+        }
         final graphCanBack =
             isProject && _projectTabMode == ProjectTabMode.grafo && (_graphKey.currentState?.canNavigateBack ?? false);
         final canPopVitrine = !isProject || (_projectTabMode == ProjectTabMode.panoramica && !graphCanBack);
@@ -331,9 +254,12 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
           },
           child: Scaffold(
           backgroundColor: const Color(0xFF09090B),
+          extendBodyBehindAppBar: true,
           appBar: SolducciAppBar(
             showContextSwitcher: widget.showContextSwitcher,
-            titleText: isProject ? 'Progetto' : 'Vitrine',
+            title: const SizedBox.shrink(),
+            backgroundColor: Colors.transparent,
+            elevation: 0,
             actions: [
               IconButton(
                 tooltip: entity.isFavorite ? 'Rimuovi dai Preferiti' : 'Aggiungi ai Preferiti',
@@ -426,87 +352,42 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
             ],
           ),
           body: isProject
-              ? Column(
-                  children: [
-                    _buildProjectTabSelector(),
-                    Expanded(
-                      child: _buildProjectTabContent(entity, state),
-                    ),
-                  ],
+              ? Padding(
+                  padding: EdgeInsets.only(top: headerHeight),
+                  child: Column(
+                    children: [
+                      _buildProjectTabSelector(),
+                      Expanded(
+                        child: _buildProjectTabContent(entity, state),
+                      ),
+                    ],
+                  ),
                 )
               : Stack(
             children: [
               // 1. Scrollable Living Entity Surface
               ListView(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 110),
-                physics: const BouncingScrollPhysics(),
+                controller: _scrollController,
+                padding: EdgeInsets.fromLTRB(
+                  20,
+                  hasParents ? headerHeight + 4 : headerHeight + 8,
+                  20,
+                  hasParents ? 260 : 120,
+                ),
+                physics: const AlwaysScrollableScrollPhysics(
+                  parent: BouncingScrollPhysics(),
+                ),
                 children: [
-                  // --- Inline Editable Title (View = Edit, Wrap, Typographic) ---
-                  TextField(
-                    controller: _titleController,
-                    focusNode: _titleFocusNode,
-                    maxLines: null,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 24,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: -0.4,
-                      height: 1.25,
-                    ),
-                    decoration: const InputDecoration(
-                      border: InputBorder.none,
-                      isDense: true,
-                      contentPadding: EdgeInsets.zero,
-                      hintText: 'Titolo entità...',
-                      hintStyle: TextStyle(color: Colors.white30),
-                    ),
-                    onSubmitted: (_) => _saveTitle(),
+                  // --- Vertical 3-Element Genealogy Hero Column (Parents -> Current Entity -> Children) ---
+                  EntityGenealogyHeroColumn(
+                    currentEntity: entity,
+                    parents: state.parentEntities,
+                    children: state.childEntities,
+                    parentsSectionKey: _parentsSectionKey,
+                    onTapCurrentEntity: () => _openIdentityAndRoleSheet(context, entity),
+                    onEntityReturned: () => context.read<EntityVitrineCubit>().load(),
                   ),
-                  const SizedBox(height: 14),
-
-                  // --- Compact Semantic Controls (Natura, Modalità, Focus) ---
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      // Natura Chip
-                      _CompactSemanticChip(
-                        icon: _roleIcon(entity.semanticRole),
-                        label: _roleShortLabel(entity.semanticRole),
-                        color: _roleColor(entity.semanticRole),
-                        onTap: () => HumanRoleActionSheet.show(
-                          context,
-                          currentRole: entity.semanticRole,
-                          onSelectRole: (role) =>
-                              context.read<EntityVitrineCubit>().setRole(role),
-                        ),
-                      ),
-
-                      // Modalità Chip
-                      _CompactSemanticChip(
-                        icon: _modeIcon(entity.currentMode),
-                        label: _modeShortLabel(entity.currentMode),
-                        color: _modeColor(entity.currentMode),
-                        onTap: () => HumanModeActionSheet.show(
-                          context,
-                          currentMode: entity.currentMode,
-                          onSelectMode: (mode) =>
-                              context.read<EntityVitrineCubit>().setMode(mode),
-                        ),
-                      ),
-
-                      // Focus / Weekly Rail Chip
-                      _CompactSemanticChip(
-                        icon: isInWeeklyRail ? Icons.star_rounded : Icons.star_outline_rounded,
-                        label: isInWeeklyRail ? 'Weekly Rail' : 'Focus ☆',
-                        color: isInWeeklyRail ? const Color(0xFFF59E0B) : Colors.white38,
-                        isActive: isInWeeklyRail,
-                        onTap: () =>
-                            context.read<EntityVitrineCubit>().toggleWeeklyRail(),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 22),
 
                   // --- Inline Editable Description / Context ---
                   TextField(
@@ -526,6 +407,38 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                       hintStyle: TextStyle(color: Colors.white24),
                     ),
                     onSubmitted: (_) => _saveDescription(),
+                  ),
+                  const SizedBox(height: 16),
+
+                  // --- Compact Controls ("Come la stai affrontando?" + "Focus ☆") ---
+                  // Note: Nature selector is now the central Current Entity Hero Chip above.
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      // Modalità Chip ("Come la stai affrontando adesso?")
+                      _CompactSemanticChip(
+                        icon: LifeOsRoleStyle.modeIcon(entity.currentMode),
+                        label: LifeOsRoleStyle.modeLabel(entity.currentMode),
+                        color: LifeOsRoleStyle.modeColor(entity.currentMode),
+                        onTap: () => HumanModeActionSheet.show(
+                          context,
+                          currentMode: entity.currentMode,
+                          onSelectMode: (mode) =>
+                              context.read<EntityVitrineCubit>().setMode(mode),
+                        ),
+                      ),
+
+                      // Focus / Weekly Rail Chip
+                      _CompactSemanticChip(
+                        icon: isInWeeklyRail ? Icons.star_rounded : Icons.star_outline_rounded,
+                        label: isInWeeklyRail ? 'Weekly Rail' : 'Focus ☆',
+                        color: isInWeeklyRail ? const Color(0xFFF59E0B) : Colors.white38,
+                        isActive: isInWeeklyRail,
+                        onTap: () =>
+                            context.read<EntityVitrineCubit>().toggleWeeklyRail(),
+                      ),
+                    ],
                   ),
 
                   // --- Progressive Properties Section (INT-D016) ---
@@ -557,9 +470,9 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                   ),
                   const SizedBox(height: 10),
 
-                  // Base Property: Bilateral Connections
+                  // Base Property: Bilateral Connections (excludes Parents & Children shown in hero column)
                   EntityConnectionsPropertyRow(
-                    connections: state.connectedEntities,
+                    connections: state.nonHierarchicalConnections,
                     onAddConnection: () => _handleAddConnection(context, entity, state),
                     onConnectionReturned: () => context.read<EntityVitrineCubit>().load(),
                   ),
@@ -621,12 +534,16 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                     ),
                     const SizedBox(height: 12),
                     ...entity.blocks.map((block) {
-                      return _LivingBlockCard(
+                      final cubit = context.read<EntityVitrineCubit>();
+                      final linked = cubit.findLinkedSubNodeForBlock(block);
+                      return LivingBlockCard(
                         block: block,
+                        linkedEntity: linked?.entity,
                         onUpdate: (newContent) {
-                          context.read<EntityVitrineCubit>().updateBlock(block.id, newContent);
+                          cubit.updateBlock(block.id, newContent);
                         },
                         onDelete: () => _handleDeleteBlock(context, block),
+                        onEntityReturned: () => cubit.load(),
                       );
                     }),
                   ],
@@ -1070,19 +987,24 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
   }
 
   Widget _buildProjectTabContent(LifeEntity entity, EntityVitrineState state) {
+    final cubit = context.read<EntityVitrineCubit>();
     switch (_projectTabMode) {
       case ProjectTabMode.panoramica:
         return ProjectDashboardView(
           rootProject: entity,
-          connections: state.connectedEntities,
+          parents: state.parentEntities,
+          children: state.childEntities,
+          connections: state.nonHierarchicalConnections,
+          onTapCurrentEntity: () => _openIdentityAndRoleSheet(context, entity),
           onAddConnection: () => _handleAddConnection(context, entity, state),
-          onConnectionReturned: () => context.read<EntityVitrineCubit>().load(),
+          onConnectionReturned: () => cubit.load(),
           onSwitchToFolders: () => setState(() => _projectTabMode = ProjectTabMode.cartelle),
           onSwitchToGraph: () => setState(() => _projectTabMode = ProjectTabMode.grafo),
-          onAddThought: (text) => context.read<EntityVitrineCubit>().addBlock(text),
-          onUpdateThought: (blockId, text) => context.read<EntityVitrineCubit>().updateBlock(blockId, text),
-          onDeleteThought: (blockId) => context.read<EntityVitrineCubit>().deleteBlock(blockId),
+          onAddThought: (text) => cubit.addBlock(text),
+          onUpdateThought: (blockId, text) => cubit.updateBlock(blockId, text),
+          onDeleteThought: (blockId) => cubit.deleteBlock(blockId),
           onDeleteBlock: (block) => _handleDeleteBlock(context, block),
+          linkedEntityResolver: (block) => cubit.findLinkedSubNodeForBlock(block)?.entity,
         );
       case ProjectTabMode.cartelle:
         return ProjectFolderView(rootProject: entity);
@@ -1239,158 +1161,6 @@ class _PropertyItemRowState extends State<_PropertyItemRow> {
             constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
             onPressed: widget.onDelete,
           ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Living Content Block Card in the sequential stream with inline editing (View = Edit)
-class _LivingBlockCard extends StatefulWidget {
-  final EntityBlock block;
-  final ValueChanged<String> onUpdate;
-  final VoidCallback onDelete;
-
-  const _LivingBlockCard({
-    required this.block,
-    required this.onUpdate,
-    required this.onDelete,
-  });
-
-  @override
-  State<_LivingBlockCard> createState() => _LivingBlockCardState();
-}
-
-class _LivingBlockCardState extends State<_LivingBlockCard> {
-  bool _isEditing = false;
-  late TextEditingController _editController;
-
-  @override
-  void initState() {
-    super.initState();
-    _editController = TextEditingController(text: widget.block.content);
-  }
-
-  @override
-  void didUpdateWidget(covariant _LivingBlockCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.block.content != widget.block.content && !_isEditing) {
-      _editController.text = widget.block.content;
-    }
-  }
-
-  @override
-  void dispose() {
-    _editController.dispose();
-    super.dispose();
-  }
-
-  void _save() {
-    final clean = _editController.text.trim();
-    if (clean.isNotEmpty && clean != widget.block.content) {
-      widget.onUpdate(clean);
-    }
-    setState(() => _isEditing = false);
-  }
-
-  void _cancel() {
-    _editController.text = widget.block.content;
-    setState(() => _isEditing = false);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: const Color(0xFF141418),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(
-          color: _isEditing ? AppTheme.primary.withOpacity(0.5) : Colors.white.withOpacity(0.06),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (_isEditing) ...[
-            TextField(
-              controller: _editController,
-              autofocus: true,
-              maxLines: null,
-              style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.45),
-              decoration: const InputDecoration(
-                border: InputBorder.none,
-                isDense: true,
-                contentPadding: EdgeInsets.zero,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: _cancel,
-                  child: const Text('Annulla', style: TextStyle(color: Colors.white54, fontSize: 12)),
-                ),
-                const SizedBox(width: 6),
-                ElevatedButton.icon(
-                  icon: const Icon(Icons.check_rounded, size: 14, color: Colors.white),
-                  label: const Text('Salva', style: TextStyle(fontSize: 12)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primary,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  ),
-                  onPressed: _save,
-                ),
-              ],
-            ),
-          ] else ...[
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: GestureDetector(
-                    onDoubleTap: () => setState(() => _isEditing = true),
-                    child: Text(
-                      widget.block.content,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        height: 1.45,
-                      ),
-                    ),
-                  ),
-                ),
-                PopupMenuButton<String>(
-                  icon: const Icon(Icons.more_horiz_rounded, size: 16, color: Colors.white38),
-                  color: const Color(0xFF222228),
-                  onSelected: (val) {
-                    if (val == 'edit') {
-                      setState(() => _isEditing = true);
-                    } else if (val == 'delete') {
-                      widget.onDelete();
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    const PopupMenuItem(
-                      value: 'edit',
-                      child: Text('Modifica blocco', style: TextStyle(color: Colors.white70, fontSize: 13)),
-                    ),
-                    const PopupMenuItem(
-                      value: 'delete',
-                      child: Text('Elimina blocco', style: TextStyle(color: Colors.redAccent, fontSize: 13)),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Text(
-              '${widget.block.createdAt.hour.toString().padLeft(2, '0')}:${widget.block.createdAt.minute.toString().padLeft(2, '0')} · ${widget.block.createdAt.day}/${widget.block.createdAt.month}',
-              style: const TextStyle(color: Colors.white24, fontSize: 11),
-            ),
-          ],
         ],
       ),
     );

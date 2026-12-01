@@ -89,7 +89,7 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
         title: text,
         semanticRole: SemanticRole.seed,
         lifecycleState: LifecycleState.active,
-        currentMode: null,
+        currentMode: OperationMode.exploration,
         createdAt: DateTime.now(),
         updatedAt: DateTime.now(),
       );

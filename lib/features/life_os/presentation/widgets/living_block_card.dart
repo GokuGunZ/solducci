@@ -1,18 +1,25 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
 import 'package:solducci/theme/app_theme.dart';
 
-/// Living Content Block Card in the sequential stream with inline editing (View = Edit).
+/// Unified Living Content Block Tile (matches the exact visual design of RecentSeedsSection / LifeEntityTile).
+/// Supports inline editing (View = Edit), direct navigation when linked to a child entity, and block deletion.
 class LivingBlockCard extends StatefulWidget {
   final EntityBlock block;
+  final LifeEntity? linkedEntity;
   final ValueChanged<String> onUpdate;
   final VoidCallback onDelete;
+  final VoidCallback? onEntityReturned;
 
   const LivingBlockCard({
     super.key,
     required this.block,
+    this.linkedEntity,
     required this.onUpdate,
     required this.onDelete,
+    this.onEntityReturned,
   });
 
   @override
@@ -58,99 +65,161 @@ class _LivingBlockCardState extends State<LivingBlockCard> {
 
   @override
   Widget build(BuildContext context) {
+    final linked = widget.linkedEntity;
+    final roleColor = linked != null
+        ? LifeOsRoleStyle.roleColor(linked.semanticRole)
+        : const Color(0xFF10B981);
+
     return Container(
-      margin: const EdgeInsets.only(bottom: 12),
-      padding: const EdgeInsets.all(14),
+      margin: const EdgeInsets.only(bottom: 8),
       decoration: BoxDecoration(
-        color: const Color(0xFF141418),
+        color: const Color(0xFF18181B),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: _isEditing ? AppTheme.primary.withOpacity(0.5) : Colors.white.withOpacity(0.06),
+          color: _isEditing
+              ? AppTheme.primary.withOpacity(0.55)
+              : Colors.white.withOpacity(0.06),
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          if (_isEditing) ...[
-            TextField(
-              controller: _editController,
-              autofocus: true,
-              maxLines: null,
-              style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.45),
-              decoration: const InputDecoration(
-                border: InputBorder.none,
-                isDense: true,
-                contentPadding: EdgeInsets.zero,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.end,
-              children: [
-                TextButton(
-                  onPressed: _cancel,
-                  child: const Text('Annulla', style: TextStyle(color: Colors.white54, fontSize: 12)),
-                ),
-                const SizedBox(width: 6),
-                ElevatedButton.icon(
-                  icon: const Icon(Icons.check_rounded, size: 14, color: Colors.white),
-                  label: const Text('Salva', style: TextStyle(fontSize: 12)),
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppTheme.primary,
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      child: _isEditing
+          ? Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  TextField(
+                    controller: _editController,
+                    autofocus: true,
+                    maxLines: null,
+                    style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.45),
+                    decoration: const InputDecoration(
+                      border: InputBorder.none,
+                      isDense: true,
+                      contentPadding: EdgeInsets.zero,
+                    ),
                   ),
-                  onPressed: _save,
-                ),
-              ],
-            ),
-          ] else ...[
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Expanded(
-                  child: GestureDetector(
-                    onDoubleTap: () => setState(() => _isEditing = true),
-                    child: Text(
-                      widget.block.content,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 14,
-                        height: 1.45,
+                  const SizedBox(height: 8),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      TextButton(
+                        onPressed: _cancel,
+                        child: const Text('Annulla',
+                            style: TextStyle(color: Colors.white54, fontSize: 12)),
+                      ),
+                      const SizedBox(width: 6),
+                      ElevatedButton.icon(
+                        icon: const Icon(Icons.check_rounded, size: 14, color: Colors.white),
+                        label: const Text('Salva', style: TextStyle(fontSize: 12)),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.primary,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        ),
+                        onPressed: _save,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            )
+          : Padding(
+              padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: linked != null
+                          ? () async {
+                              await context.push('/life_os/entity/${linked.id}', extra: linked);
+                              widget.onEntityReturned?.call();
+                            }
+                          : null,
+                      onDoubleTap: () => setState(() => _isEditing = true),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 2),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.center,
+                          children: [
+                            if (linked != null && !linked.isSeed)
+                              Container(
+                                padding: const EdgeInsets.all(5),
+                                decoration: BoxDecoration(
+                                  color: roleColor.withOpacity(0.16),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Icon(
+                                  LifeOsRoleStyle.roleIcon(linked.semanticRole),
+                                  color: roleColor,
+                                  size: 13,
+                                ),
+                              )
+                            else
+                              Container(
+                                width: 8,
+                                height: 8,
+                                decoration: BoxDecoration(
+                                  color: roleColor,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                            const SizedBox(width: 11),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    widget.block.content,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                      height: 1.35,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    LifeOsRoleStyle.formatRelativeDate(widget.block.createdAt),
+                                    style: const TextStyle(color: Colors.white38, fontSize: 11),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                ),
-                PopupMenuButton<String>(
-                  icon: const Icon(Icons.more_horiz_rounded, size: 16, color: Colors.white38),
-                  color: const Color(0xFF222228),
-                  onSelected: (val) {
-                    if (val == 'edit') {
-                      setState(() => _isEditing = true);
-                    } else if (val == 'delete') {
-                      widget.onDelete();
-                    }
-                  },
-                  itemBuilder: (context) => [
-                    const PopupMenuItem(
-                      value: 'edit',
-                      child: Text('Modifica blocco', style: TextStyle(color: Colors.white70, fontSize: 13)),
-                    ),
-                    const PopupMenuItem(
-                      value: 'delete',
-                      child: Text('Elimina blocco', style: TextStyle(color: Colors.redAccent, fontSize: 13)),
-                    ),
-                  ],
-                ),
-              ],
+                  const SizedBox(width: 4),
+                  PopupMenuButton<String>(
+                    icon: const Icon(Icons.more_vert_rounded, size: 18, color: Colors.white38),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                    color: const Color(0xFF222228),
+                    onSelected: (val) {
+                      if (val == 'edit') {
+                        setState(() => _isEditing = true);
+                      } else if (val == 'delete') {
+                        widget.onDelete();
+                      }
+                    },
+                    itemBuilder: (context) => [
+                      const PopupMenuItem(
+                        value: 'edit',
+                        child: Text('Modifica blocco',
+                            style: TextStyle(color: Colors.white70, fontSize: 13)),
+                      ),
+                      const PopupMenuItem(
+                        value: 'delete',
+                        child: Text('Elimina blocco',
+                            style: TextStyle(color: Colors.redAccent, fontSize: 13)),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              '${widget.block.createdAt.hour.toString().padLeft(2, '0')}:${widget.block.createdAt.minute.toString().padLeft(2, '0')} · ${widget.block.createdAt.day}/${widget.block.createdAt.month}',
-              style: const TextStyle(color: Colors.white24, fontSize: 11),
-            ),
-          ],
-        ],
-      ),
     );
   }
 }

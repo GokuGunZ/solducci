@@ -162,6 +162,7 @@ class _ProjectFolderViewState extends State<ProjectFolderView> {
       title: title,
       semanticRole: SemanticRole.seed,
       lifecycleState: LifecycleState.active,
+      currentMode: OperationMode.exploration,
       createdAt: now,
       updatedAt: now,
     );
