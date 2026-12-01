@@ -59,7 +59,7 @@ class SpaceHomeView extends StatelessWidget {
             heroTag: 'hero_space_life_os',
           ),
           const SizedBox(height: 18),
-          _buildSectionHeader('Pensieri & AttivitÃƒÂ '),
+          _buildSectionHeader('Pensieri & Attività'),
           _buildSpaceTile(
             context,
             title: 'Note e Appunti',
@@ -72,7 +72,7 @@ class SpaceHomeView extends StatelessWidget {
           const SizedBox(height: 10),
           _buildSpaceTile(
             context,
-            title: 'Task e AttivitÃƒÂ ',
+            title: 'Task e Attività',
             subtitle: 'To-do list e cose da fare',
             icon: Icons.checklist_rounded,
             color: const Color(0xFF6366F1),
