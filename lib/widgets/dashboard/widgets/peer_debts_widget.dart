@@ -5,6 +5,7 @@ import 'package:solducci/models/dashboard_data.dart';
 import 'package:solducci/service/app_navigation_coordinator.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/expense_service_cached.dart';
+import 'package:solducci/widgets/common/user_profile_avatar.dart';
 import 'package:solducci/widgets/dashboard/bento_empty_state.dart';
 import 'package:solducci/widgets/dashboard/bento_skeleton.dart';
 import 'package:solducci/widgets/dashboard/bento_widget_container.dart';
@@ -74,6 +75,7 @@ class _PeerDebtsWidgetState extends State<PeerDebtsWidget> {
           return PairwiseDebtBalance.fromBalanceEntry(
             userId: entry.key,
             userName: data['name'] as String? ?? 'Utente',
+            avatarUrl: data['avatarUrl'] as String?,
             balance: (data['balance'] as num?)?.toDouble() ?? 0.0,
           );
         }).toList();
@@ -451,13 +453,15 @@ class _PeerDebtsWidgetState extends State<PeerDebtsWidget> {
                 ),
                 child: Row(
                   children: [
-                    CircleAvatar(
+                    UserProfileAvatar(
+                      userId: b.userId,
+                      avatarUrl: b.avatarUrl,
+                      displayName: b.userName,
+                      initials: b.userInitial,
                       radius: 12,
-                      backgroundColor: color.withOpacity(0.18),
-                      child: Text(
-                        b.userInitial,
-                        style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.bold, color: color),
-                      ),
+                      backgroundColor: color.withValues(alpha: 0.18),
+                      foregroundColor: color,
+                      fontSize: 9.5,
                     ),
                     const SizedBox(width: 8),
                     Expanded(

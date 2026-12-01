@@ -10,6 +10,7 @@ import 'package:solducci/service/wallet_service.dart';
 import 'package:solducci/models/wallet.dart';
 import 'package:solducci/utils/category_helpers.dart';
 import 'package:solducci/utils/currency_input_helper.dart';
+import 'package:solducci/widgets/common/user_profile_avatar.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class ExpenseDetailView extends StatefulWidget {
@@ -515,17 +516,13 @@ class _ExpenseDetailViewState extends State<ExpenseDetailView> {
           const SizedBox(height: 14),
           Row(
             children: [
-              CircleAvatar(
+              UserProfileAvatar(
+                userId: expense.paidBy ?? expense.userId,
+                displayName: payerName,
                 radius: 20,
                 backgroundColor: const Color(0xFF27272A),
-                child: Text(
-                  payerName.isNotEmpty ? payerName[0].toUpperCase() : '?',
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.bold,
-                    fontSize: 16,
-                  ),
-                ),
+                foregroundColor: Colors.white,
+                fontSize: 16,
               ),
               const SizedBox(width: 14),
               Expanded(
@@ -641,19 +638,16 @@ class _ExpenseDetailViewState extends State<ExpenseDetailView> {
                 padding: const EdgeInsets.symmetric(vertical: 6.0),
                 child: Row(
                   children: [
-                    CircleAvatar(
+                    UserProfileAvatar(
+                      userId: entry.key,
+                      displayName: userName,
                       radius: 14,
                       backgroundColor: isPayer
-                          ? const Color(0xFF10B981).withOpacity(0.2)
-                          : Colors.white.withOpacity(0.08),
-                      child: Text(
-                        userName.isNotEmpty ? userName[0].toUpperCase() : '?',
-                        style: TextStyle(
-                          color: isPayer ? const Color(0xFF10B981) : Colors.white70,
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
+                          ? const Color(0xFF10B981).withValues(alpha: 0.2)
+                          : Colors.white.withValues(alpha: 0.08),
+                      foregroundColor:
+                          isPayer ? const Color(0xFF10B981) : Colors.white70,
+                      fontSize: 11,
                     ),
                     const SizedBox(width: 10),
                     Expanded(

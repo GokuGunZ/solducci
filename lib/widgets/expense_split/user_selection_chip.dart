@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:solducci/models/group.dart';
+import 'package:solducci/widgets/common/user_profile_avatar.dart';
 
 /// Chip per selezionare un utente (usato nella sezione "Chi paga")
 ///
@@ -52,21 +53,19 @@ class UserSelectionChip extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             // Avatar
-            CircleAvatar(
+            UserProfileAvatar(
+              userId: member.userId,
+              avatarUrl: member.avatarUrl,
+              displayName: member.nickname ?? member.email,
+              initials: member.initials,
               radius: 14,
               backgroundColor: isSelected
                   ? Colors.green.shade200
                   : Colors.blue.shade200,
-              child: Text(
-                member.initials,
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w600,
-                  color: isSelected
-                      ? Colors.green.shade900
-                      : Colors.blue.shade900,
-                ),
-              ),
+              foregroundColor: isSelected
+                  ? Colors.green.shade900
+                  : Colors.blue.shade900,
+              fontSize: 11,
             ),
 
             const SizedBox(width: 8),

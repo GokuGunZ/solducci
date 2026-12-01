@@ -5,6 +5,7 @@ import 'package:solducci/widgets/expense_split/user_selection_chip.dart';
 import 'package:solducci/widgets/expense_split/user_split_chip.dart';
 import 'package:solducci/widgets/expense_split/equally_split_toggle.dart';
 import 'package:solducci/widgets/expense_split/percentage_toggle.dart';
+import 'package:solducci/widgets/group_mosaic_avatar.dart';
 
 /// Card espandibile per rappresentare un gruppo nella divisione spesa
 ///
@@ -128,18 +129,10 @@ class _GroupSplitCardState extends State<GroupSplitCard>
                   child: Row(
                     children: [
                       // Group avatar
-                      CircleAvatar(
+                      GroupMosaicAvatar(
+                        group: widget.group,
                         radius: 20,
-                        backgroundColor: widget.isSelected
-                            ? Colors.blue.shade200
-                            : Colors.grey.shade300,
-                        child: Icon(
-                          Icons.group,
-                          color: widget.isSelected
-                              ? Colors.blue.shade900
-                              : Colors.grey.shade700,
-                          size: 22,
-                        ),
+                        members: widget.group.members,
                       ),
 
                       const SizedBox(width: 12),

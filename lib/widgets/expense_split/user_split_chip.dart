@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:solducci/models/group.dart';
 import 'package:solducci/core/components/chips/expandable_chip.dart';
+import 'package:solducci/widgets/common/user_profile_avatar.dart';
 
 /// Chip con importo editabile per divisione spesa
 ///
@@ -152,21 +153,19 @@ class _UserSplitChipState extends State<UserSplitChip> {
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        CircleAvatar(
+        UserProfileAvatar(
+          userId: member.userId,
+          avatarUrl: member.avatarUrl,
+          displayName: member.nickname ?? member.email,
+          initials: member.initials,
           radius: 14,
           backgroundColor: widget.isSelected
               ? Colors.blue.shade200
               : Colors.grey.shade300,
-          child: Text(
-            member.initials,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              color: widget.isSelected
-                  ? Colors.blue.shade900
-                  : Colors.grey.shade700,
-            ),
-          ),
+          foregroundColor: widget.isSelected
+              ? Colors.blue.shade900
+              : Colors.grey.shade700,
+          fontSize: 11,
         ),
         const SizedBox(width: 8),
         Text(

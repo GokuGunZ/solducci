@@ -123,12 +123,14 @@ class PairwiseDebtBalance {
   final String userId;
   final String userName;
   final String userInitial;
+  final String? avatarUrl;
   final double amount; // positive = they owe you, negative = you owe them
 
   PairwiseDebtBalance({
     required this.userId,
     required this.userName,
     required this.userInitial,
+    this.avatarUrl,
     required this.amount,
   });
 
@@ -148,6 +150,7 @@ class PairwiseDebtBalance {
   factory PairwiseDebtBalance.fromBalanceEntry({
     required String userId,
     required String userName,
+    String? avatarUrl,
     required double balance,
   }) {
     final initial = userName.isNotEmpty ? userName[0].toUpperCase() : 'U';
@@ -155,6 +158,7 @@ class PairwiseDebtBalance {
       userId: userId,
       userName: userName,
       userInitial: initial,
+      avatarUrl: avatarUrl,
       amount: balance,
     );
   }

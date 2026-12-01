@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:solducci/models/group.dart';
+import 'package:solducci/widgets/common/user_profile_avatar.dart';
 
 /// Widget for editing custom split amounts per member
 class CustomSplitEditor extends StatefulWidget {
@@ -154,13 +155,15 @@ class _CustomSplitEditorState extends State<CustomSplitEditor> {
               child: Row(
                 children: [
                   // Member avatar and name
-                  CircleAvatar(
+                  UserProfileAvatar(
+                    userId: member.userId,
+                    avatarUrl: member.avatarUrl,
+                    displayName: member.nickname ?? member.email,
+                    initials: member.initials,
                     radius: 16,
                     backgroundColor: Colors.blue[200],
-                    child: Text(
-                      member.nickname?.substring(0, 1).toUpperCase() ?? 'U',
-                      style: const TextStyle(fontSize: 11),
-                    ),
+                    foregroundColor: Colors.blue[900],
+                    fontSize: 11,
                   ),
                   const SizedBox(width: 12),
                   Expanded(

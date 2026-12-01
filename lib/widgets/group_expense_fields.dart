@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:solducci/models/group.dart';
+import 'package:solducci/widgets/common/user_profile_avatar.dart';
 import 'package:solducci/models/split_type.dart';
 
 /// Widget for group-specific expense fields
@@ -117,13 +118,15 @@ class _GroupExpenseFieldsState extends State<GroupExpenseFields> {
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  CircleAvatar(
+                  UserProfileAvatar(
+                    userId: member.userId,
+                    avatarUrl: member.avatarUrl,
+                    displayName: member.nickname ?? member.email,
+                    initials: member.initials,
                     radius: 12,
                     backgroundColor: Colors.blue[200],
-                    child: Text(
-                      member.initials,
-                      style: const TextStyle(fontSize: 10),
-                    ),
+                    foregroundColor: Colors.blue[900],
+                    fontSize: 10,
                   ),
                   const SizedBox(width: 12),
                   Flexible(

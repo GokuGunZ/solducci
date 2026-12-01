@@ -595,8 +595,10 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
     try {
       final members = await GroupService().getGroupMembers(groupId);
       final memberNames = <String, String>{};
+      final memberAvatars = <String, String?>{};
       for (final member in members) {
         memberNames[member.userId] = member.nickname ?? member.email ?? 'Utente';
+        memberAvatars[member.userId] = member.avatarUrl;
       }
 
       // Query 1: Get expense splits with expenses info (avoid failing profiles join)
@@ -693,6 +695,7 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
         if (bal.abs() >= 0.01) {
           result[userId] = {
             'name': userNames[userId] ?? memberNames[userId] ?? 'Utente',
+            'avatarUrl': memberAvatars[userId],
             'balance': bal,
           };
         }

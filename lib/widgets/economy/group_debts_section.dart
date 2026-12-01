@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:solducci/models/dashboard_data.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/expense_service_cached.dart';
+import 'package:solducci/widgets/common/user_profile_avatar.dart';
 import 'package:solducci/widgets/economy/virtual_debt_simplification_sheet.dart';
 
 class GroupDebtsSection extends StatefulWidget {
@@ -65,6 +66,7 @@ class _GroupDebtsSectionState extends State<GroupDebtsSection> {
           return PairwiseDebtBalance.fromBalanceEntry(
             userId: entry.key,
             userName: data['name'] as String? ?? 'Utente',
+            avatarUrl: data['avatarUrl'] as String?,
             balance: (data['balance'] as num?)?.toDouble() ?? 0.0,
           );
         }).toList();
@@ -298,13 +300,15 @@ class _GroupDebtsSectionState extends State<GroupDebtsSection> {
         ),
         child: Row(
           children: [
-            CircleAvatar(
+            UserProfileAvatar(
+              userId: b.userId,
+              avatarUrl: b.avatarUrl,
+              displayName: b.userName,
+              initials: b.userInitial,
               radius: 14,
-              backgroundColor: color.withOpacity(0.18),
-              child: Text(
-                b.userInitial,
-                style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: color),
-              ),
+              backgroundColor: color.withValues(alpha: 0.18),
+              foregroundColor: color,
+              fontSize: 11,
             ),
             const SizedBox(width: 10),
             Expanded(
