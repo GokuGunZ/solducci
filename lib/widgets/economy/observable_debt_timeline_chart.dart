@@ -95,11 +95,15 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
   late AnimationController _morphController;
   late Animation<double> _morphAnimation;
 
-  // Gesture handling
+  // Vertical Zoom Carousel
+  bool _isZoomCarouselOpen = false;
+  late FixedExtentScrollController _zoomWheelController;
+  bool _isAnimatingZoomWheel = false;
 
   @override
   void initState() {
     super.initState();
+    _zoomWheelController = FixedExtentScrollController(initialItem: _zoomLevel.index);
     _morphController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 320),
@@ -121,6 +125,7 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
 
   @override
   void dispose() {
+    _zoomWheelController.dispose();
     _morphController.dispose();
     super.dispose();
   }
@@ -367,7 +372,7 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
     return (creditors, debtors);
   }
 
-  void _switchZoom(TimelineZoomLevel newLevel) {
+  void _switchZoom(TimelineZoomLevel newLevel, {bool animateWheel = true}) {
     if (_zoomLevel == newLevel) return;
 
     HapticFeedback.selectionClick();
@@ -380,6 +385,21 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
     });
 
     _morphController.forward(from: 0.0);
+
+    if (animateWheel && _zoomWheelController.hasClients) {
+      _isAnimatingZoomWheel = true;
+      _zoomWheelController
+          .animateToItem(
+            newLevel.index,
+            duration: const Duration(milliseconds: 280),
+            curve: Curves.easeOutCubic,
+          )
+          .whenComplete(() {
+        if (mounted) {
+          _isAnimatingZoomWheel = false;
+        }
+      });
+    }
   }
 
   bool _zoomTriggeredInGesture = false;
@@ -476,53 +496,16 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Intestazione con Selettore Zoom Discreto
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        // Intestazione grafico
+        const Padding(
+          padding: EdgeInsets.fromLTRB(16, 8, 16, 12),
           child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Row(
-                children: [
-                  Icon(Icons.auto_graph_rounded, size: 18, color: Color(0xFF10B981)),
-                  SizedBox(width: 8),
-                  Text(
-                    'Andamento Debito & Credito',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
-                  ),
-                ],
-              ),
-              // Pills dei livelli di zoom
-              Container(
-                padding: const EdgeInsets.all(2),
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.06),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: Colors.white10),
-                ),
-                child: Row(
-                  children: TimelineZoomLevel.values.map((lvl) {
-                    final isSel = _zoomLevel == lvl;
-                    return GestureDetector(
-                      onTap: () => _switchZoom(lvl),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        decoration: BoxDecoration(
-                          color: isSel ? const Color(0xFF10B981) : Colors.transparent,
-                          borderRadius: BorderRadius.circular(9),
-                        ),
-                        child: Text(
-                          lvl.label,
-                          style: TextStyle(
-                            color: isSel ? Colors.black : Colors.white60,
-                            fontSize: 10.5,
-                            fontWeight: isSel ? FontWeight.bold : FontWeight.w500,
-                          ),
-                        ),
-                      ),
-                    );
-                  }).toList(),
-                ),
+              Icon(Icons.auto_graph_rounded, size: 18, color: Color(0xFF10B981)),
+              SizedBox(width: 8),
+              Text(
+                'Andamento Debito & Credito',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Colors.white),
               ),
             ],
           ),
@@ -536,6 +519,11 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
             final selectedX = (_selectedIndex ?? 0) * stepX;
 
             return GestureDetector(
+              onTap: () {
+                if (_isZoomCarouselOpen) {
+                  setState(() => _isZoomCarouselOpen = false);
+                }
+              },
               onScaleStart: _handleScaleStart,
               onScaleUpdate: (d) => _handleScaleUpdate(d, width),
               onScaleEnd: _handleScaleEnd,
@@ -602,9 +590,9 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
                           isPositive: false,
                         ),
                       ),
-                      // Badge Angolo Destro Inferiore (FrecciaGiu Debito)
+                      // Badge Angolo Destro Inferiore (sopra al selettore zoom fisso)
                       Positioned(
-                        bottom: 14,
+                        bottom: 48,
                         right: 14,
                         child: _buildCornerBadge(
                           icon: Icons.arrow_downward_rounded,
@@ -665,6 +653,13 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
                       selectedX: selectedX,
                       selectedPoint: selectedPoint,
                     ),
+
+                    // 8. Selettore Zoom Verticale in basso a destra (fisso, trasparente, merged)
+                    Positioned(
+                      bottom: 12,
+                      right: 14,
+                      child: _buildZoomCarouselOverlay(),
+                    ),
                   ],
                 ),
               ),
@@ -675,6 +670,109 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
         // Dettaglio contestuale giorno / transazioni in basso
         _buildBottomContextPanel(selectedPoint),
       ],
+    );
+  }
+
+  /// Carosello verticale trasparente e fuso nella UI per lo zoom in basso a destra
+  Widget _buildZoomCarouselOverlay() {
+    const double itemExtent = 30.0;
+    final double targetHeight = _isZoomCarouselOpen ? 124.0 : itemExtent;
+
+    final wheel = ListWheelScrollView.useDelegate(
+      controller: _zoomWheelController,
+      itemExtent: itemExtent,
+      diameterRatio: 1.35,
+      perspective: 0.004,
+      physics: _isZoomCarouselOpen
+          ? const FixedExtentScrollPhysics()
+          : const NeverScrollableScrollPhysics(),
+      onSelectedItemChanged: (index) {
+        if (_isAnimatingZoomWheel) return;
+        final lvl = TimelineZoomLevel.values[index];
+        _switchZoom(lvl, animateWheel: false);
+      },
+      childDelegate: ListWheelChildBuilderDelegate(
+        childCount: TimelineZoomLevel.values.length,
+        builder: (context, index) {
+          final lvl = TimelineZoomLevel.values[index];
+          final isSel = lvl == _zoomLevel;
+
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: () {
+              if (!_isZoomCarouselOpen) {
+                HapticFeedback.selectionClick();
+                setState(() => _isZoomCarouselOpen = true);
+              } else {
+                if (lvl != _zoomLevel) {
+                  _switchZoom(lvl);
+                }
+                setState(() => _isZoomCarouselOpen = false);
+              }
+            },
+            child: SizedBox(
+              height: itemExtent,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    lvl.label,
+                    style: TextStyle(
+                      color: isSel
+                          ? const Color(0xFF10B981)
+                          : Colors.white.withValues(alpha: 0.55),
+                      fontSize: isSel ? 12.5 : 11.5,
+                      fontWeight: isSel ? FontWeight.bold : FontWeight.w500,
+                      letterSpacing: 0.3,
+                      shadows: const [
+                        Shadow(color: Colors.black87, blurRadius: 6),
+                      ],
+                    ),
+                  ),
+                  if (isSel) ...[
+                    const SizedBox(width: 4),
+                    Icon(
+                      _isZoomCarouselOpen
+                          ? Icons.unfold_less_rounded
+                          : Icons.unfold_more_rounded,
+                      size: 14,
+                      color: const Color(0xFF10B981).withValues(alpha: 0.85),
+                    ),
+                  ] else
+                    const SizedBox(width: 18),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+      width: 118,
+      height: targetHeight,
+      clipBehavior: Clip.hardEdge,
+      decoration: const BoxDecoration(color: Colors.transparent),
+      child: _isZoomCarouselOpen
+          ? ShaderMask(
+              shaderCallback: (bounds) => const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.transparent,
+                  Colors.white,
+                  Colors.white,
+                  Colors.transparent,
+                ],
+                stops: [0.0, 0.22, 0.78, 1.0],
+              ).createShader(bounds),
+              blendMode: BlendMode.dstIn,
+              child: wheel,
+            )
+          : wheel,
     );
   }
 
