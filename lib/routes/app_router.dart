@@ -475,14 +475,21 @@ class AppRouter {
 }
 
 /// Refresh notifier that listens to Supabase auth state changes
+/// Only notifies GoRouter when the authenticated status actually flips
+/// (avoids spurious route refreshes on background tokenRefreshed events).
 class GoRouterRefreshStream extends ChangeNotifier {
   GoRouterRefreshStream(Stream<AuthState> stream) {
-    notifyListeners();
-    _subscription = stream.asBroadcastStream().listen((_) {
-      notifyListeners();
+    _wasAuthenticated = Supabase.instance.client.auth.currentSession != null;
+    _subscription = stream.asBroadcastStream().listen((authState) {
+      final isAuthenticated = authState.session != null;
+      if (isAuthenticated != _wasAuthenticated) {
+        _wasAuthenticated = isAuthenticated;
+        notifyListeners();
+      }
     });
   }
 
+  late bool _wasAuthenticated;
   late final StreamSubscription<AuthState> _subscription;
 
   @override

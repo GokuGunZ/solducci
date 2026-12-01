@@ -5,8 +5,6 @@ import 'package:intl/intl.dart';
 import 'package:solducci/features/csv_importer/services/csv_import_flow.dart';
 import 'package:solducci/features/csv_importer/services/csv_staging_service.dart';
 import 'package:solducci/features/csv_importer/views/widgets/category_picker_sheet.dart';
-import 'package:solducci/features/investments/views/investments_hub_view.dart';
-import 'package:solducci/features/wallets/views/wallets_management_view.dart';
 import 'package:solducci/models/expense.dart';
 import 'package:solducci/service/app_navigation_coordinator.dart';
 import 'package:solducci/service/auth_service.dart';
@@ -171,22 +169,12 @@ class _EconomyHubViewState extends State<EconomyHubView> {
           IconButton(
             icon: const Icon(Icons.trending_up_rounded, color: Color(0xFF10B981)),
             tooltip: 'Portafogli & Asset Investiti',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (ctx) => const InvestmentsHubView()),
-              );
-            },
+            onPressed: () => context.push('/investments'),
           ),
           IconButton(
             icon: const Icon(Icons.account_balance_wallet_rounded, color: Color(0xFF10B981)),
             tooltip: 'Gestisci Portafogli',
-            onPressed: () {
-              Navigator.push(
-                context,
-                MaterialPageRoute(builder: (ctx) => const WalletsManagementView()),
-              );
-            },
+            onPressed: () => context.push('/wallets'),
           ),
           ValueListenableBuilder<int>(
             valueListenable: RecurringTransactionService().pendingInboxCountNotifier,
@@ -505,12 +493,7 @@ class _EconomyHubViewState extends State<EconomyHubView> {
                                 style: TextStyle(color: Colors.white54, fontSize: 11, letterSpacing: 1.5, fontWeight: FontWeight.bold),
                               ),
                               InkWell(
-                                onTap: () {
-                                  Navigator.push(
-                                    context,
-                                    MaterialPageRoute(builder: (ctx) => const WalletsManagementView()),
-                                  );
-                                },
+                                onTap: () => context.push('/wallets'),
                                 child: const Text('Gestisci', style: TextStyle(color: AppTheme.success, fontSize: 12, fontWeight: FontWeight.bold)),
                               ),
                             ],

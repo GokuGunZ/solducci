@@ -259,6 +259,8 @@ class _CustomizeLifeOsViewState extends State<CustomizeLifeOsView> {
         return 'Concetto';
       case SemanticRole.idea:
         return 'Idea';
+      case SemanticRole.entity:
+        return 'Entità';
       case SemanticRole.seed:
         return 'Seme';
     }

@@ -34,6 +34,7 @@ class ShellWithNav extends StatefulWidget {
 
 class ShellWithNavState extends State<ShellWithNav> {
   int _selectedIndex = 0;
+  final List<int> _tabHistory = [];
   final GlobalKey _fabKey = GlobalKey();
   final GlobalKey<ConstellationMenuOverlayState> _overlayKey = GlobalKey();
   final ValueNotifier<Offset?> _dragNotifier = ValueNotifier(null);
@@ -47,10 +48,26 @@ class ShellWithNavState extends State<ShellWithNav> {
     SpaceHomeView(),
   ];
 
-  void onItemTapped(int index) {
+  void onItemTapped(int index, {bool recordHistory = true}) {
+    if (index == _selectedIndex) return;
     setState(() {
+      if (recordHistory) {
+        _tabHistory.remove(index);
+        _tabHistory.add(_selectedIndex);
+        if (_tabHistory.length > 10) {
+          _tabHistory.removeAt(0);
+        }
+      }
       _selectedIndex = index;
     });
+  }
+
+  void _closeOmniMenu() {
+    if (_overlayEntry != null) {
+      _overlayEntry?.remove();
+      _overlayEntry = null;
+      if (mounted) setState(() {});
+    }
   }
 
   Color get _currentTabColor {
@@ -232,10 +249,20 @@ class ShellWithNavState extends State<ShellWithNav> {
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: _selectedIndex == 0,
+      canPop: _overlayEntry == null && _tabHistory.isEmpty && _selectedIndex == 0,
       onPopInvokedWithResult: (didPop, result) {
-        if (!didPop && _selectedIndex != 0) {
-          onItemTapped(0);
+        if (didPop) return;
+        if (_overlayEntry != null) {
+          _closeOmniMenu();
+          return;
+        }
+        if (_tabHistory.isNotEmpty) {
+          final previousTab = _tabHistory.removeLast();
+          onItemTapped(previousTab, recordHistory: false);
+          return;
+        }
+        if (_selectedIndex != 0) {
+          onItemTapped(0, recordHistory: false);
         }
       },
       child: Scaffold(
@@ -351,8 +378,7 @@ class ShellWithNavState extends State<ShellWithNav> {
             tabColor: _currentTabColor,
             outerActions: _getCurrentTabActions(context),
             onClose: () {
-              _overlayEntry?.remove();
-              _overlayEntry = null;
+              _closeOmniMenu();
             },
             onSpesa: () => _openExpenseForm(context),
             onTask: () => context.push('/space/tasks'),
@@ -364,5 +390,6 @@ class ShellWithNavState extends State<ShellWithNav> {
     );
 
     Overlay.of(context).insert(_overlayEntry!);
+    setState(() {});
   }
 }

@@ -88,6 +88,8 @@ class _LifeOsActiveEntitiesWidgetState extends State<LifeOsActiveEntitiesWidget>
         return Icons.menu_book_rounded;
       case SemanticRole.idea:
         return Icons.lightbulb_outline_rounded;
+      case SemanticRole.entity:
+        return Icons.category_rounded;
       case SemanticRole.seed:
         return Icons.eco_outlined;
     }
@@ -103,6 +105,8 @@ class _LifeOsActiveEntitiesWidgetState extends State<LifeOsActiveEntitiesWidget>
         return const Color(0xFF3B82F6);
       case SemanticRole.idea:
         return const Color(0xFFF59E0B);
+      case SemanticRole.entity:
+        return const Color(0xFFEC4899);
       case SemanticRole.seed:
         return Colors.white54;
     }

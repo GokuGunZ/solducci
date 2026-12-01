@@ -246,6 +246,8 @@ class _StructuredCaptureSheetState extends State<StructuredCaptureSheet> {
                   _buildRoleChip(SemanticRole.practice, 'Pratica', Icons.repeat_rounded),
                   const SizedBox(width: 8),
                   _buildRoleChip(SemanticRole.concept, 'Concetto', Icons.hub_outlined),
+                  const SizedBox(width: 8),
+                  _buildRoleChip(SemanticRole.entity, 'Entità', Icons.category_rounded),
                 ],
               ),
             ),

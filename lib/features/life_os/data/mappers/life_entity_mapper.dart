@@ -51,6 +51,7 @@ class LifeEntityMapper {
     final semanticRoleStr = lifeOsMeta['semantic_role'] as String?;
     final lifecycleStateStr = lifeOsMeta['lifecycle_state'] as String?;
     final currentModeStr = lifeOsMeta['current_mode'] as String?;
+    final isFavorite = lifeOsMeta['is_favorite'] == true;
     final lastActivityStr = lifeOsMeta['last_meaningful_activity_at'] as String?;
 
     // Parse properties with deterministic deduplication policy (last-write-wins by semantic key)
@@ -86,6 +87,7 @@ class LifeEntityMapper {
       semanticRole: SemanticRole.fromString(semanticRoleStr),
       lifecycleState: LifecycleState.fromString(lifecycleStateStr),
       currentMode: OperationMode.fromString(currentModeStr),
+      isFavorite: isFavorite,
       createdAt: createdAt,
       updatedAt: updatedAt,
       lastMeaningfulActivityAt: lastActivityStr != null 
@@ -107,6 +109,7 @@ class LifeEntityMapper {
       'semantic_role': entity.semanticRole.value,
       'lifecycle_state': entity.lifecycleState.value,
       'current_mode': entity.currentMode?.value,
+      'is_favorite': entity.isFavorite,
       'last_meaningful_activity_at': entity.lastMeaningfulActivityAt?.toIso8601String(),
       'properties': entity.properties.map((p) => p.toJson()).toList(),
       'blocks': entity.blocks.map((b) => b.toJson()).toList(),

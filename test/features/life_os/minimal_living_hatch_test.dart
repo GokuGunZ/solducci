@@ -94,6 +94,12 @@ class InMemoryEntityRelationRepository implements EntityRelationRepository {
   }
 
   @override
+  Future<List<EntityRelation>> getRelationsForSources(List<String> sourceIds) async {
+    final set = sourceIds.toSet();
+    return _relations.values.where((r) => set.contains(r.sourceId)).toList();
+  }
+
+  @override
   Future<List<EntityRelation>> getRelationsForTarget(String targetId, TargetType targetType) async {
     return _relations.values
         .where((r) => r.targetId == targetId && r.targetType == targetType)

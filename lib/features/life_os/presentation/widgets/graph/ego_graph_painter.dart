@@ -239,6 +239,8 @@ class EgoGraphPainter extends CustomPainter {
         return const Color(0xFF06B6D4);
       case SemanticRole.concept:
         return const Color(0xFFA855F7);
+      case SemanticRole.entity:
+        return const Color(0xFFEC4899);
     }
   }
 

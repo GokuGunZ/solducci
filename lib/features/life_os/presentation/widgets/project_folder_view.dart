@@ -5,6 +5,7 @@ import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
+import 'package:solducci/features/life_os/presentation/widgets/entity_action_dialogs.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -179,6 +180,35 @@ class _ProjectFolderViewState extends State<ProjectFolderView> {
 
     await _relationRepo.createRelation(relation);
     await _loadTree();
+  }
+
+  Future<void> _handleRemoveNode(LifeEntity nodeEntity) async {
+    final choice = await showDeleteBlockDialog(
+      context,
+      blockPreview: nodeEntity.title,
+      linkedChild: nodeEntity,
+    );
+    if (choice == BlockDeleteChoice.cancel) return;
+
+    try {
+      if (choice == BlockDeleteChoice.unlinkOnly) {
+        final rels = await _relationRepo.getRelationsForSource(nodeEntity.id);
+        for (final r in rels) {
+          if (r.relationType == RelationType.partOf && r.targetType == TargetType.entity) {
+            await _relationRepo.deleteRelation(r.id);
+          }
+        }
+      } else if (choice == BlockDeleteChoice.deletePermanently) {
+        await _entityRepo.deleteEntity(nodeEntity.id);
+      }
+      await _loadTree();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Errore: $e'), backgroundColor: AppTheme.error),
+        );
+      }
+    }
   }
 
   @override
@@ -408,6 +438,14 @@ class _ProjectFolderViewState extends State<ProjectFolderView> {
                       tooltip: 'Aggiungi sotto-elemento',
                       onPressed: () => _showAddChildDialog(node.entity.id, node.entity.title),
                     ),
+                    const SizedBox(width: 4),
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline_rounded, size: 16, color: Colors.white30),
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(),
+                      tooltip: 'Rimuovi o scollega',
+                      onPressed: () => _handleRemoveNode(node.entity),
+                    ),
                   ],
                 ),
               ),
@@ -437,6 +475,8 @@ class _ProjectFolderViewState extends State<ProjectFolderView> {
         return Icons.repeat_rounded;
       case SemanticRole.concept:
         return Icons.hub_outlined;
+      case SemanticRole.entity:
+        return Icons.category_rounded;
     }
   }
 }

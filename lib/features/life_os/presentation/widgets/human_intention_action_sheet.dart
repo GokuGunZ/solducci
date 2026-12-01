@@ -111,6 +111,15 @@ class HumanRoleActionSheet extends StatelessWidget {
             title: 'Idea',
             subtitle: 'Uno spunto aperto in fase di germogliazione e maturazione.',
           ),
+          const SizedBox(height: 8),
+          _buildRoleTile(
+            context,
+            role: SemanticRole.entity,
+            icon: Icons.category_rounded,
+            iconColor: const Color(0xFFEC4899),
+            title: 'Entità',
+            subtitle: 'Una persona, un luogo, uno strumento o un elemento concreto di riferimento.',
+          ),
         ],
       ),
     );

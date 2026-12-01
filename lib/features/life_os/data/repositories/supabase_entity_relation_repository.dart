@@ -29,6 +29,24 @@ class SupabaseEntityRelationRepository implements EntityRelationRepository {
   }
 
   @override
+  Future<List<EntityRelation>> getRelationsForSources(List<String> sourceIds) async {
+    if (sourceIds.isEmpty) return const [];
+    try {
+      final response = await _supabase
+          .from('entity_relations')
+          .select()
+          .inFilter('source_id', sourceIds)
+          .order('created_at', ascending: false);
+
+      final List<dynamic> data = response as List<dynamic>;
+      return data.map((row) => EntityRelationMapper.fromMap(row as Map<String, dynamic>)).toList();
+    } catch (e, stackTrace) {
+      AppLogger.error('Error fetching relations for sources (${sourceIds.length})', e, stackTrace);
+      rethrow;
+    }
+  }
+
+  @override
   Future<List<EntityRelation>> getRelationsForTarget(String targetId, TargetType targetType) async {
     try {
       final response = await _supabase

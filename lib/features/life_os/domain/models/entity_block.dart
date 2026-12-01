@@ -7,6 +7,8 @@ class EntityBlock extends Equatable {
   final int position;
   final DateTime createdAt;
   final DateTime? updatedAt;
+  /// Optional ID of a linked child [LifeEntity] when this block represents a sub-node.
+  final String? linkedEntityId;
 
   const EntityBlock({
     required this.id,
@@ -14,6 +16,7 @@ class EntityBlock extends Equatable {
     this.position = 0,
     required this.createdAt,
     this.updatedAt,
+    this.linkedEntityId,
   });
 
   EntityBlock copyWith({
@@ -22,6 +25,7 @@ class EntityBlock extends Equatable {
     int? position,
     DateTime? createdAt,
     DateTime? updatedAt,
+    String? linkedEntityId,
   }) {
     return EntityBlock(
       id: id ?? this.id,
@@ -29,6 +33,7 @@ class EntityBlock extends Equatable {
       position: position ?? this.position,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
+      linkedEntityId: linkedEntityId ?? this.linkedEntityId,
     );
   }
 
@@ -38,6 +43,7 @@ class EntityBlock extends Equatable {
         'position': position,
         'created_at': createdAt.toIso8601String(),
         'updated_at': updatedAt?.toIso8601String(),
+        if (linkedEntityId != null) 'linked_entity_id': linkedEntityId,
       };
 
   factory EntityBlock.fromJson(Map<String, dynamic> json) {
@@ -51,9 +57,10 @@ class EntityBlock extends Equatable {
       updatedAt: json['updated_at'] != null
           ? DateTime.tryParse(json['updated_at'] as String)
           : null,
+      linkedEntityId: json['linked_entity_id'] as String?,
     );
   }
 
   @override
-  List<Object?> get props => [id, content, position, createdAt, updatedAt];
+  List<Object?> get props => [id, content, position, createdAt, updatedAt, linkedEntityId];
 }

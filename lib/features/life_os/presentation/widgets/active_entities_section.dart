@@ -1,12 +1,25 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
+import 'package:solducci/features/life_os/presentation/widgets/entity_action_dialogs.dart';
 import 'package:solducci/theme/app_theme.dart';
 
 class ActiveEntitiesSection extends StatelessWidget {
   final List<LifeEntity> entities;
+  final void Function(LifeEntity entity)? onToggleFavorite;
+  final void Function(LifeEntity entity)? onArchive;
+  final void Function(LifeEntity entity)? onDelete;
+  final VoidCallback? onEntityReturned;
 
-  const ActiveEntitiesSection({super.key, required this.entities});
+  const ActiveEntitiesSection({
+    super.key,
+    required this.entities,
+    this.onToggleFavorite,
+    this.onArchive,
+    this.onDelete,
+    this.onEntityReturned,
+  });
 
   Color _roleColor(SemanticRole role) {
     switch (role) {
@@ -18,6 +31,8 @@ class ActiveEntitiesSection extends StatelessWidget {
         return const Color(0xFF3B82F6); // Blue
       case SemanticRole.idea:
         return const Color(0xFFF59E0B); // Amber
+      case SemanticRole.entity:
+        return const Color(0xFFEC4899); // Pink
       case SemanticRole.seed:
         return Colors.white54;
     }
@@ -33,6 +48,8 @@ class ActiveEntitiesSection extends StatelessWidget {
         return 'Conoscenza';
       case SemanticRole.idea:
         return 'Idea';
+      case SemanticRole.entity:
+        return 'Entità';
       case SemanticRole.seed:
         return 'Seme';
     }
@@ -86,7 +103,10 @@ class ActiveEntitiesSection extends StatelessWidget {
             ),
             const Spacer(),
             TextButton(
-              onPressed: () => context.push('/life_os/explore'),
+              onPressed: () async {
+                await context.push('/life_os/explore');
+                onEntityReturned?.call();
+              },
               style: TextButton.styleFrom(
                 foregroundColor: AppTheme.primary,
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
@@ -109,8 +129,9 @@ class ActiveEntitiesSection extends StatelessWidget {
             final modeStr = _modeLabel(entity.currentMode);
 
             return InkWell(
-              onTap: () {
-                context.push('/life_os/entity/${entity.id}', extra: entity);
+              onTap: () async {
+                await context.push('/life_os/entity/${entity.id}', extra: entity);
+                onEntityReturned?.call();
               },
               borderRadius: BorderRadius.circular(14),
               child: Container(
@@ -161,8 +182,73 @@ class ActiveEntitiesSection extends StatelessWidget {
                         ),
                       ),
                     ],
-                    const SizedBox(width: 6),
-                    const Icon(Icons.chevron_right_rounded, color: Colors.white24, size: 18),
+                    if (onToggleFavorite != null || onArchive != null || onDelete != null)
+                      PopupMenuButton<String>(
+                        icon: const Icon(Icons.more_vert_rounded, color: Colors.white38, size: 18),
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
+                        color: const Color(0xFF222228),
+                        onSelected: (val) async {
+                          if (val == 'favorite' && onToggleFavorite != null) {
+                            HapticFeedback.selectionClick();
+                            onToggleFavorite!(entity);
+                          } else if (val == 'archive' && onArchive != null) {
+                            onArchive!(entity);
+                          } else if (val == 'delete' && onDelete != null) {
+                            final confirmed = await showDeleteEntityConfirmDialog(
+                              context,
+                              entityTitle: entity.title,
+                            );
+                            if (confirmed) onDelete!(entity);
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          if (onToggleFavorite != null)
+                            PopupMenuItem(
+                              value: 'favorite',
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    entity.isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
+                                    size: 16,
+                                    color: const Color(0xFFF59E0B),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    entity.isFavorite ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti',
+                                    style: const TextStyle(color: Colors.white, fontSize: 13),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          if (onArchive != null)
+                            const PopupMenuItem(
+                              value: 'archive',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.archive_outlined, size: 16, color: Colors.amberAccent),
+                                  SizedBox(width: 8),
+                                  Text('Archivia', style: TextStyle(color: Colors.white70, fontSize: 13)),
+                                ],
+                              ),
+                            ),
+                          if (onDelete != null)
+                            const PopupMenuItem(
+                              value: 'delete',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.delete_forever_rounded, size: 16, color: Colors.redAccent),
+                                  SizedBox(width: 8),
+                                  Text('Elimina', style: TextStyle(color: Colors.redAccent, fontSize: 13)),
+                                ],
+                              ),
+                            ),
+                        ],
+                      )
+                    else ...[
+                      const SizedBox(width: 6),
+                      const Icon(Icons.chevron_right_rounded, color: Colors.white24, size: 18),
+                    ],
                   ],
                 ),
               ),

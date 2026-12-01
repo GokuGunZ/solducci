@@ -12,7 +12,7 @@ class LifeEntity extends Equatable {
   final String title;
   final String? description;
 
-  /// Semantic role (seed, idea, project, practice, concept).
+  /// Semantic role (seed, idea, project, practice, concept, entity).
   /// Raw captures start with [SemanticRole.seed].
   final SemanticRole semanticRole;
 
@@ -23,6 +23,9 @@ class LifeEntity extends Equatable {
   /// Current operational mode (exploration, execution, practice, reflection).
   /// Nullable by design (Amendment A: absence of structure is valid structure).
   final OperationMode? currentMode;
+
+  /// Whether this entity/seed is pinned to the Favorites section in LifeOS Center.
+  final bool isFavorite;
 
   final DateTime createdAt;
   final DateTime updatedAt;
@@ -49,6 +52,7 @@ class LifeEntity extends Equatable {
     this.semanticRole = SemanticRole.seed,
     this.lifecycleState = LifecycleState.active,
     this.currentMode,
+    this.isFavorite = false,
     required this.createdAt,
     required this.updatedAt,
     this.lastMeaningfulActivityAt,
@@ -65,6 +69,7 @@ class LifeEntity extends Equatable {
   bool get isProject => semanticRole == SemanticRole.project;
   bool get isPractice => semanticRole == SemanticRole.practice;
   bool get isConcept => semanticRole == SemanticRole.concept;
+  bool get isEntity => semanticRole == SemanticRole.entity;
 
   bool get isArchived => lifecycleState == LifecycleState.archived;
   bool get isActive => lifecycleState == LifecycleState.active;
@@ -105,6 +110,7 @@ class LifeEntity extends Equatable {
     SemanticRole? semanticRole,
     LifecycleState? lifecycleState,
     OperationMode? Function()? currentMode,
+    bool? isFavorite,
     DateTime? createdAt,
     DateTime? updatedAt,
     DateTime? Function()? lastMeaningfulActivityAt,
@@ -121,6 +127,7 @@ class LifeEntity extends Equatable {
       semanticRole: semanticRole ?? this.semanticRole,
       lifecycleState: lifecycleState ?? this.lifecycleState,
       currentMode: currentMode != null ? currentMode() : this.currentMode,
+      isFavorite: isFavorite ?? this.isFavorite,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       lastMeaningfulActivityAt: lastMeaningfulActivityAt != null
@@ -142,6 +149,7 @@ class LifeEntity extends Equatable {
         semanticRole,
         lifecycleState,
         currentMode,
+        isFavorite,
         createdAt,
         updatedAt,
         lastMeaningfulActivityAt,

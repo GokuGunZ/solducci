@@ -9,6 +9,7 @@ import 'package:solducci/features/life_os/presentation/controllers/life_os_cente
 import 'package:solducci/features/life_os/presentation/widgets/active_entities_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/chained_capture_overlay.dart';
 import 'package:solducci/features/life_os/presentation/widgets/dynamic_capture_bar.dart';
+import 'package:solducci/features/life_os/presentation/widgets/favorites_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/how_life_os_works_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/recent_seeds_section.dart';
 import 'package:solducci/theme/app_theme.dart';
@@ -84,7 +85,12 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
           IconButton(
             tooltip: 'Esplora LifeOS',
             icon: const Icon(Icons.explore_outlined, color: Colors.white70),
-            onPressed: () => context.push('/life_os/explore'),
+            onPressed: () async {
+              await context.push('/life_os/explore');
+              if (context.mounted) {
+                context.read<LifeOsCenterCubit>().loadEntities();
+              }
+            },
           ),
           IconButton(
             tooltip: 'Personalizza Nature e Proprietà',
@@ -147,20 +153,41 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
                     ),
                     const SizedBox(height: 24),
 
-                    // 3. Recent Seeds Section
-                    RecentSeedsSection(
-                      seeds: state.seeds,
-                      onRefresh: () => cubit.loadEntities(),
+                    // 3. Favorites Section (above Recent Seeds)
+                    FavoritesSection(
+                      favorites: state.favoriteEntities,
+                      onToggleFavorite: (entity) => cubit.toggleFavorite(entity),
+                      onArchive: (entity) => cubit.archiveEntity(entity),
+                      onDelete: (entity) => cubit.deleteEntity(entity),
+                      onEntityReturned: () => cubit.loadEntities(),
                     ),
                     const SizedBox(height: 24),
 
-                    // 4. Active Entities Section (if present)
+                    // 4. Recent Seeds Section (1-level nested grouping)
+                    RecentSeedsSection(
+                      seeds: state.seeds,
+                      seedGroups: state.recentSeedGroups,
+                      onRefresh: () => cubit.loadEntities(),
+                      onToggleFavorite: (entity) => cubit.toggleFavorite(entity),
+                      onArchive: (entity) => cubit.archiveEntity(entity),
+                      onDelete: (entity) => cubit.deleteEntity(entity),
+                      onEntityReturned: () => cubit.loadEntities(),
+                    ),
+                    const SizedBox(height: 24),
+
+                    // 5. Active Entities Section (if present)
                     if (state.activeEntities.isNotEmpty) ...[
-                      ActiveEntitiesSection(entities: state.activeEntities),
+                      ActiveEntitiesSection(
+                        entities: state.activeEntities,
+                        onToggleFavorite: (entity) => cubit.toggleFavorite(entity),
+                        onArchive: (entity) => cubit.archiveEntity(entity),
+                        onDelete: (entity) => cubit.deleteEntity(entity),
+                        onEntityReturned: () => cubit.loadEntities(),
+                      ),
                       const SizedBox(height: 24),
                     ],
 
-                    // 5. How LifeOS Works Section
+                    // 6. How LifeOS Works Section
                     HowLifeOsWorksSection(
                       seedCount: state.seedCount,
                       activeCount: state.activeEntityCount,
@@ -179,7 +206,8 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
                   relationRepository: getIt<EntityRelationRepository>(),
                   onDismiss: () => setState(() => _activeChainRootSeed = null),
                   onSeedUpdated: (updated) => cubit.onSeedUpdated(updated),
-                  onSeedAdded: (newSeed) => cubit.onSeedAdded(newSeed),
+                  onChildSeedAdded: (newSeed, parentId) =>
+                      cubit.onSeedAdded(newSeed, parentId: parentId),
                 ),
             ],
           );

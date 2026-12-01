@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/presentation/widgets/entity_action_dialogs.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:solducci/widgets/solducci_app_bar.dart';
 
@@ -39,6 +41,8 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
   String _searchQuery = '';
   SemanticRole? _selectedRole;
   OperationMode? _selectedMode;
+  bool _favoritesOnly = false;
+  bool _showArchived = false;
   ExplorerSortOption _sortOption = ExplorerSortOption.newest;
   final TextEditingController _searchController = TextEditingController();
 
@@ -82,6 +86,18 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
 
   List<LifeEntity> get _filteredEntities {
     return _entities.where((entity) {
+      // 0. Lifecycle filter (active vs archived)
+      if (_showArchived) {
+        if (!entity.isArchived) return false;
+      } else {
+        if (entity.isArchived) return false;
+      }
+
+      // 0b. Favorites filter
+      if (_favoritesOnly && !entity.isFavorite) {
+        return false;
+      }
+
       // 1. Role Filter
       if (_selectedRole != null && entity.semanticRole != _selectedRole) {
         return false;
@@ -127,6 +143,8 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
         return const Color(0xFF3B82F6);
       case SemanticRole.idea:
         return const Color(0xFFF59E0B);
+      case SemanticRole.entity:
+        return const Color(0xFFEC4899);
       case SemanticRole.seed:
         return const Color(0xFF10B981);
     }
@@ -142,6 +160,8 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
         return 'Conoscenza';
       case SemanticRole.idea:
         return 'Idea';
+      case SemanticRole.entity:
+        return 'Entità';
       case SemanticRole.seed:
         return 'Seme';
     }
@@ -157,6 +177,8 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
         return Icons.menu_book_rounded;
       case SemanticRole.idea:
         return Icons.lightbulb_outline_rounded;
+      case SemanticRole.entity:
+        return Icons.category_rounded;
       case SemanticRole.seed:
         return Icons.eco_rounded;
     }
@@ -280,6 +302,24 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
                       _buildRoleFilterChip(label: 'Conoscenza', role: SemanticRole.concept),
                       const SizedBox(width: 6),
                       _buildRoleFilterChip(label: 'Idee', role: SemanticRole.idea),
+                      const SizedBox(width: 6),
+                      _buildRoleFilterChip(label: 'Entità', role: SemanticRole.entity),
+                      const SizedBox(width: 6),
+                      _buildToggleFilterChip(
+                        label: 'Preferiti',
+                        icon: Icons.star_rounded,
+                        color: const Color(0xFFF59E0B),
+                        isSelected: _favoritesOnly,
+                        onTap: () => setState(() => _favoritesOnly = !_favoritesOnly),
+                      ),
+                      const SizedBox(width: 6),
+                      _buildToggleFilterChip(
+                        label: 'Archiviati',
+                        icon: Icons.archive_outlined,
+                        color: Colors.white60,
+                        isSelected: _showArchived,
+                        onTap: () => setState(() => _showArchived = !_showArchived),
+                      ),
                     ],
                   ),
                 ),
@@ -429,12 +469,83 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
     );
   }
 
+  Widget _buildToggleFilterChip({
+    required String label,
+    required IconData icon,
+    required Color color,
+    required bool isSelected,
+    required VoidCallback onTap,
+  }) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(16),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: isSelected ? color.withOpacity(0.2) : Colors.white.withOpacity(0.04),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isSelected ? color : Colors.white.withOpacity(0.08),
+            width: isSelected ? 1.2 : 0.8,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: 12, color: isSelected ? color : Colors.white54),
+            const SizedBox(width: 4),
+            Text(
+              label,
+              style: TextStyle(
+                color: isSelected ? Colors.white : Colors.white60,
+                fontSize: 11.5,
+                fontWeight: isSelected ? FontWeight.bold : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _toggleFavorite(LifeEntity entity) async {
+    HapticFeedback.selectionClick();
+    final updated = entity.copyWith(isFavorite: !entity.isFavorite, updatedAt: DateTime.now());
+    try {
+      await _entityRepository.updateEntity(updated);
+      await _loadEntities();
+    } catch (_) {}
+  }
+
+  Future<void> _toggleArchive(LifeEntity entity) async {
+    final nextState = entity.isArchived ? LifecycleState.active : LifecycleState.archived;
+    try {
+      await _entityRepository.updateEntity(
+        entity.copyWith(lifecycleState: nextState, updatedAt: DateTime.now()),
+      );
+      await _loadEntities();
+    } catch (_) {}
+  }
+
+  Future<void> _deleteEntity(LifeEntity entity) async {
+    final confirmed = await showDeleteEntityConfirmDialog(
+      context,
+      entityTitle: entity.title,
+    );
+    if (!confirmed) return;
+    try {
+      await _entityRepository.deleteEntity(entity.id);
+      await _loadEntities();
+    } catch (_) {}
+  }
+
   Widget _buildEntityCard(LifeEntity entity) {
     final roleColor = _roleColor(entity.semanticRole);
 
     return InkWell(
-      onTap: () {
-        context.push('/life_os/entity/${entity.id}', extra: entity);
+      onTap: () async {
+        await context.push('/life_os/entity/${entity.id}', extra: entity);
+        _loadEntities();
       },
       borderRadius: BorderRadius.circular(14),
       child: Container(
@@ -487,6 +598,67 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
                 Text(
                   _formatDate(entity.createdAt),
                   style: const TextStyle(color: Colors.white38, fontSize: 11),
+                ),
+                PopupMenuButton<String>(
+                  icon: const Icon(Icons.more_vert_rounded, color: Colors.white38, size: 17),
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 26, minHeight: 26),
+                  color: const Color(0xFF222228),
+                  onSelected: (val) {
+                    if (val == 'favorite') {
+                      _toggleFavorite(entity);
+                    } else if (val == 'archive') {
+                      _toggleArchive(entity);
+                    } else if (val == 'delete') {
+                      _deleteEntity(entity);
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: 'favorite',
+                      child: Row(
+                        children: [
+                          Icon(
+                            entity.isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
+                            size: 16,
+                            color: const Color(0xFFF59E0B),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            entity.isFavorite ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti',
+                            style: const TextStyle(color: Colors.white, fontSize: 13),
+                          ),
+                        ],
+                      ),
+                    ),
+                    PopupMenuItem(
+                      value: 'archive',
+                      child: Row(
+                        children: [
+                          Icon(
+                            entity.isArchived ? Icons.unarchive_outlined : Icons.archive_outlined,
+                            size: 16,
+                            color: Colors.amberAccent,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            entity.isArchived ? 'Ripristina' : 'Archivia',
+                            style: const TextStyle(color: Colors.white70, fontSize: 13),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const PopupMenuItem(
+                      value: 'delete',
+                      child: Row(
+                        children: [
+                          Icon(Icons.delete_forever_rounded, size: 16, color: Colors.redAccent),
+                          SizedBox(width: 8),
+                          Text('Elimina', style: TextStyle(color: Colors.redAccent, fontSize: 13)),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),

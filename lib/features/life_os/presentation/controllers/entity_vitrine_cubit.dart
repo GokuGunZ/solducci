@@ -52,11 +52,22 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
         return;
       }
 
-      // Load relations
+      // Load outgoing and incoming relations in parallel for bilateral connections
       List<EntityRelation> relations = [];
+      List<EntityRelation> incomingRelations = [];
       try {
-        relations = await _relationRepository.getRelationsForSource(entityId);
+        final results = await Future.wait([
+          _relationRepository.getRelationsForSource(entityId),
+          _relationRepository.getRelationsForTarget(entityId, TargetType.entity),
+        ]);
+        relations = results[0];
+        incomingRelations = results[1];
       } catch (_) {}
+
+      final connectedEntities = await _resolveConnectedEntities(
+        outgoing: relations,
+        incoming: incomingRelations,
+      );
 
       // Load overlay (lazy created, may be null)
       UserEntityOverlay? overlay;
@@ -68,6 +79,8 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
         status: VitrineStatus.success,
         entity: entity,
         relations: relations,
+        incomingRelations: incomingRelations,
+        connectedEntities: connectedEntities,
         overlay: overlay,
         errorMessage: () => null,
       ));
@@ -374,6 +387,246 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
     }
   }
 
+  /// Resolves bilateral connected LifeEntity items from outgoing and incoming relations.
+  Future<List<ConnectedEntityItem>> _resolveConnectedEntities({
+    required List<EntityRelation> outgoing,
+    required List<EntityRelation> incoming,
+  }) async {
+    final Map<String, ({EntityRelation relation, bool isOutgoing})> edgeByOtherId = {};
+
+    for (final rel in outgoing) {
+      if (rel.targetType == TargetType.entity && rel.targetId != entityId) {
+        edgeByOtherId.putIfAbsent(rel.targetId, () => (relation: rel, isOutgoing: true));
+      }
+    }
+    for (final rel in incoming) {
+      if (rel.sourceType == TargetType.entity && rel.sourceId != entityId) {
+        edgeByOtherId.putIfAbsent(rel.sourceId, () => (relation: rel, isOutgoing: false));
+      }
+    }
+
+    if (edgeByOtherId.isEmpty) return const [];
+
+    final items = <ConnectedEntityItem>[];
+    final futures = edgeByOtherId.entries.map((entry) async {
+      try {
+        final other = await _entityRepository.getEntityById(entry.key);
+        if (other != null) {
+          return ConnectedEntityItem(
+            entity: other,
+            relation: entry.value.relation,
+            isOutgoing: entry.value.isOutgoing,
+          );
+        }
+      } catch (_) {}
+      return null;
+    });
+
+    final resolved = await Future.wait(futures);
+    for (final item in resolved) {
+      if (item != null) items.add(item);
+    }
+    items.sort((a, b) => b.relation.createdAt.compareTo(a.relation.createdAt));
+    return items;
+  }
+
+  /// Resolves the child entity associated with a content block (if it represents a sub-node).
+  ConnectedEntityItem? findLinkedSubNodeForBlock(EntityBlock block) {
+    // 1. Direct linkedEntityId match
+    if (block.linkedEntityId != null && block.linkedEntityId!.isNotEmpty) {
+      for (final item in state.connectedEntities) {
+        if (item.entity.id == block.linkedEntityId) {
+          return item;
+        }
+      }
+    }
+
+    // 2. Fallback for legacy blocks without linkedEntityId: match incoming part_of children by title
+    final cleanContent = block.content.trim().toLowerCase();
+    for (final item in state.connectedEntities) {
+      if (!item.isOutgoing &&
+          item.relation.relationType == RelationType.partOf &&
+          item.entity.title.trim().toLowerCase() == cleanContent) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  /// Toggles favorite status on this entity
+  Future<bool> toggleFavorite() async {
+    final current = state.entity;
+    if (current == null) return false;
+
+    final nextFav = !current.isFavorite;
+    emit(state.copyWith(isSaving: true, errorMessage: () => null));
+
+    final updated = current.copyWith(
+      isFavorite: nextFav,
+      updatedAt: DateTime.now(),
+    );
+
+    try {
+      final saved = await _entityRepository.updateEntity(updated);
+      emit(state.copyWith(
+        isSaving: false,
+        entity: saved,
+        successMessage: () => nextFav ? 'Aggiunto ai Preferiti.' : 'Rimosso dai Preferiti.',
+      ));
+      return true;
+    } catch (e) {
+      emit(state.copyWith(
+        isSaving: false,
+        errorMessage: () => 'Impossibile aggiornare i preferiti.',
+      ));
+      return false;
+    }
+  }
+
+  /// Creates a bilateral connection from this entity to [targetEntity]
+  Future<bool> addConnection(
+    LifeEntity targetEntity, {
+    RelationType relationType = RelationType.relatesTo,
+  }) async {
+    if (targetEntity.id == entityId) return false;
+    final userId = _currentUserId ?? '';
+
+    emit(state.copyWith(isSaving: true, errorMessage: () => null));
+    try {
+      final rel = EntityRelation(
+        id: _uuid.v4(),
+        userId: userId,
+        sourceId: entityId,
+        targetType: TargetType.entity,
+        targetId: targetEntity.id,
+        relationType: relationType,
+        createdAt: DateTime.now(),
+      );
+      await _relationRepository.createRelation(rel);
+      await load();
+      emit(state.copyWith(
+        isSaving: false,
+        successMessage: () => 'Connessione aggiunta con "${targetEntity.title}".',
+      ));
+      return true;
+    } catch (e) {
+      emit(state.copyWith(
+        isSaving: false,
+        errorMessage: () => 'Impossibile creare la connessione.',
+      ));
+      return false;
+    }
+  }
+
+  /// Removes a block from this parent and UNLINKS the child entity (keeps child alive independently)
+  Future<bool> unlinkBlockSubNode(String blockId, {String? childEntityId}) async {
+    final current = state.entity;
+    if (current == null) return false;
+
+    final updatedBlocks = current.blocks.where((b) => b.id != blockId).toList();
+    final updated = current.copyWith(
+      blocks: updatedBlocks,
+      updatedAt: DateTime.now(),
+    );
+
+    try {
+      final saved = await _entityRepository.updateEntity(updated);
+
+      if (childEntityId != null) {
+        // Delete incoming part_of relation(s) from childEntityId to this entity
+        final matchingRels = state.incomingRelations.where(
+          (r) => r.sourceId == childEntityId && r.relationType == RelationType.partOf,
+        );
+        for (final rel in matchingRels) {
+          try {
+            await _relationRepository.deleteRelation(rel.id);
+          } catch (_) {}
+        }
+      }
+
+      // Reload bilateral connections
+      List<EntityRelation> relations = state.relations;
+      List<EntityRelation> incomingRelations = state.incomingRelations;
+      try {
+        final results = await Future.wait([
+          _relationRepository.getRelationsForSource(entityId),
+          _relationRepository.getRelationsForTarget(entityId, TargetType.entity),
+        ]);
+        relations = results[0];
+        incomingRelations = results[1];
+      } catch (_) {}
+
+      final connectedEntities = await _resolveConnectedEntities(
+        outgoing: relations,
+        incoming: incomingRelations,
+      );
+
+      emit(state.copyWith(
+        entity: saved,
+        relations: relations,
+        incomingRelations: incomingRelations,
+        connectedEntities: connectedEntities,
+        successMessage: () => 'Sottonodo scollegato dal padre.',
+      ));
+      return true;
+    } catch (e) {
+      emit(state.copyWith(
+        errorMessage: () => 'Impossibile scollegare il blocco.',
+      ));
+      return false;
+    }
+  }
+
+  /// Removes a block from this parent AND permanently deletes the linked child entity
+  Future<bool> deleteBlockAndSubNode(String blockId, {String? childEntityId}) async {
+    final current = state.entity;
+    if (current == null) return false;
+
+    final updatedBlocks = current.blocks.where((b) => b.id != blockId).toList();
+    final updated = current.copyWith(
+      blocks: updatedBlocks,
+      updatedAt: DateTime.now(),
+    );
+
+    try {
+      final saved = await _entityRepository.updateEntity(updated);
+
+      if (childEntityId != null) {
+        await _entityRepository.deleteEntity(childEntityId);
+      }
+
+      List<EntityRelation> relations = state.relations;
+      List<EntityRelation> incomingRelations = state.incomingRelations;
+      try {
+        final results = await Future.wait([
+          _relationRepository.getRelationsForSource(entityId),
+          _relationRepository.getRelationsForTarget(entityId, TargetType.entity),
+        ]);
+        relations = results[0];
+        incomingRelations = results[1];
+      } catch (_) {}
+
+      final connectedEntities = await _resolveConnectedEntities(
+        outgoing: relations,
+        incoming: incomingRelations,
+      );
+
+      emit(state.copyWith(
+        entity: saved,
+        relations: relations,
+        incomingRelations: incomingRelations,
+        connectedEntities: connectedEntities,
+        successMessage: () => 'Blocco ed entità eliminati definitivamente.',
+      ));
+      return true;
+    } catch (e) {
+      emit(state.copyWith(
+        errorMessage: () => 'Impossibile eliminare definitivamente il blocco.',
+      ));
+      return false;
+    }
+  }
+
   /// Archives the entity
   Future<bool> archive() async {
     final current = state.entity;
@@ -398,6 +651,54 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
       emit(state.copyWith(
         isSaving: false,
         errorMessage: () => 'Errore durante l\'archiviazione.',
+      ));
+      return false;
+    }
+  }
+
+  /// Restores an archived entity back to active state
+  Future<bool> unarchive() async {
+    final current = state.entity;
+    if (current == null) return false;
+
+    emit(state.copyWith(isSaving: true, errorMessage: () => null));
+
+    final updated = current.copyWith(
+      lifecycleState: LifecycleState.active,
+      updatedAt: DateTime.now(),
+    );
+
+    try {
+      final saved = await _entityRepository.updateEntity(updated);
+      emit(state.copyWith(
+        isSaving: false,
+        entity: saved,
+        successMessage: () => 'Entità ripristinata.',
+      ));
+      return true;
+    } catch (e) {
+      emit(state.copyWith(
+        isSaving: false,
+        errorMessage: () => 'Errore durante il ripristino.',
+      ));
+      return false;
+    }
+  }
+
+  /// Permanently deletes this entity from storage
+  Future<bool> deleteEntity() async {
+    emit(state.copyWith(isSaving: true, errorMessage: () => null));
+    try {
+      await _entityRepository.deleteEntity(entityId);
+      emit(state.copyWith(
+        isSaving: false,
+        successMessage: () => 'Entità eliminata definitivamente.',
+      ));
+      return true;
+    } catch (e) {
+      emit(state.copyWith(
+        isSaving: false,
+        errorMessage: () => 'Errore durante l\'eliminazione.',
       ));
       return false;
     }

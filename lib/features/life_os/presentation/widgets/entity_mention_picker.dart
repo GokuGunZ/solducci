@@ -141,8 +141,9 @@ class EntityMentionPicker extends StatelessWidget {
         return Icons.repeat_rounded;
       case SemanticRole.idea:
         return Icons.auto_awesome_outlined;
+      case SemanticRole.entity:
+        return Icons.category_rounded;
       case SemanticRole.seed:
-      default:
         return Icons.eco_outlined;
     }
   }
@@ -157,8 +158,9 @@ class EntityMentionPicker extends StatelessWidget {
         return const Color(0xFF10B981);
       case SemanticRole.idea:
         return const Color(0xFF38BDF8);
+      case SemanticRole.entity:
+        return const Color(0xFFEC4899);
       case SemanticRole.seed:
-      default:
         return const Color(0xFFA1A1AA);
     }
   }

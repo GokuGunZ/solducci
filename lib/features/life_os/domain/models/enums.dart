@@ -8,7 +8,8 @@ enum SemanticRole {
   idea,
   project,
   practice,
-  concept;
+  concept,
+  entity;
 
   static SemanticRole fromString(String? value) {
     if (value == null) return SemanticRole.seed;
@@ -21,6 +22,8 @@ enum SemanticRole {
         return SemanticRole.practice;
       case 'concept':
         return SemanticRole.concept;
+      case 'entity':
+        return SemanticRole.entity;
       case 'seed':
       default:
         return SemanticRole.seed;

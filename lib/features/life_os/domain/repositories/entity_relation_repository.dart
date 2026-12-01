@@ -4,6 +4,9 @@ abstract class EntityRelationRepository {
   /// Fetch all outgoing relations for a given source entity
   Future<List<EntityRelation>> getRelationsForSource(String sourceId);
 
+  /// Fetch all outgoing relations for multiple source entities in a single query
+  Future<List<EntityRelation>> getRelationsForSources(List<String> sourceIds);
+
   /// Fetch all incoming relations targeting a specific target (polymorphic)
   Future<List<EntityRelation>> getRelationsForTarget(String targetId, TargetType targetType);
 

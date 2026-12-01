@@ -20,6 +20,7 @@ class ChainedCaptureOverlay extends StatefulWidget {
   final VoidCallback onDismiss;
   final void Function(LifeEntity updatedSeed)? onSeedUpdated;
   final void Function(LifeEntity newSeed)? onSeedAdded;
+  final void Function(LifeEntity newSeed, String parentId)? onChildSeedAdded;
 
   const ChainedCaptureOverlay({
     super.key,
@@ -31,7 +32,56 @@ class ChainedCaptureOverlay extends StatefulWidget {
     required this.onDismiss,
     this.onSeedUpdated,
     this.onSeedAdded,
+    this.onChildSeedAdded,
   });
+
+  /// Presents [ChainedCaptureOverlay] as a full-screen translucent modal route
+  /// (used by the LifeOS Bento Widget and anywhere outside a parent Stack).
+  /// Properly handles Android back gesture via the route stack.
+  static Future<void> showModal(
+    BuildContext context, {
+    required LifeEntity initialSeed,
+    List<SeedMention> initialMentions = const [],
+    List<LifeEntity> availableEntities = const [],
+    required LifeEntityRepository entityRepository,
+    required EntityRelationRepository relationRepository,
+    void Function(LifeEntity updatedSeed)? onSeedUpdated,
+    void Function(LifeEntity newSeed)? onSeedAdded,
+    void Function(LifeEntity newSeed, String parentId)? onChildSeedAdded,
+  }) {
+    return Navigator.of(context, rootNavigator: true).push<void>(
+      PageRouteBuilder<void>(
+        opaque: false,
+        barrierDismissible: false,
+        barrierColor: Colors.transparent,
+        transitionDuration: const Duration(milliseconds: 220),
+        reverseTransitionDuration: const Duration(milliseconds: 180),
+        pageBuilder: (routeCtx, animation, secondaryAnimation) {
+          return FadeTransition(
+            opacity: animation,
+            child: Material(
+              type: MaterialType.transparency,
+              child: ChainedCaptureOverlay(
+                initialSeed: initialSeed,
+                initialMentions: initialMentions,
+                availableEntities: availableEntities,
+                entityRepository: entityRepository,
+                relationRepository: relationRepository,
+                onDismiss: () {
+                  if (Navigator.of(routeCtx).canPop()) {
+                    Navigator.of(routeCtx).pop();
+                  }
+                },
+                onSeedUpdated: onSeedUpdated,
+                onSeedAdded: onSeedAdded,
+                onChildSeedAdded: onChildSeedAdded,
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
 
   @override
   State<ChainedCaptureOverlay> createState() => _ChainedCaptureOverlayState();
@@ -192,12 +242,13 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
       updatedAt: now,
     );
 
-    // 2. Create block for evolution stream
+    // 2. Create block for evolution stream (linked to the child entity ID)
     final newBlock = EntityBlock(
       id: _uuid.v4(),
       content: clean.isNotEmpty ? clean : 'Seme collegato',
       position: _rootSeed.blocks.length,
       createdAt: now,
+      linkedEntityId: newChild.id,
     );
 
     final updatedRoot = activeTargetId == _rootSeed.id
@@ -219,6 +270,7 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
     HapticFeedback.lightImpact();
     widget.onSeedUpdated?.call(updatedRoot);
     widget.onSeedAdded?.call(newChild);
+    widget.onChildSeedAdded?.call(newChild, activeTargetId);
 
     // 4. Background persistence: asynchronously persist to repositories without blocking UI
     () async {
@@ -281,7 +333,24 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
   Widget build(BuildContext context) {
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
 
-    return Stack(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, result) {
+        if (didPop) return;
+        if (_editingEntityId != null) {
+          setState(() => _editingEntityId = null);
+          return;
+        }
+        if (_targetParentId != null) {
+          setState(() {
+            _targetParentId = null;
+            _targetParentTitle = null;
+          });
+          return;
+        }
+        widget.onDismiss();
+      },
+      child: Stack(
       children: [
         // 1. Dimmed Background Scrim (80% opacity)
         Positioned.fill(
@@ -432,6 +501,7 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
           ),
         ),
       ],
+      ),
     );
   }
 

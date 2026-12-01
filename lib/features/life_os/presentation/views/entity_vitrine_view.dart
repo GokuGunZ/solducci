@@ -7,6 +7,8 @@ import 'package:solducci/features/life_os/domain/repositories/repositories.dart'
 import 'package:solducci/features/life_os/domain/services/user_property_pack_service.dart';
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_cubit.dart';
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
+import 'package:solducci/features/life_os/presentation/widgets/entity_action_dialogs.dart';
+import 'package:solducci/features/life_os/presentation/widgets/entity_connections_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/human_intention_action_sheet.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:solducci/widgets/solducci_app_bar.dart';
@@ -57,6 +59,7 @@ enum ProjectTabMode { panoramica, cartelle, grafo }
 
 class _EntityVitrineContentState extends State<_EntityVitrineContent> {
   ProjectTabMode _projectTabMode = ProjectTabMode.panoramica;
+  final GlobalKey<ProjectGraphViewState> _graphKey = GlobalKey<ProjectGraphViewState>();
 
   late TextEditingController _titleController;
   late TextEditingController _descController;
@@ -144,6 +147,8 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
         return 'Concetto';
       case SemanticRole.idea:
         return 'Idea';
+      case SemanticRole.entity:
+        return 'Entità';
     }
   }
 
@@ -157,6 +162,8 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
         return const Color(0xFF3B82F6);
       case SemanticRole.idea:
         return const Color(0xFFF59E0B);
+      case SemanticRole.entity:
+        return const Color(0xFFEC4899);
       case SemanticRole.seed:
         return Colors.white54;
     }
@@ -172,6 +179,8 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
         return Icons.menu_book_rounded;
       case SemanticRole.idea:
         return Icons.lightbulb_outline_rounded;
+      case SemanticRole.entity:
+        return Icons.category_rounded;
       case SemanticRole.seed:
         return Icons.eco_outlined;
     }
@@ -300,26 +309,128 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
         // already lifts body above keyboard. We anchor 8px above keyboard when open.
         final composerBottom = bottomInset > 0 ? 8.0 : (safeBottom > 0 ? safeBottom + 4.0 : 16.0);
 
-        return Scaffold(
+        final isProject = entity.semanticRole == SemanticRole.project;
+        final graphCanBack =
+            isProject && _projectTabMode == ProjectTabMode.grafo && (_graphKey.currentState?.canNavigateBack ?? false);
+        final canPopVitrine = !isProject || (_projectTabMode == ProjectTabMode.panoramica && !graphCanBack);
+
+        return PopScope(
+          canPop: canPopVitrine,
+          onPopInvokedWithResult: (didPop, result) {
+            if (didPop) return;
+            if (isProject) {
+              if (_projectTabMode == ProjectTabMode.grafo &&
+                  (_graphKey.currentState?.handleBackPress() ?? false)) {
+                return;
+              }
+              if (_projectTabMode != ProjectTabMode.panoramica) {
+                setState(() => _projectTabMode = ProjectTabMode.panoramica);
+                return;
+              }
+            }
+          },
+          child: Scaffold(
           backgroundColor: const Color(0xFF09090B),
           appBar: SolducciAppBar(
             showContextSwitcher: widget.showContextSwitcher,
-            titleText: entity.semanticRole == SemanticRole.project ? 'Progetto' : 'Vitrine',
+            titleText: isProject ? 'Progetto' : 'Vitrine',
             actions: [
-              if (entity.semanticRole == SemanticRole.project)
+              IconButton(
+                tooltip: entity.isFavorite ? 'Rimuovi dai Preferiti' : 'Aggiungi ai Preferiti',
+                icon: Icon(
+                  entity.isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
+                  color: entity.isFavorite ? const Color(0xFFF59E0B) : Colors.white70,
+                ),
+                onPressed: () {
+                  HapticFeedback.selectionClick();
+                  context.read<EntityVitrineCubit>().toggleFavorite();
+                },
+              ),
+              if (isProject)
                 IconButton(
                   tooltip: 'Guida Progetti',
                   icon: const Icon(Icons.help_outline_rounded, color: Colors.white70),
                   onPressed: () => ProjectDiscoverySheet.show(context),
                 ),
+              PopupMenuButton<String>(
+                icon: const Icon(Icons.more_vert_rounded, color: Colors.white70),
+                color: const Color(0xFF1E1E24),
+                onSelected: (val) async {
+                  final cubit = context.read<EntityVitrineCubit>();
+                  if (val == 'role') {
+                    HumanRoleActionSheet.show(
+                      context,
+                      currentRole: entity.semanticRole,
+                      onSelectRole: (role) => cubit.setRole(role),
+                    );
+                  } else if (val == 'archive') {
+                    final nav = Navigator.of(context);
+                    if (entity.isArchived) {
+                      await cubit.unarchive();
+                    } else {
+                      final ok = await cubit.archive();
+                      if (ok && mounted) nav.pop(true);
+                    }
+                  } else if (val == 'delete') {
+                    final confirmed = await showDeleteEntityConfirmDialog(
+                      context,
+                      entityTitle: entity.title,
+                    );
+                    if (confirmed && mounted) {
+                      final nav = Navigator.of(context);
+                      final ok = await cubit.deleteEntity();
+                      if (ok && mounted) nav.pop(true);
+                    }
+                  }
+                },
+                itemBuilder: (ctx) => [
+                  const PopupMenuItem(
+                    value: 'role',
+                    child: Row(
+                      children: [
+                        Icon(Icons.category_outlined, size: 17, color: Colors.white70),
+                        SizedBox(width: 10),
+                        Text('Cambia natura', style: TextStyle(color: Colors.white, fontSize: 13.5)),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'archive',
+                    child: Row(
+                      children: [
+                        Icon(
+                          entity.isArchived ? Icons.unarchive_outlined : Icons.archive_outlined,
+                          size: 17,
+                          color: Colors.amberAccent,
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          entity.isArchived ? 'Ripristina entità' : 'Archivia entità',
+                          style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'delete',
+                    child: Row(
+                      children: [
+                        Icon(Icons.delete_forever_rounded, size: 17, color: Colors.redAccent),
+                        SizedBox(width: 10),
+                        Text('Elimina definitivamente', style: TextStyle(color: Colors.redAccent, fontSize: 13.5)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ],
           ),
-          body: entity.semanticRole == SemanticRole.project
+          body: isProject
               ? Column(
                   children: [
                     _buildProjectTabSelector(),
                     Expanded(
-                      child: _buildProjectTabContent(entity),
+                      child: _buildProjectTabContent(entity, state),
                     ),
                   ],
                 )
@@ -446,6 +557,13 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                   ),
                   const SizedBox(height: 10),
 
+                  // Base Property: Bilateral Connections
+                  EntityConnectionsPropertyRow(
+                    connections: state.connectedEntities,
+                    onAddConnection: () => _handleAddConnection(context, entity, state),
+                    onConnectionReturned: () => context.read<EntityVitrineCubit>().load(),
+                  ),
+
                   // Active Properties List
                   ...entity.properties.map((prop) {
                     return _PropertyItemRow(
@@ -508,9 +626,7 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                         onUpdate: (newContent) {
                           context.read<EntityVitrineCubit>().updateBlock(block.id, newContent);
                         },
-                        onDelete: () {
-                          context.read<EntityVitrineCubit>().deleteBlock(block.id);
-                        },
+                        onDelete: () => _handleDeleteBlock(context, block),
                       );
                     }),
                   ],
@@ -564,18 +680,56 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                                       .first,
                                 ),
                               const SizedBox(height: 12),
-                              OutlinedButton.icon(
-                                icon: const Icon(Icons.archive_outlined, size: 16, color: Colors.white54),
-                                label: const Text('Archivia Entità',
-                                    style: TextStyle(color: Colors.white70, fontSize: 13)),
-                                style: OutlinedButton.styleFrom(
-                                  side: BorderSide(color: Colors.white.withOpacity(0.1)),
-                                ),
-                                onPressed: () async {
-                                  final nav = Navigator.of(context);
-                                  final ok = await context.read<EntityVitrineCubit>().archive();
-                                  if (ok) nav.pop();
-                                },
+                              Wrap(
+                                spacing: 10,
+                                runSpacing: 8,
+                                children: [
+                                  OutlinedButton.icon(
+                                    icon: Icon(
+                                      entity.isArchived ? Icons.unarchive_outlined : Icons.archive_outlined,
+                                      size: 16,
+                                      color: Colors.amberAccent,
+                                    ),
+                                    label: Text(
+                                      entity.isArchived ? 'Ripristina Entità' : 'Archivia Entità',
+                                      style: const TextStyle(color: Colors.white70, fontSize: 13),
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      side: BorderSide(color: Colors.white.withOpacity(0.12)),
+                                    ),
+                                    onPressed: () async {
+                                      final nav = Navigator.of(context);
+                                      final cubit = context.read<EntityVitrineCubit>();
+                                      if (entity.isArchived) {
+                                        await cubit.unarchive();
+                                      } else {
+                                        final ok = await cubit.archive();
+                                        if (ok && mounted) nav.pop(true);
+                                      }
+                                    },
+                                  ),
+                                  OutlinedButton.icon(
+                                    icon: const Icon(Icons.delete_forever_rounded, size: 16, color: Colors.redAccent),
+                                    label: const Text(
+                                      'Elimina Entità',
+                                      style: TextStyle(color: Colors.redAccent, fontSize: 13),
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      side: BorderSide(color: Colors.redAccent.withOpacity(0.35)),
+                                    ),
+                                    onPressed: () async {
+                                      final confirmed = await showDeleteEntityConfirmDialog(
+                                        context,
+                                        entityTitle: entity.title,
+                                      );
+                                      if (confirmed && mounted) {
+                                        final nav = Navigator.of(context);
+                                        final ok = await context.read<EntityVitrineCubit>().deleteEntity();
+                                        if (ok && mounted) nav.pop(true);
+                                      }
+                                    },
+                                  ),
+                                ],
                               ),
                             ],
                           ),
@@ -639,9 +793,63 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
               ),
             ],
           ),
+        ),
         );
       },
     );
+  }
+
+  Future<void> _handleDeleteBlock(BuildContext context, EntityBlock block) async {
+    final cubit = context.read<EntityVitrineCubit>();
+    final linked = cubit.findLinkedSubNodeForBlock(block);
+    final choice = await showDeleteBlockDialog(
+      context,
+      blockPreview: block.content,
+      linkedChild: linked?.entity,
+    );
+    if (!mounted || choice == BlockDeleteChoice.cancel) return;
+
+    if (choice == BlockDeleteChoice.unlinkOnly) {
+      await cubit.unlinkBlockSubNode(block.id, childEntityId: linked?.entity.id);
+    } else if (choice == BlockDeleteChoice.deletePermanently) {
+      if (linked != null) {
+        await cubit.deleteBlockAndSubNode(block.id, childEntityId: linked.entity.id);
+      } else {
+        await cubit.deleteBlock(block.id);
+      }
+    }
+  }
+
+  Future<void> _handleAddConnection(
+    BuildContext context,
+    LifeEntity currentEntity,
+    EntityVitrineState state,
+  ) async {
+    final cubit = context.read<EntityVitrineCubit>();
+    try {
+      final repo = getIt<LifeEntityRepository>();
+      final all = await repo.getEntities(
+        groupId: currentEntity.groupId,
+        isPersonal: currentEntity.isPersonal,
+      );
+      final alreadyIds = {
+        currentEntity.id,
+        ...state.connectedEntities.map((c) => c.entity.id),
+      };
+      final candidates = all
+          .where((e) => e.isActive && !alreadyIds.contains(e.id))
+          .toList()
+        ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+
+      if (!mounted) return;
+      final selected = await showEntityConnectionPickerSheet(
+        context,
+        candidates: candidates,
+      );
+      if (selected != null && mounted) {
+        await cubit.addConnection(selected);
+      }
+    } catch (_) {}
   }
 
   void _showAddPropertyDialog(BuildContext context, PropertyTemplate template) {
@@ -861,21 +1069,31 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
     );
   }
 
-  Widget _buildProjectTabContent(LifeEntity entity) {
+  Widget _buildProjectTabContent(LifeEntity entity, EntityVitrineState state) {
     switch (_projectTabMode) {
       case ProjectTabMode.panoramica:
         return ProjectDashboardView(
           rootProject: entity,
+          connections: state.connectedEntities,
+          onAddConnection: () => _handleAddConnection(context, entity, state),
+          onConnectionReturned: () => context.read<EntityVitrineCubit>().load(),
           onSwitchToFolders: () => setState(() => _projectTabMode = ProjectTabMode.cartelle),
           onSwitchToGraph: () => setState(() => _projectTabMode = ProjectTabMode.grafo),
           onAddThought: (text) => context.read<EntityVitrineCubit>().addBlock(text),
           onUpdateThought: (blockId, text) => context.read<EntityVitrineCubit>().updateBlock(blockId, text),
           onDeleteThought: (blockId) => context.read<EntityVitrineCubit>().deleteBlock(blockId),
+          onDeleteBlock: (block) => _handleDeleteBlock(context, block),
         );
       case ProjectTabMode.cartelle:
         return ProjectFolderView(rootProject: entity);
       case ProjectTabMode.grafo:
-        return ProjectGraphView(rootProject: entity);
+        return ProjectGraphView(
+          key: _graphKey,
+          rootProject: entity,
+          onNavigationStateChanged: () {
+            if (mounted) setState(() {});
+          },
+        );
     }
   }
 }

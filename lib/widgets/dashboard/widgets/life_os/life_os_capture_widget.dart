@@ -5,6 +5,7 @@ import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/presentation/widgets/chained_capture_overlay.dart';
 import 'package:solducci/features/life_os/presentation/widgets/structured_capture_sheet.dart';
 import 'package:solducci/models/dashboard_config.dart';
 import 'package:solducci/widgets/common/view_group_picker_sheet.dart';
@@ -93,9 +94,19 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
         updatedAt: DateTime.now(),
       );
 
-      await repository.createEntity(newSeed);
+      final createdSeed = await repository.createEntity(newSeed);
+
+      List<LifeEntity> availableEntities = const [];
+      try {
+        final fetched = await repository.getEntities(
+          groupId: targetGroupId,
+          isPersonal: targetGroupId == null,
+        );
+        availableEntities = fetched.where((e) => e.isActive).toList();
+      } catch (_) {}
 
       if (mounted) {
+        _focusNode.unfocus();
         setState(() {
           _isSaving = false;
           _statusBanner = '✓ Salvato';
@@ -108,6 +119,17 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
             setState(() => _statusBanner = null);
           }
         });
+
+        // Open the exact same ChainedCaptureOverlay experience as LifeOS Center
+        if (getIt.isRegistered<EntityRelationRepository>()) {
+          await ChainedCaptureOverlay.showModal(
+            context,
+            initialSeed: createdSeed,
+            availableEntities: availableEntities,
+            entityRepository: repository,
+            relationRepository: getIt<EntityRelationRepository>(),
+          );
+        }
       }
     } catch (e) {
       if (mounted) {

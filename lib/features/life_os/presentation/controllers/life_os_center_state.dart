@@ -3,10 +3,41 @@ import 'package:solducci/features/life_os/domain/models/models.dart';
 
 enum LifeOsCenterStatus { initial, loading, success, failure }
 
+/// Aggregated 1-level group entry for the "Semi Recenti" list.
+/// Represents either a root seed with its direct nested child seeds,
+/// or an existing parent entity promoted into Recent Seeds with only its new child seeds nested underneath.
+class RecentSeedGroup extends Equatable {
+  final LifeEntity root;
+  final List<LifeEntity> children;
+  final DateTime sortActivityAt;
+  final bool isParentPromoted;
+  final Map<String, int> grandchildCounts;
+
+  const RecentSeedGroup({
+    required this.root,
+    this.children = const [],
+    required this.sortActivityAt,
+    this.isParentPromoted = false,
+    this.grandchildCounts = const {},
+  });
+
+  @override
+  List<Object?> get props => [
+        root,
+        children,
+        sortActivityAt,
+        isParentPromoted,
+        grandchildCounts,
+      ];
+}
+
 class LifeOsCenterState extends Equatable {
   final LifeOsCenterStatus status;
   final List<LifeEntity> seeds;
   final List<LifeEntity> activeEntities;
+  final List<LifeEntity> favoriteEntities;
+  final List<RecentSeedGroup> recentSeedGroups;
+  final Map<String, String> childToParentMap;
   final bool isCapturing;
   final String? captureError;
   final String? lastFailedCaptureTitle;
@@ -16,6 +47,9 @@ class LifeOsCenterState extends Equatable {
     this.status = LifeOsCenterStatus.initial,
     this.seeds = const [],
     this.activeEntities = const [],
+    this.favoriteEntities = const [],
+    this.recentSeedGroups = const [],
+    this.childToParentMap = const {},
     this.isCapturing = false,
     this.captureError,
     this.lastFailedCaptureTitle,
@@ -33,6 +67,9 @@ class LifeOsCenterState extends Equatable {
     LifeOsCenterStatus? status,
     List<LifeEntity>? seeds,
     List<LifeEntity>? activeEntities,
+    List<LifeEntity>? favoriteEntities,
+    List<RecentSeedGroup>? recentSeedGroups,
+    Map<String, String>? childToParentMap,
     bool? isCapturing,
     String? Function()? captureError,
     String? Function()? lastFailedCaptureTitle,
@@ -42,6 +79,9 @@ class LifeOsCenterState extends Equatable {
       status: status ?? this.status,
       seeds: seeds ?? this.seeds,
       activeEntities: activeEntities ?? this.activeEntities,
+      favoriteEntities: favoriteEntities ?? this.favoriteEntities,
+      recentSeedGroups: recentSeedGroups ?? this.recentSeedGroups,
+      childToParentMap: childToParentMap ?? this.childToParentMap,
       isCapturing: isCapturing ?? this.isCapturing,
       captureError: captureError != null ? captureError() : this.captureError,
       lastFailedCaptureTitle: lastFailedCaptureTitle != null
@@ -56,6 +96,9 @@ class LifeOsCenterState extends Equatable {
         status,
         seeds,
         activeEntities,
+        favoriteEntities,
+        recentSeedGroups,
+        childToParentMap,
         isCapturing,
         captureError,
         lastFailedCaptureTitle,

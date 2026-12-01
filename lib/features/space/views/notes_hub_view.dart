@@ -814,7 +814,14 @@ class _NotesHubViewState extends State<NotesHubView> {
       currentSelectedFolder,
     );
 
-    return Scaffold(
+    return PopScope(
+      canPop: !_isHeaderExpanded,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && _isHeaderExpanded) {
+          setState(() => _isHeaderExpanded = false);
+        }
+      },
+      child: Scaffold(
       backgroundColor: const Color(0xFF09090B),
       body: Column(
         children: [
@@ -861,6 +868,7 @@ class _NotesHubViewState extends State<NotesHubView> {
             child: _buildBody(notesInCurrentFolder),
           ),
         ],
+      ),
       ),
     );
   }

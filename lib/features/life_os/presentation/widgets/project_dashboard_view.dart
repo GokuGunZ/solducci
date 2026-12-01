@@ -3,6 +3,8 @@ import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/models/project_scope_context.dart';
 import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
+import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
+import 'package:solducci/features/life_os/presentation/widgets/entity_connections_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/living_block_card.dart';
 import 'package:solducci/theme/app_theme.dart';
 
@@ -11,20 +13,28 @@ import 'package:solducci/theme/app_theme.dart';
 /// computed by [ProjectScopeContext].
 class ProjectDashboardView extends StatefulWidget {
   final LifeEntity rootProject;
+  final List<ConnectedEntityItem> connections;
+  final VoidCallback? onAddConnection;
+  final VoidCallback? onConnectionReturned;
   final VoidCallback onSwitchToFolders;
   final VoidCallback onSwitchToGraph;
   final void Function(String text)? onAddThought;
   final void Function(String blockId, String text)? onUpdateThought;
   final void Function(String blockId)? onDeleteThought;
+  final void Function(EntityBlock block)? onDeleteBlock;
 
   const ProjectDashboardView({
     super.key,
     required this.rootProject,
+    this.connections = const [],
+    this.onAddConnection,
+    this.onConnectionReturned,
     required this.onSwitchToFolders,
     required this.onSwitchToGraph,
     this.onAddThought,
     this.onUpdateThought,
     this.onDeleteThought,
+    this.onDeleteBlock,
   });
 
   @override
@@ -115,6 +125,14 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
           _buildHeroHeader(scope),
           const SizedBox(height: 16),
         ],
+
+        // 1b. Bilateral Connections Base Property
+        EntityConnectionsPropertyRow(
+          connections: widget.connections,
+          onAddConnection: widget.onAddConnection,
+          onConnectionReturned: widget.onConnectionReturned,
+        ),
+        const SizedBox(height: 6),
 
         // 2. Continuity Pulse
         if (modules.contains(ProjectModuleType.continuityPulse)) ...[
@@ -392,7 +410,13 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
               LivingBlockCard(
                 block: block,
                 onUpdate: (newText) => widget.onUpdateThought?.call(block.id, newText),
-                onDelete: () => widget.onDeleteThought?.call(block.id),
+                onDelete: () {
+                  if (widget.onDeleteBlock != null) {
+                    widget.onDeleteBlock!(block);
+                  } else {
+                    widget.onDeleteThought?.call(block.id);
+                  }
+                },
               ),
 
           const SizedBox(height: 8),

@@ -16,19 +16,21 @@ class ProjectGraphView extends StatefulWidget {
   final LifeEntity rootProject;
   final LifeEntityRepository? entityRepository;
   final EntityRelationRepository? relationRepository;
+  final VoidCallback? onNavigationStateChanged;
 
   const ProjectGraphView({
     super.key,
     required this.rootProject,
     this.entityRepository,
     this.relationRepository,
+    this.onNavigationStateChanged,
   });
 
   @override
-  State<ProjectGraphView> createState() => _ProjectGraphViewState();
+  State<ProjectGraphView> createState() => ProjectGraphViewState();
 }
 
-class _ProjectGraphViewState extends State<ProjectGraphView> {
+class ProjectGraphViewState extends State<ProjectGraphView> {
   late final LifeEntityRepository _entityRepo;
   late final EntityRelationRepository _relationRepo;
 
@@ -41,6 +43,24 @@ class _ProjectGraphViewState extends State<ProjectGraphView> {
   LifeEntity? _selectedEntity;
   bool _isLoading = true;
   String? _errorMessage;
+
+  /// Whether pressing Back should be handled internally by the graph explorer
+  /// (dismissing node inspection card or ascending one breadcrumb level).
+  bool get canNavigateBack => _selectedEntity != null || _breadcrumbs.length > 1;
+
+  /// Consumes a back gesture if possible; returns true if handled internally.
+  bool handleBackPress() {
+    if (_selectedEntity != null) {
+      setState(() => _selectedEntity = null);
+      widget.onNavigationStateChanged?.call();
+      return true;
+    }
+    if (_breadcrumbs.length > 1) {
+      _ascendToBreadcrumb(_breadcrumbs.length - 2);
+      return true;
+    }
+    return false;
+  }
 
   // Gesture tracking
   Offset? _lastTapPosition;
@@ -117,6 +137,7 @@ class _ProjectGraphViewState extends State<ProjectGraphView> {
       _currentFocalEntity = child;
       _breadcrumbs.add(child);
     });
+    widget.onNavigationStateChanged?.call();
     _loadFocalLevel();
   }
 
@@ -128,6 +149,7 @@ class _ProjectGraphViewState extends State<ProjectGraphView> {
       _breadcrumbs.removeRange(index + 1, _breadcrumbs.length);
       _currentFocalEntity = target;
     });
+    widget.onNavigationStateChanged?.call();
     _loadFocalLevel();
   }
 
@@ -165,6 +187,7 @@ class _ProjectGraphViewState extends State<ProjectGraphView> {
         setState(() {
           _selectedEntity = node.entity;
         });
+        widget.onNavigationStateChanged?.call();
         return;
       }
     }
@@ -174,6 +197,7 @@ class _ProjectGraphViewState extends State<ProjectGraphView> {
       setState(() {
         _selectedEntity = null;
       });
+      widget.onNavigationStateChanged?.call();
     }
   }
 
@@ -336,7 +360,10 @@ class _ProjectGraphViewState extends State<ProjectGraphView> {
                     entity: _selectedEntity!,
                     childCount: _childCounts[_selectedEntity!.id] ?? 0,
                     onDescend: () => _descendIntoNode(_selectedEntity!),
-                    onClose: () => setState(() => _selectedEntity = null),
+                    onClose: () {
+                      setState(() => _selectedEntity = null);
+                      widget.onNavigationStateChanged?.call();
+                    },
                   ),
                 ),
             ],

@@ -229,6 +229,21 @@ class RolePropertyPacks {
           ),
         ];
 
+      case SemanticRole.entity:
+        return const [
+          PropertyTemplate(
+            key: 'entity_kind',
+            label: 'Categoria / Tipo',
+            placeholder: 'Persona, luogo, strumento, risorsa...',
+          ),
+          PropertyTemplate(
+            key: 'reference_url',
+            label: 'Riferimento / Link',
+            placeholder: 'Contatto, link o posizione di riferimento.',
+            defaultType: PropertyType.url,
+          ),
+        ];
+
       case SemanticRole.seed:
         return const [];
     }

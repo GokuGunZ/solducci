@@ -53,7 +53,112 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
     return super.close();
   }
 
-  /// Loads all entities for the current active context
+  /// Pure helper that aggregates recent seeds into 1-level parent-child tiles:
+  /// - If seed X has direct child seeds C1, C2 → 1 tile for X with [C1, C2] nested inside.
+  /// - If a new seed N1 is linked (part_of) to an existing/older parent P → P is promoted
+  ///   into Recent Seeds with ONLY the new recent child(ren) nested underneath.
+  /// - Multiple recent seeds with the same parent P are aggregated in P's tile as separate child rows.
+  /// - Strictly 1 level of children is displayed; deeper grandchildren (level 2+) are counted on
+  ///   their level-1 parent badge instead of cluttering the top-level list.
+  static List<RecentSeedGroup> buildRecentSeedGroups({
+    required List<LifeEntity> seeds,
+    required List<LifeEntity> activeEntities,
+    required Map<String, String> childToParentMap,
+    int recentWindowLimit = 25,
+  }) {
+    if (seeds.isEmpty) return const [];
+
+    final Map<String, LifeEntity> entityById = {
+      for (final e in activeEntities) e.id: e,
+      for (final s in seeds) s.id: s,
+    };
+
+    final sortedSeeds = List<LifeEntity>.from(seeds)
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+
+    final recentPool = sortedSeeds.take(recentWindowLimit).toList();
+    final recentPoolIds = recentPool.map((s) => s.id).toSet();
+
+    // Group builders: rootId -> list of direct level-1 children
+    final Map<String, List<LifeEntity>> childrenByRoot = {};
+    final Map<String, int> grandchildCounts = {};
+    final Set<String> rootIds = {};
+    final Set<String> promotedRootIds = {};
+
+    for (final seed in recentPool) {
+      final parentId = childToParentMap[seed.id];
+      final parentEntity = parentId != null ? entityById[parentId] : null;
+
+      if (parentEntity == null || parentId == seed.id) {
+        // Standalone root seed
+        rootIds.add(seed.id);
+        continue;
+      }
+
+      // Check if parent itself is a child in the recent pool (meaning `seed` is level 2+)
+      final grandParentId = childToParentMap[parentId];
+      final parentHasValidParent =
+          grandParentId != null && grandParentId != parentId && entityById.containsKey(grandParentId);
+
+      if (recentPoolIds.contains(parentId) && parentHasValidParent) {
+        // Level 2+ node inside an active recent chain: do not duplicate as top-level or 2nd-level row
+        grandchildCounts[parentId!] = (grandchildCounts[parentId] ?? 0) + 1;
+        continue;
+      }
+
+      // Attach as direct level-1 child under `parentEntity`
+      rootIds.add(parentEntity.id);
+      if (!recentPoolIds.contains(parentEntity.id)) {
+        promotedRootIds.add(parentEntity.id);
+      }
+      childrenByRoot.putIfAbsent(parentEntity.id, () => []).add(seed);
+    }
+
+    final groups = <RecentSeedGroup>[];
+    for (final rootId in rootIds) {
+      final root = entityById[rootId];
+      if (root == null) continue;
+
+      final children = List<LifeEntity>.from(childrenByRoot[rootId] ?? const [])
+        ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
+      DateTime latestActivity = root.createdAt;
+      for (final child in children) {
+        if (child.createdAt.isAfter(latestActivity)) {
+          latestActivity = child.createdAt;
+        }
+      }
+
+      final localGrandCounts = <String, int>{};
+      for (final child in children) {
+        final gc = grandchildCounts[child.id];
+        if (gc != null && gc > 0) {
+          localGrandCounts[child.id] = gc;
+        }
+      }
+
+      groups.add(RecentSeedGroup(
+        root: root,
+        children: children,
+        sortActivityAt: latestActivity,
+        isParentPromoted: promotedRootIds.contains(rootId),
+        grandchildCounts: localGrandCounts,
+      ));
+    }
+
+    groups.sort((a, b) => b.sortActivityAt.compareTo(a.sortActivityAt));
+    return groups;
+  }
+
+  List<LifeEntity> _extractFavorites(List<LifeEntity> seeds, List<LifeEntity> activeEntities) {
+    final favs = <LifeEntity>[
+      ...seeds.where((e) => e.isFavorite && e.isActive),
+      ...activeEntities.where((e) => e.isFavorite && e.isActive),
+    ]..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return favs;
+  }
+
+  /// Loads all entities and parent relations for the current active context
   Future<void> loadEntities() async {
     emit(state.copyWith(status: LifeOsCenterStatus.loading, generalError: () => null));
 
@@ -77,10 +182,35 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
           .toList()
         ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 
+      final Map<String, String> childToParent = {};
+      if (_relationRepository != null && seeds.isNotEmpty) {
+        try {
+          final seedIds = seeds.take(30).map((s) => s.id).toList();
+          final rels = await _relationRepository.getRelationsForSources(seedIds);
+          for (final rel in rels) {
+            if (rel.relationType == RelationType.partOf && rel.targetType == TargetType.entity) {
+              childToParent.putIfAbsent(rel.sourceId, () => rel.targetId);
+            }
+          }
+        } catch (_) {
+          // Graceful fallback to flat seed view if relation query fails
+        }
+      }
+
+      final groups = buildRecentSeedGroups(
+        seeds: seeds,
+        activeEntities: active,
+        childToParentMap: childToParent,
+      );
+      final favorites = _extractFavorites(seeds, active);
+
       emit(state.copyWith(
         status: LifeOsCenterStatus.success,
         seeds: seeds,
         activeEntities: active,
+        favoriteEntities: favorites,
+        recentSeedGroups: groups,
+        childToParentMap: childToParent,
       ));
     } catch (e) {
       emit(state.copyWith(
@@ -140,6 +270,7 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
       // 2. Persist any relations for mentions and sync parent living blocks
       List<LifeEntity> updatedActiveEntities = state.activeEntities;
       List<LifeEntity> updatedSeeds = [createdEntity, ...state.seeds];
+      final updatedChildToParent = Map<String, String>.from(state.childToParentMap);
 
       if (_relationRepository != null && mentions.isNotEmpty) {
         for (final mention in mentions) {
@@ -161,6 +292,7 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
           // If the mention is a parent relationship (partOf), append this new child
           // to the parent entity's living blocks (flusso evolutivo) so it appears in its vitrine!
           if (mention.relationType == RelationType.partOf) {
+            updatedChildToParent[createdEntity.id] = mention.entityId;
             try {
               final parent = await _entityRepository.getEntityById(mention.entityId);
               if (parent != null) {
@@ -169,6 +301,7 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
                   content: createdEntity.title,
                   position: parent.blocks.length,
                   createdAt: now,
+                  linkedEntityId: createdEntity.id,
                 );
                 final updatedParent = parent.copyWith(
                   blocks: [...parent.blocks, parentBlock],
@@ -195,10 +328,20 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
         }
       }
 
+      final groups = buildRecentSeedGroups(
+        seeds: updatedSeeds,
+        activeEntities: updatedActiveEntities,
+        childToParentMap: updatedChildToParent,
+      );
+      final favorites = _extractFavorites(updatedSeeds, updatedActiveEntities);
+
       emit(state.copyWith(
         isCapturing: false,
         seeds: updatedSeeds,
         activeEntities: updatedActiveEntities,
+        favoriteEntities: favorites,
+        recentSeedGroups: groups,
+        childToParentMap: updatedChildToParent,
         captureError: () => null,
         lastFailedCaptureTitle: () => null,
       ));
@@ -215,19 +358,133 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
 
   /// Updates an existing seed in state when edited via the chained overlay.
   void onSeedUpdated(LifeEntity updated) {
-    final idx = state.seeds.indexWhere((s) => s.id == updated.id);
-    if (idx != -1) {
-      final updatedSeeds = List<LifeEntity>.from(state.seeds);
-      updatedSeeds[idx] = updated;
-      emit(state.copyWith(seeds: updatedSeeds));
+    var updatedSeeds = state.seeds;
+    var updatedActive = state.activeEntities;
+    bool changed = false;
+
+    final sIdx = state.seeds.indexWhere((s) => s.id == updated.id);
+    if (sIdx != -1) {
+      updatedSeeds = List<LifeEntity>.from(state.seeds);
+      updatedSeeds[sIdx] = updated;
+      changed = true;
+    }
+    final aIdx = state.activeEntities.indexWhere((e) => e.id == updated.id);
+    if (aIdx != -1) {
+      updatedActive = List<LifeEntity>.from(state.activeEntities);
+      updatedActive[aIdx] = updated;
+      changed = true;
+    }
+
+    if (changed) {
+      final groups = buildRecentSeedGroups(
+        seeds: updatedSeeds,
+        activeEntities: updatedActive,
+        childToParentMap: state.childToParentMap,
+      );
+      final favorites = _extractFavorites(updatedSeeds, updatedActive);
+      emit(state.copyWith(
+        seeds: updatedSeeds,
+        activeEntities: updatedActive,
+        favoriteEntities: favorites,
+        recentSeedGroups: groups,
+      ));
     }
   }
 
-  /// Adds a newly created chained seed directly to the state list.
-  void onSeedAdded(LifeEntity newSeed) {
-    if (!state.seeds.any((s) => s.id == newSeed.id)) {
-      emit(state.copyWith(seeds: [newSeed, ...state.seeds]));
+  /// Adds a newly created chained seed directly to the state list, optionally linking its parentId.
+  void onSeedAdded(LifeEntity newSeed, {String? parentId}) {
+    final updatedSeeds = state.seeds.any((s) => s.id == newSeed.id)
+        ? state.seeds
+        : [newSeed, ...state.seeds];
+    final updatedChildToParent = Map<String, String>.from(state.childToParentMap);
+    if (parentId != null && parentId.isNotEmpty) {
+      updatedChildToParent[newSeed.id] = parentId;
     }
+
+    final groups = buildRecentSeedGroups(
+      seeds: updatedSeeds,
+      activeEntities: state.activeEntities,
+      childToParentMap: updatedChildToParent,
+    );
+    final favorites = _extractFavorites(updatedSeeds, state.activeEntities);
+
+    emit(state.copyWith(
+      seeds: updatedSeeds,
+      favoriteEntities: favorites,
+      recentSeedGroups: groups,
+      childToParentMap: updatedChildToParent,
+    ));
+  }
+
+  /// Toggles favorite status for an entity directly from LifeOS Center lists.
+  Future<bool> toggleFavorite(LifeEntity entity) async {
+    final updated = entity.copyWith(
+      isFavorite: !entity.isFavorite,
+      updatedAt: DateTime.now(),
+    );
+    onSeedUpdated(updated);
+    try {
+      final saved = await _entityRepository.updateEntity(updated);
+      onSeedUpdated(saved);
+      return true;
+    } catch (e) {
+      // Revert on failure
+      onSeedUpdated(entity);
+      emit(state.copyWith(generalError: () => 'Impossibile aggiornare i preferiti.'));
+      return false;
+    }
+  }
+
+  /// Archives a seed or entity directly from LifeOS Center lists.
+  Future<bool> archiveEntity(LifeEntity entity) async {
+    try {
+      await _entityRepository.updateEntity(
+        entity.copyWith(
+          lifecycleState: LifecycleState.archived,
+          updatedAt: DateTime.now(),
+        ),
+      );
+      _removeFromLocalState(entity.id);
+      return true;
+    } catch (e) {
+      emit(state.copyWith(generalError: () => 'Errore durante l\'archiviazione.'));
+      return false;
+    }
+  }
+
+  /// Permanently deletes a seed or entity directly from LifeOS Center lists.
+  Future<bool> deleteEntity(LifeEntity entity) async {
+    try {
+      await _entityRepository.deleteEntity(entity.id);
+      _removeFromLocalState(entity.id);
+      return true;
+    } catch (e) {
+      emit(state.copyWith(generalError: () => 'Errore durante l\'eliminazione.'));
+      return false;
+    }
+  }
+
+  void _removeFromLocalState(String entityId) {
+    final updatedSeeds = state.seeds.where((s) => s.id != entityId).toList();
+    final updatedActive = state.activeEntities.where((e) => e.id != entityId).toList();
+    final updatedMap = Map<String, String>.from(state.childToParentMap)
+      ..remove(entityId)
+      ..removeWhere((_, parentId) => parentId == entityId);
+
+    final groups = buildRecentSeedGroups(
+      seeds: updatedSeeds,
+      activeEntities: updatedActive,
+      childToParentMap: updatedMap,
+    );
+    final favorites = _extractFavorites(updatedSeeds, updatedActive);
+
+    emit(state.copyWith(
+      seeds: updatedSeeds,
+      activeEntities: updatedActive,
+      favoriteEntities: favorites,
+      recentSeedGroups: groups,
+      childToParentMap: updatedMap,
+    ));
   }
 
   /// Retries capturing the last failed seed title
