@@ -14,8 +14,8 @@ import 'package:solducci/service/group_service_cached.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:solducci/widgets/solducci_app_bar.dart';
 import 'package:solducci/widgets/economy/category_breakdown_deck.dart';
+import 'package:solducci/widgets/economy/cumulative_cashflow_banner_chart.dart';
 import 'package:solducci/widgets/economy/group_debts_section.dart';
-import 'package:solducci/widgets/economy/real_cashflow_timeline_graph.dart';
 import 'package:solducci/widgets/quick_add/unified_transaction_modal.dart';
 import 'package:solducci/service/recurring_transaction_service.dart';
 import 'package:solducci/service/wallet_service.dart';
@@ -510,13 +510,13 @@ class _EconomyHubViewState extends State<EconomyHubView> {
                 ),
                 const SizedBox(height: 20),
 
-                // 3. Grafico Flusso Spese Recenti
+                // 3. Grafico Interattivo Ritmo di Spesa & Cashflow
                 KeyedSubtree(
                   key: _cashflowKey,
                   child: _NeonSectionWrapper(
                     isHighlighted: _highlightedSection == 'cashflow',
                     glowColor: const Color(0xFF10B981),
-                    child: RealCashflowTimelineGraph(expenses: expenses),
+                    child: CumulativeCashflowBannerChart(expenses: expenses),
                   ),
                 ),
                 const SizedBox(height: 20),

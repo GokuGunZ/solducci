@@ -7,6 +7,8 @@ import 'package:solducci/models/group.dart';
 import 'package:solducci/service/auth_service.dart';
 import 'package:solducci/service/expense_service.dart';
 import 'package:solducci/service/group_service_cached.dart';
+import 'package:solducci/service/profile_service_cached.dart';
+import 'package:solducci/utils/app_image_helper.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Livelli di zoom discreti della timeline
@@ -344,7 +346,7 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
       creditors.add(MemberBilateralShare(
         userId: c.key,
         displayName: name,
-        avatarUrl: member?.avatarUrl,
+        avatarUrl: member?.avatarUrl ?? ProfileServiceCached().getAvatarUrl(c.key),
         amount: c.value, // negativo: credito dell'altro verso di noi
         weight: weight,
       ));
@@ -362,7 +364,7 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
       debtors.add(MemberBilateralShare(
         userId: d.key,
         displayName: name,
-        avatarUrl: member?.avatarUrl,
+        avatarUrl: member?.avatarUrl ?? ProfileServiceCached().getAvatarUrl(d.key),
         amount: d.value, // positivo: debito verso di noi
         weight: weight,
       ));
@@ -486,10 +488,18 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
 
     // Profilo utente corrente
     final currentUser = Supabase.instance.client.auth.currentUser;
-    final currentUserName = currentUser?.userMetadata?['full_name'] as String? ??
+    final currentMember = currentUser != null
+        ? _groupMembers.where((m) => m.userId == currentUser.id).firstOrNull
+        : null;
+    final currentUserName = currentMember?.nickname ??
+        currentUser?.userMetadata?['full_name'] as String? ??
         currentUser?.email?.split('@').first ??
         'Tu';
-    final currentUserAvatar = currentUser?.userMetadata?['avatar_url'] as String?;
+    final currentUserAvatar = (currentUser != null
+            ? (ProfileServiceCached().getAvatarUrl(currentUser.id) ??
+                currentMember?.avatarUrl)
+            : null) ??
+        currentUser?.userMetadata?['avatar_url'] as String?;
 
     const bannerHeight = 380.0;
 
@@ -752,7 +762,7 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
     return AnimatedContainer(
       duration: const Duration(milliseconds: 240),
       curve: Curves.easeOutCubic,
-      width: 118,
+      width: 142,
       height: targetHeight,
       clipBehavior: Clip.hardEdge,
       decoration: const BoxDecoration(color: Colors.transparent),
@@ -801,16 +811,21 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          CircleAvatar(
-            radius: 14,
-            backgroundColor: neonColor.withOpacity(0.2),
-            backgroundImage: (imageUrl != null && imageUrl.isNotEmpty) ? NetworkImage(imageUrl) : null,
-            child: (imageUrl == null || imageUrl.isEmpty)
-                ? Text(
-                    name.isNotEmpty ? name[0].toUpperCase() : '?',
-                    style: TextStyle(color: neonColor, fontSize: 11, fontWeight: FontWeight.bold),
-                  )
-                : null,
+          Builder(
+            builder: (context) {
+              final imageProvider = AppImageHelper.getImageProvider(imageUrl);
+              return CircleAvatar(
+                radius: 14,
+                backgroundColor: neonColor.withValues(alpha: 0.2),
+                backgroundImage: imageProvider,
+                child: imageProvider == null
+                    ? Text(
+                        name.isNotEmpty ? name[0].toUpperCase() : '?',
+                        style: TextStyle(color: neonColor, fontSize: 11, fontWeight: FontWeight.bold),
+                      )
+                    : null,
+              );
+            },
           ),
           const SizedBox(width: 8),
           Column(
@@ -948,18 +963,21 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          CircleAvatar(
-            radius: 12,
-            backgroundColor: shareColor.withValues(alpha: 0.2),
-            backgroundImage: (share.avatarUrl != null && share.avatarUrl!.isNotEmpty)
-                ? NetworkImage(share.avatarUrl!)
-                : null,
-            child: (share.avatarUrl == null || share.avatarUrl!.isEmpty)
-                ? Text(
-                    share.displayName.isNotEmpty ? share.displayName[0].toUpperCase() : '?',
-                    style: TextStyle(color: shareColor, fontSize: 10, fontWeight: FontWeight.bold),
-                  )
-                : null,
+          Builder(
+            builder: (context) {
+              final imageProvider = AppImageHelper.getImageProvider(share.avatarUrl);
+              return CircleAvatar(
+                radius: 12,
+                backgroundColor: shareColor.withValues(alpha: 0.2),
+                backgroundImage: imageProvider,
+                child: imageProvider == null
+                    ? Text(
+                        share.displayName.isNotEmpty ? share.displayName[0].toUpperCase() : '?',
+                        style: TextStyle(color: shareColor, fontSize: 10, fontWeight: FontWeight.bold),
+                      )
+                    : null,
+              );
+            },
           ),
           const SizedBox(width: 6),
           Text(

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:solducci/models/expense.dart';
 import 'package:solducci/service/auth_service.dart';
 import 'package:solducci/service/debt_simplification_service.dart';
+import 'package:solducci/utils/app_image_helper.dart';
 
 class VirtualDebtSimplificationSheet extends StatefulWidget {
   final String groupId;
@@ -459,25 +460,27 @@ class _VirtualDebtSimplificationSheetState
       child: Row(
         children: [
           // Debitore (chi deve dare)
-          CircleAvatar(
-            radius: 14,
-            backgroundColor: const Color(0xFFEF4444).withValues(alpha: 0.2),
-            backgroundImage:
-                (tx.fromAvatarUrl != null && tx.fromAvatarUrl!.isNotEmpty)
-                    ? NetworkImage(tx.fromAvatarUrl!)
+          Builder(
+            builder: (context) {
+              final fromImg = AppImageHelper.getImageProvider(tx.fromAvatarUrl);
+              return CircleAvatar(
+                radius: 14,
+                backgroundColor: const Color(0xFFEF4444).withValues(alpha: 0.2),
+                backgroundImage: fromImg,
+                child: fromImg == null
+                    ? Text(
+                        tx.fromUserName.isNotEmpty
+                            ? tx.fromUserName[0].toUpperCase()
+                            : '?',
+                        style: const TextStyle(
+                          color: Color(0xFFEF4444),
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      )
                     : null,
-            child: (tx.fromAvatarUrl == null || tx.fromAvatarUrl!.isEmpty)
-                ? Text(
-                    tx.fromUserName.isNotEmpty
-                        ? tx.fromUserName[0].toUpperCase()
-                        : '?',
-                    style: const TextStyle(
-                      color: Color(0xFFEF4444),
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  )
-                : null,
+              );
+            },
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -532,25 +535,27 @@ class _VirtualDebtSimplificationSheetState
             ),
           ),
           const SizedBox(width: 8),
-          CircleAvatar(
-            radius: 14,
-            backgroundColor: const Color(0xFF10B981).withValues(alpha: 0.2),
-            backgroundImage:
-                (tx.toAvatarUrl != null && tx.toAvatarUrl!.isNotEmpty)
-                    ? NetworkImage(tx.toAvatarUrl!)
+          Builder(
+            builder: (context) {
+              final toImg = AppImageHelper.getImageProvider(tx.toAvatarUrl);
+              return CircleAvatar(
+                radius: 14,
+                backgroundColor: const Color(0xFF10B981).withValues(alpha: 0.2),
+                backgroundImage: toImg,
+                child: toImg == null
+                    ? Text(
+                        tx.toUserName.isNotEmpty
+                            ? tx.toUserName[0].toUpperCase()
+                            : '?',
+                        style: const TextStyle(
+                          color: Color(0xFF10B981),
+                          fontSize: 11,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      )
                     : null,
-            child: (tx.toAvatarUrl == null || tx.toAvatarUrl!.isEmpty)
-                ? Text(
-                    tx.toUserName.isNotEmpty
-                        ? tx.toUserName[0].toUpperCase()
-                        : '?',
-                    style: const TextStyle(
-                      color: Color(0xFF10B981),
-                      fontSize: 11,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  )
-                : null,
+              );
+            },
           ),
         ],
       ),
