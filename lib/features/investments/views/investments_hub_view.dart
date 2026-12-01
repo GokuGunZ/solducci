@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:solducci/features/investments/views/asset_detail_view.dart';
+import 'package:solducci/features/investments/widgets/allocation_drift_dual_ring.dart';
+import 'package:solducci/features/investments/widgets/portfolio_performance_banner_chart.dart';
 import 'package:solducci/models/asset_class.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/income_service.dart';
@@ -7,7 +9,6 @@ import 'package:solducci/service/investment_asset_service.dart';
 import 'package:solducci/service/investment_portfolio_service.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:solducci/widgets/common/view_group_picker_sheet.dart';
-import 'package:solducci/widgets/neon_wave_graph.dart';
 import 'package:solducci/widgets/solducci_app_bar.dart';
 
 class InvestmentsHubView extends StatefulWidget {
@@ -634,18 +635,9 @@ class _InvestmentsHubViewState extends State<InvestmentsHubView> {
         final portfolios = _portfolioService.currentPortfolios;
         final totalValue = _portfolioService.getTotalCurrentValue();
         final investedCapital = _portfolioService.getTotalInvestedCapital();
-        final pnl = _portfolioService.getTotalUnrealizedPnl();
-        final roi = _portfolioService.getTotalRoiPercent();
-        final isProfitable = pnl >= 0;
-        final pnlColor = isProfitable ? AppTheme.success : AppTheme.error;
-
-        // Storico e dividendi
-        final wavePoints = _portfolioService.getHistoricalPerformancePoints();
         final totalDividends = IncomeService().cachedIncomes
             .where((i) => i.portfolioId != null || i.assetId != null)
             .fold<double>(0.0, (sum, i) => sum + i.amount);
-        final totalReturn = pnl + totalDividends;
-        final totalReturnRoi = investedCapital > 0 ? (totalReturn / investedCapital) * 100 : 0.0;
         final rebalanceMsg = _portfolioService.getRebalancingSuggestion(_targetAllocation);
 
         // Ripartizione per Asset Class per l'Allocation bar
@@ -683,215 +675,22 @@ class _InvestmentsHubViewState extends State<InvestmentsHubView> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        // 1. Hero Card Patrimonio Investito con NeonWaveGraph
-                        Container(
-                          clipBehavior: Clip.antiAlias,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF18181B),
-                            borderRadius: BorderRadius.circular(24),
-                            border: Border.all(color: Colors.white12),
-                          ),
-                          child: Stack(
-                            children: [
-                              Positioned.fill(
-                                child: Opacity(
-                                  opacity: 0.5,
-                                  child: NeonWaveGraph(
-                                    color: pnlColor,
-                                    dataPoints: wavePoints,
-                                    height: 220,
-                                  ),
-                                ),
-                              ),
-                              Padding(
-                                padding: const EdgeInsets.all(20),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Row(
-                                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                      children: [
-                                        const Text(
-                                          'CONTROVALORE TOTALE INVESTITO',
-                                          style: TextStyle(
-                                            color: Colors.white38,
-                                            fontSize: 11,
-                                            letterSpacing: 1.5,
-                                            fontWeight: FontWeight.bold,
-                                          ),
-                                        ),
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                                          decoration: BoxDecoration(
-                                            color: pnlColor.withOpacity(0.2),
-                                            borderRadius: BorderRadius.circular(8),
-                                            border: Border.all(color: pnlColor.withOpacity(0.4)),
-                                          ),
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              Icon(isProfitable ? Icons.trending_up_rounded : Icons.trending_down_rounded, size: 14, color: pnlColor),
-                                              const SizedBox(width: 4),
-                                              Text(
-                                                '${isProfitable ? '+' : ''}${roi.toStringAsFixed(1)}%',
-                                                style: TextStyle(color: pnlColor, fontSize: 12, fontWeight: FontWeight.bold),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      '€ ${totalValue.toStringAsFixed(2)}',
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 32,
-                                        fontWeight: FontWeight.w900,
-                                        letterSpacing: -0.5,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 14),
-                                    Row(
-                                      children: [
-                                        Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            const Text('Capitale Versato', style: TextStyle(color: Colors.white38, fontSize: 11)),
-                                            const SizedBox(height: 2),
-                                            Text('€ ${investedCapital.toStringAsFixed(2)}', style: const TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.bold)),
-                                          ],
-                                        ),
-                                        const SizedBox(width: 24),
-                                        Column(
-                                          crossAxisAlignment: CrossAxisAlignment.start,
-                                          children: [
-                                            const Text('Plusvalenza Netta', style: TextStyle(color: Colors.white38, fontSize: 11)),
-                                            const SizedBox(height: 2),
-                                            Text(
-                                              '${isProfitable ? '+' : ''}€ ${pnl.toStringAsFixed(2)}',
-                                              style: TextStyle(color: pnlColor, fontSize: 14, fontWeight: FontWeight.bold),
-                                            ),
-                                          ],
-                                        ),
-                                      ],
-                                    ),
-                                    if (totalDividends > 0) ...[
-                                      const SizedBox(height: 12),
-                                      const Divider(color: Colors.white10, height: 1),
-                                      const SizedBox(height: 10),
-                                      Row(
-                                        children: [
-                                          Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              const Text('Cedole / Dividendi', style: TextStyle(color: Colors.white38, fontSize: 11)),
-                                              const SizedBox(height: 2),
-                                              Text('+€ ${totalDividends.toStringAsFixed(2)}', style: const TextStyle(color: AppTheme.success, fontSize: 13, fontWeight: FontWeight.bold)),
-                                            ],
-                                          ),
-                                          const SizedBox(width: 24),
-                                          Column(
-                                            crossAxisAlignment: CrossAxisAlignment.start,
-                                            children: [
-                                              const Text('Total Return', style: TextStyle(color: Colors.white38, fontSize: 11)),
-                                              const SizedBox(height: 2),
-                                              Text(
-                                                '${totalReturn >= 0 ? '+' : ''}€ ${totalReturn.toStringAsFixed(2)} (${totalReturnRoi >= 0 ? '+' : ''}${totalReturnRoi.toStringAsFixed(1)}%)',
-                                                style: TextStyle(color: totalReturn >= 0 ? AppTheme.success : AppTheme.error, fontSize: 13, fontWeight: FontWeight.bold),
-                                              ),
-                                            ],
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
+                        // 1. Portfolio Performance Terminal Banner (Mercato vs Capitale Versato)
+                        PortfolioPerformanceBannerChart(
+                          assets: allAssets,
+                          totalValue: totalValue,
+                          investedCapital: investedCapital,
+                          totalDividends: totalDividends,
                         ),
 
-                        // 2. Asset Allocation Breakdown Bar
+                        // 2. Asset Allocation Dual-Ring (Reale vs Target)
                         if (totalValue > 0 && allocationMap.isNotEmpty) ...[
                           const SizedBox(height: 20),
-                          Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(
-                              color: const Color(0xFF18181B),
-                              borderRadius: BorderRadius.circular(20),
-                              border: Border.all(color: Colors.white10),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Row(
-                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    const Text(
-                                      'ASSET ALLOCATION',
-                                      style: TextStyle(color: Colors.white38, fontSize: 11, letterSpacing: 1.2, fontWeight: FontWeight.bold),
-                                    ),
-                                    InkWell(
-                                      onTap: () => _showTargetAllocationSheet(context),
-                                      borderRadius: BorderRadius.circular(8),
-                                      child: const Padding(
-                                        padding: EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                                        child: Row(
-                                          children: [
-                                            Icon(Icons.tune_rounded, size: 13, color: Color(0xFF818CF8)),
-                                            SizedBox(width: 4),
-                                            Text('Obiettivi Target', style: TextStyle(color: Color(0xFF818CF8), fontSize: 11, fontWeight: FontWeight.bold)),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                const SizedBox(height: 12),
-
-                                // Barra segmentata
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: SizedBox(
-                                    height: 12,
-                                    child: Row(
-                                      children: allocationMap.entries.map((entry) {
-                                        final fraction = entry.value / totalValue;
-                                        return Flexible(
-                                          flex: (fraction * 100).round().clamp(1, 100),
-                                          child: Container(color: entry.key.color),
-                                        );
-                                      }).toList(),
-                                    ),
-                                  ),
-                                ),
-
-                                const SizedBox(height: 12),
-
-                                // Legenda con confronto Target
-                                Wrap(
-                                  spacing: 12,
-                                  runSpacing: 8,
-                                  children: allocationMap.entries.map((entry) {
-                                    final pct = (entry.value / totalValue) * 100;
-                                    final targetPct = _targetAllocation[entry.key];
-                                    final targetStr = targetPct != null && targetPct > 0 ? ' (tgt ${targetPct.toStringAsFixed(0)}%)' : '';
-                                    return Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Container(width: 8, height: 8, decoration: BoxDecoration(color: entry.key.color, shape: BoxShape.circle)),
-                                        const SizedBox(width: 6),
-                                        Text(
-                                          '${entry.key.label} ${pct.toStringAsFixed(0)}%$targetStr',
-                                          style: const TextStyle(color: Colors.white70, fontSize: 11, fontWeight: FontWeight.w600),
-                                        ),
-                                      ],
-                                    );
-                                  }).toList(),
-                                ),
-                              ],
-                            ),
+                          AllocationDriftDualRing(
+                            allocationMap: allocationMap,
+                            targetAllocation: _targetAllocation,
+                            totalValue: totalValue,
+                            onEditTargets: () => _showTargetAllocationSheet(context),
                           ),
                         ],
 

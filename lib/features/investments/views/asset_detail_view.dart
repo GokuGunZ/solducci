@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
+import 'package:solducci/features/investments/widgets/asset_price_timeline_chart.dart';
 import 'package:solducci/models/asset_price_snapshot.dart';
 import 'package:solducci/models/investment_asset.dart';
 import 'package:solducci/service/income_service.dart';
@@ -1093,7 +1094,9 @@ class _AssetDetailViewState extends State<AssetDetailView> {
 
             if (_isLoading)
               const Center(child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator(color: Color(0xFF6366F1))))
-            else if (_history.isEmpty)
+            else if (_history.isEmpty) ...[
+              AssetPriceTimelineChart(asset: _asset, history: _history),
+              const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(20),
                 decoration: BoxDecoration(
@@ -1103,8 +1106,11 @@ class _AssetDetailViewState extends State<AssetDetailView> {
                 ),
                 alignment: Alignment.center,
                 child: const Text('Nessun movimento o rilevazione storica registrata.', style: TextStyle(color: Colors.white38, fontSize: 13)),
-              )
-            else
+              ),
+            ]
+            else ...[
+              AssetPriceTimelineChart(asset: _asset, history: _history),
+              const SizedBox(height: 14),
               ListView.builder(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
@@ -1211,6 +1217,7 @@ class _AssetDetailViewState extends State<AssetDetailView> {
                   );
                 },
               ),
+            ],
           ],
         ),
       ),
