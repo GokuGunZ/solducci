@@ -340,56 +340,109 @@ class _EconomyHubViewState extends State<EconomyHubView> {
                 ),
               ),
 
-              // Banner Bozza CSV in Sospeso (reattivo)
+              // Banner Bozza CSV in Sospeso (reattivo e swipable / dismissible)
               ValueListenableBuilder<int>(
                 valueListenable: CsvStagingService().pendingCountNotifier,
                 builder: (context, pendingCount, _) {
                   if (pendingCount == 0) return const SizedBox.shrink();
-                  return Container(
-                    margin: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF10B981).withOpacity(0.12),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: const Color(0xFF10B981).withOpacity(0.35)),
+                  return Dismissible(
+                    key: ValueKey('staging_csv_dismissible_$pendingCount'),
+                    direction: DismissDirection.horizontal,
+                    background: Container(
+                      margin: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEF4444).withOpacity(0.2),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: const Color(0xFFEF4444).withOpacity(0.5)),
+                      ),
+                      alignment: Alignment.centerLeft,
+                      child: const Row(
+                        children: [
+                          Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 22),
+                          SizedBox(width: 8),
+                          Text('Rimuovi bozza CSV', style: TextStyle(color: Color(0xFFEF4444), fontWeight: FontWeight.bold, fontSize: 13)),
+                        ],
+                      ),
                     ),
-                    child: Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(8),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF10B981).withOpacity(0.2),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(Icons.inbox_rounded, color: AppTheme.success, size: 20),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              const Text(
-                                'Staging Inbox CSV in Sospeso',
-                                style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
-                              ),
-                              Text(
-                                '$pendingCount movimenti pronti da importare',
-                                style: const TextStyle(color: Colors.white70, fontSize: 11),
-                              ),
-                            ],
-                          ),
-                        ),
-                        ElevatedButton(
-                          onPressed: () => CsvImportFlow.openPendingDraft(context),
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: AppTheme.success,
-                            foregroundColor: Colors.black,
-                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                    secondaryBackground: Container(
+                      margin: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 20),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEF4444).withOpacity(0.2),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: const Color(0xFFEF4444).withOpacity(0.5)),
+                      ),
+                      alignment: Alignment.centerRight,
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          Text('Rimuovi bozza CSV', style: TextStyle(color: Color(0xFFEF4444), fontWeight: FontWeight.bold, fontSize: 13)),
+                          SizedBox(width: 8),
+                          Icon(Icons.delete_outline_rounded, color: Color(0xFFEF4444), size: 22),
+                        ],
+                      ),
+                    ),
+                    onDismissed: (direction) async {
+                      await CsvStagingService().clearStaging();
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: const Text('Bozza CSV rimossa'),
+                            backgroundColor: const Color(0xFF27272A),
+                            behavior: SnackBarBehavior.floating,
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            duration: const Duration(seconds: 3),
                           ),
-                          child: const Text('Riprendi', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
-                        ),
-                      ],
+                        );
+                      }
+                    },
+                    child: Container(
+                      margin: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF10B981).withOpacity(0.12),
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: const Color(0xFF10B981).withOpacity(0.35)),
+                      ),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(8),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF10B981).withOpacity(0.2),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(Icons.inbox_rounded, color: AppTheme.success, size: 20),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Staging Inbox CSV in Sospeso',
+                                  style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                                ),
+                                Text(
+                                  '$pendingCount movimenti pronti da importare',
+                                  style: const TextStyle(color: Colors.white70, fontSize: 11),
+                                ),
+                              ],
+                            ),
+                          ),
+                          ElevatedButton(
+                            onPressed: () => CsvImportFlow.openPendingDraft(context),
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: AppTheme.success,
+                              foregroundColor: Colors.black,
+                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            ),
+                            child: const Text('Riprendi', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+                          ),
+                        ],
+                      ),
                     ),
                   );
                 },

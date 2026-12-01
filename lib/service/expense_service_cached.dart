@@ -860,8 +860,9 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
     required List<GroupMember> members,
   }) {
     final splits = <Map<String, dynamic>>[];
+    final effectiveType = expense.splitType ?? SplitType.equal;
 
-    switch (expense.splitType) {
+    switch (effectiveType) {
       case SplitType.equal:
         // Respect splitData if selective members were chosen, otherwise split equally among all members
         if (expense.splitData != null && expense.splitData!.isNotEmpty) {

@@ -42,7 +42,9 @@ class ObservableDebtTimelinePoint {
   final DateTime date;
   final double netBalance; // > 0: credito, < 0: debito, 0: pareggio
   final Map<String, double> memberBalances; // Debiti/crediti bilaterali per utente
-  final List<MemberBilateralShare> memberShares; // Quote calcolate e ordinate per peso
+  final List<MemberBilateralShare> memberShares; // Quote combinate
+  final List<MemberBilateralShare> creditorShares; // Quote creditori (metà superiore)
+  final List<MemberBilateralShare> debtorShares; // Quote debitori (metà inferiore)
   final List<Expense> dayExpenses;
   final String label;
 
@@ -51,6 +53,8 @@ class ObservableDebtTimelinePoint {
     required this.netBalance,
     this.memberBalances = const {},
     this.memberShares = const [],
+    this.creditorShares = const [],
+    this.debtorShares = const [],
     required this.dayExpenses,
     this.label = '',
   });
@@ -137,7 +141,26 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
       if (widget.groupId != null) {
         _groupMembers = await GroupServiceCached().getGroupMembers(widget.groupId!);
       }
-      _buildAllZoomLevels(currentUserId);
+
+      // Precarica gli split salvati da database per la massima coerenza con i saldi reali
+      final splitsByExpense = <int, List<Map<String, dynamic>>>{};
+      try {
+        final expenseIds = widget.expenses.map((e) => e.id).toList();
+        if (expenseIds.isNotEmpty) {
+          final res = await Supabase.instance.client
+              .from('expense_splits')
+              .select('expense_id, user_id, amount, is_paid')
+              .inFilter('expense_id', expenseIds);
+          for (final row in res as List) {
+            final expId = (row['expense_id'] as num).toInt();
+            splitsByExpense.putIfAbsent(expId, () => []).add(Map<String, dynamic>.from(row));
+          }
+        }
+      } catch (e) {
+        debugPrint('[ObservableDebtTimelineChart] Fallback calculateSplits locale: $e');
+      }
+
+      _buildAllZoomLevels(currentUserId, splitsByExpense);
 
       if (mounted) {
         setState(() {
@@ -152,7 +175,10 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
     }
   }
 
-  void _buildAllZoomLevels(String currentUserId) {
+  void _buildAllZoomLevels(
+    String currentUserId,
+    Map<int, List<Map<String, dynamic>>> splitsByExpense,
+  ) {
     _zoomPoints.clear();
 
     // 1. Ordina le spese in ordine cronologico crescente
@@ -179,15 +205,23 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
       final String? rawPaidBy = exp.paidBy ?? exp.userId;
       if (rawPaidBy == null || rawPaidBy.isEmpty) continue;
       final String paidBy = rawPaidBy;
-      final splits = ExpenseService.calculateSplits(
-        expenseId: exp.id,
-        expense: exp,
-        members: _groupMembers,
-      );
+
+      final expenseSplits = splitsByExpense[exp.id];
+      final splits = (expenseSplits != null && expenseSplits.isNotEmpty)
+          ? expenseSplits
+          : ExpenseService.calculateSplits(
+              expenseId: exp.id,
+              expense: exp,
+              members: _groupMembers,
+            );
 
       for (final split in splits) {
         final splitUserId = split['user_id'] as String;
         final splitAmount = (split['amount'] as num).toDouble();
+        final isPaid = split['is_paid'] as bool? ?? (splitUserId == paidBy);
+
+        // Se è la quota del pagatore stesso, skip
+        if (splitUserId == paidBy || (isPaid && splitUserId == paidBy)) continue;
 
         if (paidBy == currentUserId && splitUserId != currentUserId) {
           // L'utente corrente ha anticipato per splitUserId -> credito verso splitUserId
@@ -201,13 +235,15 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
       }
 
       final netBalance = runningMemberBalances.values.fold(0.0, (s, b) => s + b);
-      final shares = _buildShares(netBalance, runningMemberBalances, memberMap);
+      final (creditors, debtors) = _buildBilateralShares(runningMemberBalances, memberMap);
 
       transactionPoints.add(ObservableDebtTimelinePoint(
         date: exp.date,
         netBalance: netBalance,
         memberBalances: Map.from(runningMemberBalances),
-        memberShares: shares,
+        memberShares: [...creditors, ...debtors],
+        creditorShares: creditors,
+        debtorShares: debtors,
         dayExpenses: [exp],
         label: exp.description,
       ));
@@ -236,6 +272,8 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
         netBalance: lastPoint.netBalance,
         memberBalances: Map.from(lastPoint.memberBalances),
         memberShares: lastPoint.memberShares,
+        creditorShares: lastPoint.creditorShares,
+        debtorShares: lastPoint.debtorShares,
         dayExpenses: dayExpenses,
         label: DateFormat('dd MMM').format(date),
       ));
@@ -251,6 +289,8 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
         netBalance: last.netBalance,
         memberBalances: Map.from(last.memberBalances),
         memberShares: last.memberShares,
+        creditorShares: last.creditorShares,
+        debtorShares: last.debtorShares,
         dayExpenses: const [],
         label: 'Oggi',
       ));
@@ -281,55 +321,50 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
     _zoomPoints[TimelineZoomLevel.months] = monthPoints;
   }
 
-  List<MemberBilateralShare> _buildShares(
-    double netBalance,
+  (List<MemberBilateralShare>, List<MemberBilateralShare>) _buildBilateralShares(
     Map<String, double> memberBalances,
     Map<String, GroupMember> memberMap,
   ) {
-    final shares = <MemberBilateralShare>[];
-    final isCredit = netBalance > 0.001;
-    final isDebt = netBalance < -0.001;
+    final creditors = <MemberBilateralShare>[];
+    final debtors = <MemberBilateralShare>[];
 
-    if (!isCredit && !isDebt) return shares;
+    // 1. Chi ha credito nei nostri confronti (runningMemberBalances < -0.001 -> l'utente deve a lui) -> Metà superiore
+    final credEntries = memberBalances.entries.where((e) => e.value < -0.001).toList();
+    final totalCred = credEntries.fold(0.0, (s, e) => s + e.value.abs());
 
-    if (isCredit) {
-      // Chi ti deve soldi (amount > 0)
-      final debtors = memberBalances.entries.where((e) => e.value > 0.001).toList();
-      final totalCredit = debtors.fold(0.0, (s, e) => s + e.value);
-
-      for (final d in debtors) {
-        final member = memberMap[d.key];
-        final name = member?.nickname ?? member?.email?.split('@').first ?? 'Membro';
-        final weight = totalCredit > 0 ? d.value / totalCredit : 0.0;
-        shares.add(MemberBilateralShare(
-          userId: d.key,
-          displayName: name,
-          avatarUrl: member?.avatarUrl,
-          amount: d.value,
-          weight: weight,
-        ));
-      }
-    } else {
-      // A chi devi soldi (amount < 0)
-      final creditors = memberBalances.entries.where((e) => e.value < -0.001).toList();
-      final totalDebt = creditors.fold(0.0, (s, e) => s + e.value.abs());
-
-      for (final c in creditors) {
-        final member = memberMap[c.key];
-        final name = member?.nickname ?? member?.email?.split('@').first ?? 'Membro';
-        final weight = totalDebt > 0 ? c.value.abs() / totalDebt : 0.0;
-        shares.add(MemberBilateralShare(
-          userId: c.key,
-          displayName: name,
-          avatarUrl: member?.avatarUrl,
-          amount: c.value,
-          weight: weight,
-        ));
-      }
+    for (final c in credEntries) {
+      final member = memberMap[c.key];
+      final name = member?.nickname ?? member?.email?.split('@').first ?? 'Membro';
+      final weight = totalCred > 0 ? c.value.abs() / totalCred : 0.0;
+      creditors.add(MemberBilateralShare(
+        userId: c.key,
+        displayName: name,
+        avatarUrl: member?.avatarUrl,
+        amount: c.value, // negativo: credito dell'altro verso di noi
+        weight: weight,
+      ));
     }
+    creditors.sort((a, b) => b.amount.abs().compareTo(a.amount.abs()));
 
-    shares.sort((a, b) => b.weight.compareTo(a.weight));
-    return shares;
+    // 2. Chi ha debito nei nostri confronti (runningMemberBalances > 0.001 -> lui deve all'utente) -> Metà inferiore
+    final debEntries = memberBalances.entries.where((e) => e.value > 0.001).toList();
+    final totalDeb = debEntries.fold(0.0, (s, e) => s + e.value);
+
+    for (final d in debEntries) {
+      final member = memberMap[d.key];
+      final name = member?.nickname ?? member?.email?.split('@').first ?? 'Membro';
+      final weight = totalDeb > 0 ? d.value / totalDeb : 0.0;
+      debtors.add(MemberBilateralShare(
+        userId: d.key,
+        displayName: name,
+        avatarUrl: member?.avatarUrl,
+        amount: d.value, // positivo: debito verso di noi
+        weight: weight,
+      ));
+    }
+    debtors.sort((a, b) => b.amount.compareTo(a.amount));
+
+    return (creditors, debtors);
   }
 
   void _switchZoom(TimelineZoomLevel newLevel) {
@@ -347,16 +382,22 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
     _morphController.forward(from: 0.0);
   }
 
+  bool _zoomTriggeredInGesture = false;
+
   void _handleScaleStart(ScaleStartDetails details) {
-    // scale tracking handled per-update via details.scale
+    _zoomTriggeredInGesture = false;
+  }
+
+  void _handleScaleEnd(ScaleEndDetails details) {
+    _zoomTriggeredInGesture = false;
   }
 
   void _handleScaleUpdate(ScaleUpdateDetails details, double width) {
     if (details.pointerCount >= 2) {
-      // Pinch gesture
+      if (_zoomTriggeredInGesture) return;
       final scale = details.scale;
-      if (scale > 1.35) {
-        // Zoom in verso maggiore dettaglio
+      if (scale > 1.25) {
+        _zoomTriggeredInGesture = true;
         if (_zoomLevel == TimelineZoomLevel.months) {
           _switchZoom(TimelineZoomLevel.weeks);
         } else if (_zoomLevel == TimelineZoomLevel.weeks) {
@@ -364,8 +405,8 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
         } else if (_zoomLevel == TimelineZoomLevel.days) {
           _switchZoom(TimelineZoomLevel.transactions);
         }
-      } else if (scale < 0.70) {
-        // Zoom out verso panoramica
+      } else if (scale < 0.80) {
+        _zoomTriggeredInGesture = true;
         if (_zoomLevel == TimelineZoomLevel.transactions) {
           _switchZoom(TimelineZoomLevel.days);
         } else if (_zoomLevel == TimelineZoomLevel.days) {
@@ -497,6 +538,7 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
             return GestureDetector(
               onScaleStart: _handleScaleStart,
               onScaleUpdate: (d) => _handleScaleUpdate(d, width),
+              onScaleEnd: _handleScaleEnd,
               child: Container(
                 width: width,
                 height: bannerHeight,
@@ -600,15 +642,23 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
                       ),
                     ],
 
-                    // 5. Overlay Fasce Membri con Avatar e Chip (Metà Speculare Opposta)
-                    _buildOppositeHalfMembersOverlay(
+                    // 5. Overlay Membri nella Metà Superiore (Creditori)
+                    _buildUpperHalfMembersOverlay(
                       width: width,
                       height: bannerHeight,
                       selectedPoint: selectedPoint,
                       isCredit: isCredit,
                     ),
 
-                    // 6. Chip fluttuante posizionata sul punto selezionato
+                    // 6. Overlay Membri nella Metà Inferiore (Debitori)
+                    _buildLowerHalfMembersOverlay(
+                      width: width,
+                      height: bannerHeight,
+                      selectedPoint: selectedPoint,
+                      isDebt: isDebt,
+                    ),
+
+                    // 7. Chip fluttuante posizionata sul punto selezionato
                     _buildSelectedPointFloatingChip(
                       width: width,
                       height: bannerHeight,
@@ -723,82 +773,114 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
     );
   }
 
-  /// Overlay dei membri nella metà opposta (fasce proporzionali con avatar e chip rosse)
-  Widget _buildOppositeHalfMembersOverlay({
+  /// Overlay dei creditori nella metà superiore (chi vanta credito / a chi dobbiamo soldi)
+  Widget _buildUpperHalfMembersOverlay({
     required double width,
     required double height,
     required ObservableDebtTimelinePoint selectedPoint,
     required bool isCredit,
   }) {
-    if (selectedPoint.memberShares.isEmpty) return const SizedBox.shrink();
+    if (selectedPoint.creditorShares.isEmpty) return const SizedBox.shrink();
 
     final halfHeight = height / 2;
-    // Se l'utente è in credito, i debitori sono nella metà inferiore (top = halfHeight)
-    // Se l'utente è in debito, i creditori sono nella metà superiore (top = 0)
-    final startY = isCredit ? halfHeight : 0.0;
+    // Se l'utente è in credito, il suo badge è a top: 14. I creditori sono visualizzati sotto
+    final startTop = isCredit ? 60.0 : 14.0;
+    final availableHeight = (halfHeight - startTop).clamp(40.0, halfHeight);
 
     return Positioned(
-      top: startY,
+      top: startTop,
       left: 12,
       child: SizedBox(
         width: width - 24,
-        height: halfHeight,
+        height: availableHeight,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.spaceEvenly,
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: selectedPoint.memberShares.take(4).map((share) {
-            final shareColor = isCredit ? const Color(0xFFEF4444) : const Color(0xFF10B981);
-            final prefix = share.amount > 0 ? '+ ' : '- ';
-
-            return Container(
-              margin: const EdgeInsets.symmetric(vertical: 3),
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(
-                color: const Color(0xFF18181B).withOpacity(0.85),
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: shareColor.withOpacity(0.5)),
-                boxShadow: [
-                  BoxShadow(color: shareColor.withOpacity(0.2), blurRadius: 6),
-                ],
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  CircleAvatar(
-                    radius: 12,
-                    backgroundColor: shareColor.withOpacity(0.2),
-                    backgroundImage: (share.avatarUrl != null && share.avatarUrl!.isNotEmpty)
-                        ? NetworkImage(share.avatarUrl!)
-                        : null,
-                    child: (share.avatarUrl == null || share.avatarUrl!.isEmpty)
-                        ? Text(
-                            share.displayName.isNotEmpty ? share.displayName[0].toUpperCase() : '?',
-                            style: TextStyle(color: shareColor, fontSize: 10, fontWeight: FontWeight.bold),
-                          )
-                        : null,
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    share.displayName,
-                    style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
-                  ),
-                  const SizedBox(width: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: shareColor,
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    child: Text(
-                      '$prefix${share.amount.abs().toStringAsFixed(2)} €',
-                      style: const TextStyle(color: Colors.black, fontSize: 10, fontWeight: FontWeight.bold),
-                    ),
-                  ),
-                ],
-              ),
-            );
+          children: selectedPoint.creditorShares.take(3).map((share) {
+            const shareColor = Color(0xFF10B981);
+            return _buildMemberShareChip(share, shareColor, '- ');
           }).toList(),
         ),
+      ),
+    );
+  }
+
+  /// Overlay dei debitori nella metà inferiore (chi deve soldi a noi)
+  Widget _buildLowerHalfMembersOverlay({
+    required double width,
+    required double height,
+    required ObservableDebtTimelinePoint selectedPoint,
+    required bool isDebt,
+  }) {
+    if (selectedPoint.debtorShares.isEmpty) return const SizedBox.shrink();
+
+    final halfHeight = height / 2;
+    final availableHeight = isDebt ? (halfHeight - 65.0) : (halfHeight - 20.0);
+
+    return Positioned(
+      top: halfHeight + 10,
+      left: 12,
+      child: SizedBox(
+        width: width - 24,
+        height: math.max(40.0, availableHeight),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: selectedPoint.debtorShares.take(3).map((share) {
+            const shareColor = Color(0xFFEF4444);
+            return _buildMemberShareChip(share, shareColor, '+ ');
+          }).toList(),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildMemberShareChip(MemberBilateralShare share, Color shareColor, String prefix) {
+    return Container(
+      margin: const EdgeInsets.symmetric(vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFF18181B).withValues(alpha: 0.88),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: shareColor.withValues(alpha: 0.5)),
+        boxShadow: [
+          BoxShadow(color: shareColor.withValues(alpha: 0.2), blurRadius: 6),
+        ],
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CircleAvatar(
+            radius: 12,
+            backgroundColor: shareColor.withValues(alpha: 0.2),
+            backgroundImage: (share.avatarUrl != null && share.avatarUrl!.isNotEmpty)
+                ? NetworkImage(share.avatarUrl!)
+                : null,
+            child: (share.avatarUrl == null || share.avatarUrl!.isEmpty)
+                ? Text(
+                    share.displayName.isNotEmpty ? share.displayName[0].toUpperCase() : '?',
+                    style: TextStyle(color: shareColor, fontSize: 10, fontWeight: FontWeight.bold),
+                  )
+                : null,
+          ),
+          const SizedBox(width: 6),
+          Text(
+            share.displayName,
+            style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(width: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: shareColor,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Text(
+              '$prefix${share.amount.abs().toStringAsFixed(2)} €',
+              style: const TextStyle(color: Colors.black, fontSize: 10, fontWeight: FontWeight.bold),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1098,48 +1180,64 @@ class _SpecularTimelinePainter extends CustomPainter {
     }
   }
 
-  /// Disegna le fasce colorate proporzionali per membro nella metà speculare
+  /// Disegna le fasce colorate proporzionali per membro nella metà superiore (creditori) e inferiore (debitori)
   void _paintProportionalMemberStripes(Canvas canvas, Size size, double centerY) {
-    final shares = selectedPoint.memberShares;
-    if (shares.isEmpty) return;
+    // 1. Fasce per i creditori (Metà superiore: Y da 0 a centerY)
+    final creditors = selectedPoint.creditorShares;
+    if (creditors.isNotEmpty) {
+      double currentY = 0.0;
+      final credColors = [
+        const Color(0xFF10B981).withValues(alpha: 0.14),
+        const Color(0xFF059669).withValues(alpha: 0.10),
+        const Color(0xFF047857).withValues(alpha: 0.12),
+        const Color(0xFF065F46).withValues(alpha: 0.08),
+      ];
+      for (int i = 0; i < creditors.length; i++) {
+        final share = creditors[i];
+        final stripeHeight = (share.weight * centerY).clamp(18.0, centerY);
+        final color = credColors[i % credColors.length];
 
-    final isCredit = selectedPoint.isCredit;
-    final halfHeight = centerY;
-    final startY = isCredit ? centerY : 0.0;
+        final rect = Rect.fromLTWH(0, currentY, size.width, stripeHeight);
+        final stripePaint = Paint()
+          ..color = color
+          ..style = PaintingStyle.fill;
+        canvas.drawRect(rect, stripePaint);
 
-    double currentY = startY;
-    final stripeColors = isCredit
-        ? [
-            const Color(0xFFEF4444).withOpacity(0.14),
-            const Color(0xFFDC2626).withOpacity(0.10),
-            const Color(0xFFB91C1C).withOpacity(0.12),
-            const Color(0xFF991B1B).withOpacity(0.08),
-          ]
-        : [
-            const Color(0xFF10B981).withOpacity(0.14),
-            const Color(0xFF059669).withOpacity(0.10),
-            const Color(0xFF047857).withOpacity(0.12),
-            const Color(0xFF065F46).withOpacity(0.08),
-          ];
+        final borderPaint = Paint()
+          ..color = const Color(0xFF10B981).withValues(alpha: 0.18)
+          ..strokeWidth = 0.8;
+        canvas.drawLine(Offset(0, currentY), Offset(size.width, currentY), borderPaint);
+        currentY += stripeHeight;
+      }
+    }
 
-    for (int i = 0; i < shares.length; i++) {
-      final share = shares[i];
-      final stripeHeight = (share.weight * halfHeight).clamp(18.0, halfHeight);
-      final color = stripeColors[i % stripeColors.length];
+    // 2. Fasce per i debitori (Metà inferiore: Y da centerY a size.height)
+    final debtors = selectedPoint.debtorShares;
+    if (debtors.isNotEmpty) {
+      double currentY = centerY;
+      final debColors = [
+        const Color(0xFFEF4444).withValues(alpha: 0.14),
+        const Color(0xFFDC2626).withValues(alpha: 0.10),
+        const Color(0xFFB91C1C).withValues(alpha: 0.12),
+        const Color(0xFF991B1B).withValues(alpha: 0.08),
+      ];
+      for (int i = 0; i < debtors.length; i++) {
+        final share = debtors[i];
+        final stripeHeight = (share.weight * centerY).clamp(18.0, centerY);
+        final color = debColors[i % debColors.length];
 
-      final rect = Rect.fromLTWH(0, currentY, size.width, stripeHeight);
-      final stripePaint = Paint()
-        ..color = color
-        ..style = PaintingStyle.fill;
-      canvas.drawRect(rect, stripePaint);
+        final rect = Rect.fromLTWH(0, currentY, size.width, stripeHeight);
+        final stripePaint = Paint()
+          ..color = color
+          ..style = PaintingStyle.fill;
+        canvas.drawRect(rect, stripePaint);
 
-      // Linea di divisione sottile tra fasce
-      final borderPaint = Paint()
-        ..color = (isCredit ? const Color(0xFFEF4444) : const Color(0xFF10B981)).withOpacity(0.18)
-        ..strokeWidth = 0.8;
-      canvas.drawLine(Offset(0, currentY), Offset(size.width, currentY), borderPaint);
-
-      currentY += stripeHeight;
+        final borderPaint = Paint()
+          ..color = const Color(0xFFEF4444).withValues(alpha: 0.18)
+          ..strokeWidth = 0.8;
+        canvas.drawLine(Offset(0, currentY), Offset(size.width, currentY), borderPaint);
+        currentY += stripeHeight;
+      }
     }
   }
 

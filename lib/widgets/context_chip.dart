@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:solducci/models/group.dart';
+import 'package:solducci/widgets/group_mosaic_avatar.dart';
 
 /// Tipo di chip contesto
 enum ContextChipType { personal, group, view, allGroups }
@@ -13,6 +15,8 @@ class ContextChip extends StatelessWidget {
   final bool isRelated; // Correlato (vista ↔ gruppi) - molto trasparente
   final bool isLightlySelected; // Selezione leggera (doppio tap) - meno trasparente
   final bool includesPersonal;
+  final ExpenseGroup? group;
+  final Widget? avatarWidget;
   final VoidCallback onTap;
   final VoidCallback? onAddPersonalTap;
 
@@ -24,6 +28,8 @@ class ContextChip extends StatelessWidget {
     this.isRelated = false,
     this.isLightlySelected = false,
     this.includesPersonal = false,
+    this.group,
+    this.avatarWidget,
     required this.onTap,
     this.onAddPersonalTap,
     super.key,
@@ -116,17 +122,27 @@ class ContextChip extends StatelessWidget {
                   splashColor: baseAccent.withOpacity(0.3),
                   highlightColor: baseAccent.withOpacity(0.15),
                   child: Center(
-                    child: type == ContextChipType.group
-                        ? Text(
-                            label.substring(0, label.length >= 2 ? 2 : 1).toUpperCase(),
-                            style: TextStyle(
-                              color: contentColor,
-                              fontSize: 19,
-                              fontWeight: FontWeight.bold,
-                              letterSpacing: 0.5,
-                            ),
-                          )
-                        : Icon(icon, size: 24, color: contentColor),
+                    child: avatarWidget != null
+                        ? ClipOval(child: avatarWidget!)
+                        : (group != null
+                            ? ClipOval(
+                                child: GroupMosaicAvatar(
+                                  group: group!,
+                                  radius: 27,
+                                  members: group!.members,
+                                ),
+                              )
+                            : (type == ContextChipType.group
+                                ? Text(
+                                    label.substring(0, label.length >= 2 ? 2 : 1).toUpperCase(),
+                                    style: TextStyle(
+                                      color: contentColor,
+                                      fontSize: 19,
+                                      fontWeight: FontWeight.bold,
+                                      letterSpacing: 0.5,
+                                    ),
+                                  )
+                                : Icon(icon, size: 24, color: contentColor))),
                   ),
                 ),
               ),

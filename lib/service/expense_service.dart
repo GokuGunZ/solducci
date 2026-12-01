@@ -338,8 +338,9 @@ class ExpenseService {
     required List<GroupMember> members,
   }) {
     final splits = <Map<String, dynamic>>[];
+    final effectiveType = expense.splitType ?? SplitType.equal;
 
-    switch (expense.splitType) {
+    switch (effectiveType) {
       case SplitType.equal:
         // FIX: Split equally among selected members (from splitData) or all members (backward compatibility)
         if (expense.splitData != null && expense.splitData!.isNotEmpty) {

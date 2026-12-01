@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:solducci/models/dashboard_data.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/expense_service_cached.dart';
+import 'package:solducci/widgets/economy/virtual_debt_simplification_sheet.dart';
 
 class GroupDebtsSection extends StatefulWidget {
   final String? groupId;
@@ -142,6 +143,8 @@ class _GroupDebtsSectionState extends State<GroupDebtsSection> {
       );
     }
 
+    final ctx = _contextManager.currentContext;
+    final singleGroupId = widget.groupId ?? (ctx.isGroup ? ctx.groupId : null);
     final hasData = _isViewMode ? _groupedBalances.isNotEmpty : _balances.isNotEmpty;
 
     return InkWell(
@@ -233,9 +236,43 @@ class _GroupDebtsSectionState extends State<GroupDebtsSection> {
           else if (_isViewMode)
             // Visualizzazione raggruppata per Viste
             ..._groupedBalances.map((g) => _buildViewGroupCard(g))
-          else
+          else ...[
             // Elenco dei debiti per singolo Gruppo
             ..._balances.map((b) => _buildPairwiseDebtRow(b)),
+            if (singleGroupId != null) ...[
+              const SizedBox(height: 6),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () {
+                    final allExp = _expenseService
+                        .getAllCachedExpenses()
+                        .where((e) => e.groupId == singleGroupId)
+                        .toList();
+                    VirtualDebtSimplificationSheet.show(
+                      context,
+                      groupId: singleGroupId,
+                      expenses: allExp,
+                    );
+                  },
+                  icon: const Icon(Icons.auto_fix_high_rounded, size: 14, color: Color(0xFF8B5CF6)),
+                  label: const Text(
+                    'Semplifica Debito virtualmente',
+                    style: TextStyle(
+                      color: Color(0xFF8B5CF6),
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    backgroundColor: const Color(0xFF8B5CF6).withOpacity(0.12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  ),
+                ),
+              ),
+            ],
+          ],
         ],
       ),
     ),

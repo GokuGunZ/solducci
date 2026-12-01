@@ -1038,6 +1038,7 @@ class _ContextPickerModalState extends State<_ContextPickerModal> {
                                 id: 'personal',
                                 label: 'Personale',
                                 type: ContextChipType.personal,
+                                avatarWidget: _buildPersonalAvatar(),
                                 isSelected:
                                     contextManager.currentContext.isPersonal &&
                                     !_isInMultiSelectMode,
@@ -1052,6 +1053,11 @@ class _ContextPickerModalState extends State<_ContextPickerModal> {
                                   id: 'all_groups',
                                   label: 'Tutti i gruppi',
                                   type: ContextChipType.allGroups,
+                                  avatarWidget: GroupMosaicAvatar(
+                                    group: userGroups.first,
+                                    radius: 27,
+                                    members: [for (final g in userGroups) ...?g.members],
+                                  ),
                                   isSelected: _isAllGroupsViewSelected(contextManager),
                                   includesPersonal: _getAllGroupsIncludesPersonal(contextManager),
                                   onTap: () => _onChipTap(
@@ -1086,11 +1092,20 @@ class _ContextPickerModalState extends State<_ContextPickerModal> {
                                   view.id,
                                 );
                                 final isRelated = _isViewRelated(view.id);
+                                final matchingGroups = userGroups.where((g) => view.groupIds.contains(g.id)).toList();
+                                final viewAvatar = matchingGroups.isNotEmpty
+                                    ? GroupMosaicAvatar(
+                                        group: matchingGroups.first,
+                                        radius: 27,
+                                        members: [for (final g in matchingGroups) ...?g.members],
+                                      )
+                                    : null;
 
                                 return ContextChip(
                                   id: view.id,
                                   label: view.name,
                                   type: ContextChipType.view,
+                                  avatarWidget: viewAvatar,
                                   isSelected: isSelected,
                                   isRelated: isRelated,
                                   isLightlySelected: _fullySelectedViewIds
@@ -1156,6 +1171,7 @@ class _ContextPickerModalState extends State<_ContextPickerModal> {
                                 id: group.id,
                                 label: group.name,
                                 type: ContextChipType.group,
+                                group: group,
                                 isSelected: isSelected,
                                 isRelated: isRelatedFinal,
                                 isLightlySelected: isLightlySelected,
