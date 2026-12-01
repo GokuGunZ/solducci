@@ -6,11 +6,160 @@ import 'package:solducci/features/life_os/presentation/controllers/entity_vitrin
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
 import 'package:solducci/theme/app_theme.dart';
 
-/// Vertical 3-element Genealogy Hero Column for an Entity page:
-/// 1. Parent(s) above (single neon chip with subtle neon-underlined "genitore" label, OR "Genitori" box if 2+)
-///    followed by a logical downward directional arrow (peeking under the transparent AppBar on initial open)
-/// 2. Current Entity Hero Chip (largest, centered, neon glow matching its Nature; tapping opens Name+Nature sheet)
-/// 3. Child(ren) below (downward directional arrow + single neon chip with "figlio" label, OR "Figli" box if 2+)
+/// Parents-only block designed to live inside the negative sliver of a
+/// `CustomScrollView(center: centerKey)`. Because it renders in negative scroll space
+/// above `scrollOffset == 0`, loading parents asynchronously causes ZERO layout shift
+/// on the Current Entity Hero Chip below it.
+class EntityParentsHeroSection extends StatelessWidget {
+  final List<ConnectedEntityItem> parents;
+  final VoidCallback? onEntityReturned;
+
+  const EntityParentsHeroSection({
+    super.key,
+    required this.parents,
+    this.onEntityReturned,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    if (parents.isEmpty) return const SizedBox.shrink();
+
+    return parents.length == 1
+        ? _SingleLinkedNeonChip(
+            entity: parents.first.entity,
+            relationCaption: 'genitore',
+            onTap: () => _openEntity(context, parents.first.entity),
+          )
+        : _MultiLinkedEntitiesBox(
+            title: 'Genitori',
+            items: parents,
+            onTapEntity: (e) => _openEntity(context, e),
+          );
+  }
+
+  Future<void> _openEntity(BuildContext context, LifeEntity target) async {
+    HapticFeedback.selectionClick();
+    await context.push('/life_os/entity/${target.id}', extra: target);
+    onEntityReturned?.call();
+  }
+}
+
+/// Center-anchored section containing:
+/// 1. Fixed-height downward arrow slot above the Current Hero Chip (fades in smoothly
+///    when parents exist — zero vertical layout shift!)
+/// 2. Largest centered Current Entity Hero Chip (neon glow matching its Nature)
+/// 3. Smoothly animated Children section below (arrow + single chip OR "Figli" box)
+class EntityCurrentAndChildrenHeroSection extends StatelessWidget {
+  final LifeEntity currentEntity;
+  final List<ConnectedEntityItem> parents;
+  final List<ConnectedEntityItem> children;
+  final VoidCallback onTapCurrentEntity;
+  final VoidCallback? onEntityReturned;
+  final bool reserveParentArrowSlot;
+
+  const EntityCurrentAndChildrenHeroSection({
+    super.key,
+    required this.currentEntity,
+    required this.parents,
+    required this.children,
+    required this.onTapCurrentEntity,
+    this.onEntityReturned,
+    this.reserveParentArrowSlot = true,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final hasParents = parents.isNotEmpty;
+    final currentColor = LifeOsRoleStyle.roleColor(currentEntity.semanticRole);
+    final parentArrowColor = parents.length == 1
+        ? LifeOsRoleStyle.roleColor(parents.first.entity.semanticRole)
+        : AppTheme.primary;
+    final childArrowColor = children.length == 1
+        ? LifeOsRoleStyle.roleColor(children.first.entity.semanticRole)
+        : currentColor;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // 1. Fixed-height downward arrow slot peeking under the transparent AppBar
+        // Fixed 40px height guarantees 0px shift on CurrentEntityHeroChip when parents load!
+        if (reserveParentArrowSlot)
+          SizedBox(
+            height: 40,
+            child: AnimatedOpacity(
+              opacity: hasParents ? 1.0 : 0.0,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOut,
+              child: hasParents
+                  ? _DirectionalFlowArrow(
+                      topColor: parentArrowColor,
+                      bottomColor: currentColor,
+                      height: 40,
+                    )
+                  : const SizedBox.shrink(),
+            ),
+          )
+        else if (hasParents)
+          _DirectionalFlowArrow(
+            topColor: parentArrowColor,
+            bottomColor: currentColor,
+            height: 40,
+          ),
+
+        // 2. CURRENT ENTITY HERO CHIP (largest, centered, neon-rimmed, opens Name + Nature sheet)
+        Center(
+          child: _CurrentEntityHeroChip(
+            entity: currentEntity,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onTapCurrentEntity();
+            },
+          ),
+        ),
+
+        // 3. CHILDREN SECTION (smooth animated reveal below Current Entity — never shifts top!)
+        AnimatedSize(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          alignment: Alignment.topCenter,
+          child: children.isEmpty
+              ? const SizedBox.shrink()
+              : Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    _DirectionalFlowArrow(
+                      topColor: currentColor,
+                      bottomColor: childArrowColor,
+                      height: 36,
+                    ),
+                    if (children.length == 1)
+                      _SingleLinkedNeonChip(
+                        entity: children.first.entity,
+                        relationCaption: 'figlio',
+                        onTap: () => _openEntity(context, children.first.entity),
+                      )
+                    else
+                      _MultiLinkedEntitiesBox(
+                        title: 'Figli',
+                        items: children,
+                        onTapEntity: (e) => _openEntity(context, e),
+                      ),
+                  ],
+                ),
+        ),
+      ],
+    );
+  }
+
+  Future<void> _openEntity(BuildContext context, LifeEntity target) async {
+    HapticFeedback.selectionClick();
+    await context.push('/life_os/entity/${target.id}', extra: target);
+    onEntityReturned?.call();
+  }
+}
+
+/// Convenience combined column rendering Parents -> Arrow -> Current -> Arrow -> Children
+/// for standalone contexts or tests outside a bidirectional CustomScrollView.
 class EntityGenealogyHeroColumn extends StatelessWidget {
   final LifeEntity currentEntity;
   final List<ConnectedEntityItem> parents;
@@ -31,81 +180,28 @@ class EntityGenealogyHeroColumn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final currentColor = LifeOsRoleStyle.roleColor(currentEntity.semanticRole);
-    final parentArrowColor = parents.length == 1
-        ? LifeOsRoleStyle.roleColor(parents.first.entity.semanticRole)
-        : AppTheme.primary;
-    final childArrowColor = children.length == 1
-        ? LifeOsRoleStyle.roleColor(children.first.entity.semanticRole)
-        : currentColor;
-
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 1. PARENTS SECTION (measured via parentsSectionKey for exact initial scroll-peek positioning)
-        if (parents.isNotEmpty) ...[
+        if (parents.isNotEmpty)
           Container(
             key: parentsSectionKey,
             padding: const EdgeInsets.only(top: 10, bottom: 4),
-            child: parents.length == 1
-                ? _SingleLinkedNeonChip(
-                    entity: parents.first.entity,
-                    relationCaption: 'genitore',
-                    onTap: () => _openEntity(context, parents.first.entity),
-                  )
-                : _MultiLinkedEntitiesBox(
-                    title: 'Genitori',
-                    items: parents,
-                    onTapEntity: (e) => _openEntity(context, e),
-                  ),
-          ),
-          // Logical downward arrow from Parent(s) -> Current Entity (peeks under transparent header!)
-          _DirectionalFlowArrow(
-            topColor: parentArrowColor,
-            bottomColor: currentColor,
-            height: 44,
-          ),
-        ],
-
-        // 2. CURRENT ENTITY HERO CHIP (largest, centered, neon-rimmed, opens Name + Nature sheet)
-        Center(
-          child: _CurrentEntityHeroChip(
-            entity: currentEntity,
-            onTap: () {
-              HapticFeedback.selectionClick();
-              onTapCurrentEntity();
-            },
-          ),
-        ),
-
-        // 3. CHILDREN SECTION (downward arrow + single neon chip OR "Figli" aggregator box)
-        if (children.isNotEmpty) ...[
-          _DirectionalFlowArrow(
-            topColor: currentColor,
-            bottomColor: childArrowColor,
-            height: 36,
-          ),
-          if (children.length == 1)
-            _SingleLinkedNeonChip(
-              entity: children.first.entity,
-              relationCaption: 'figlio',
-              onTap: () => _openEntity(context, children.first.entity),
-            )
-          else
-            _MultiLinkedEntitiesBox(
-              title: 'Figli',
-              items: children,
-              onTapEntity: (e) => _openEntity(context, e),
+            child: EntityParentsHeroSection(
+              parents: parents,
+              onEntityReturned: onEntityReturned,
             ),
-        ],
+          ),
+        EntityCurrentAndChildrenHeroSection(
+          currentEntity: currentEntity,
+          parents: parents,
+          children: children,
+          reserveParentArrowSlot: false,
+          onTapCurrentEntity: onTapCurrentEntity,
+          onEntityReturned: onEntityReturned,
+        ),
       ],
     );
-  }
-
-  Future<void> _openEntity(BuildContext context, LifeEntity target) async {
-    HapticFeedback.selectionClick();
-    await context.push('/life_os/entity/${target.id}', extra: target);
-    onEntityReturned?.call();
   }
 }
 

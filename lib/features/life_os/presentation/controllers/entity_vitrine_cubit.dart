@@ -38,12 +38,31 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
     }
   }
 
-  /// Loads full entity, relations, and personal overlay
+  /// Loads full entity, relations, and personal overlay in parallel for minimal latency.
   Future<void> load() async {
     emit(state.copyWith(status: VitrineStatus.loading, errorMessage: () => null));
 
     try {
-      final entity = await _entityRepository.getEntityById(entityId);
+      // Run all independent root queries in parallel (eliminates sequential round-trips)
+      final entityFuture = _entityRepository.getEntityById(entityId);
+      final outgoingFuture = _relationRepository
+          .getRelationsForSource(entityId)
+          .catchError((_) => const <EntityRelation>[]);
+      final incomingFuture = _relationRepository
+          .getRelationsForTarget(entityId, TargetType.entity)
+          .catchError((_) => const <EntityRelation>[]);
+      final overlayFuture = _overlayRepository
+          .getOverlay(entityId)
+          .catchError((_) => null);
+
+      final results = await Future.wait<dynamic>([
+        entityFuture,
+        outgoingFuture,
+        incomingFuture,
+        overlayFuture,
+      ]);
+
+      final entity = results[0] as LifeEntity?;
       if (entity == null) {
         emit(state.copyWith(
           status: VitrineStatus.failure,
@@ -52,28 +71,14 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
         return;
       }
 
-      // Load outgoing and incoming relations in parallel for bilateral connections
-      List<EntityRelation> relations = [];
-      List<EntityRelation> incomingRelations = [];
-      try {
-        final results = await Future.wait([
-          _relationRepository.getRelationsForSource(entityId),
-          _relationRepository.getRelationsForTarget(entityId, TargetType.entity),
-        ]);
-        relations = results[0];
-        incomingRelations = results[1];
-      } catch (_) {}
+      final relations = results[1] as List<EntityRelation>;
+      final incomingRelations = results[2] as List<EntityRelation>;
+      final overlay = results[3] as UserEntityOverlay?;
 
       final connectedEntities = await _resolveConnectedEntities(
         outgoing: relations,
         incoming: incomingRelations,
       );
-
-      // Load overlay (lazy created, may be null)
-      UserEntityOverlay? overlay;
-      try {
-        overlay = await _overlayRepository.getOverlay(entityId);
-      } catch (_) {}
 
       emit(state.copyWith(
         status: VitrineStatus.success,

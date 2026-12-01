@@ -64,8 +64,7 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
   ProjectTabMode _projectTabMode = ProjectTabMode.panoramica;
   final GlobalKey<ProjectGraphViewState> _graphKey = GlobalKey<ProjectGraphViewState>();
   final ScrollController _scrollController = ScrollController();
-  final GlobalKey _parentsSectionKey = GlobalKey();
-  bool _didApplyInitialParentScroll = false;
+  final Key _centerSliverKey = const ValueKey<String>('vitrine_center_sliver');
 
   late TextEditingController _descController;
   late TextEditingController _composerController;
@@ -98,21 +97,6 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
     _descFocusNode.dispose();
     _composerFocusNode.dispose();
     super.dispose();
-  }
-
-  void _scheduleInitialParentScrollIfNeeded(bool hasParents) {
-    if (!hasParents || _didApplyInitialParentScroll) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _didApplyInitialParentScroll || !_scrollController.hasClients) return;
-      final box = _parentsSectionKey.currentContext?.findRenderObject() as RenderBox?;
-      if (box == null) return;
-      final targetOffset = (box.size.height + 28.0).clamp(
-        0.0,
-        _scrollController.position.maxScrollExtent,
-      );
-      _scrollController.jumpTo(targetOffset);
-      _didApplyInitialParentScroll = true;
-    });
   }
 
   void _saveDescription() {
@@ -230,9 +214,6 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
 
         final isProject = entity.semanticRole == SemanticRole.project;
         final hasParents = state.parentEntities.isNotEmpty;
-        if (!isProject) {
-          _scheduleInitialParentScrollIfNeeded(hasParents);
-        }
         final graphCanBack =
             isProject && _projectTabMode == ProjectTabMode.grafo && (_graphKey.currentState?.canNavigateBack ?? false);
         final canPopVitrine = !isProject || (_projectTabMode == ProjectTabMode.panoramica && !graphCanBack);
@@ -365,296 +346,321 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                 )
               : Stack(
             children: [
-              // 1. Scrollable Living Entity Surface
-              ListView(
-                controller: _scrollController,
-                padding: EdgeInsets.fromLTRB(
-                  20,
-                  hasParents ? headerHeight + 4 : headerHeight + 8,
-                  20,
-                  hasParents ? 260 : 120,
-                ),
-                physics: const AlwaysScrollableScrollPhysics(
-                  parent: BouncingScrollPhysics(),
-                ),
-                children: [
-                  // --- Vertical 3-Element Genealogy Hero Column (Parents -> Current Entity -> Children) ---
-                  EntityGenealogyHeroColumn(
-                    currentEntity: entity,
-                    parents: state.parentEntities,
-                    children: state.childEntities,
-                    parentsSectionKey: _parentsSectionKey,
-                    onTapCurrentEntity: () => _openIdentityAndRoleSheet(context, entity),
-                    onEntityReturned: () => context.read<EntityVitrineCubit>().load(),
-                  ),
-                  const SizedBox(height: 22),
+              // 1. Bidirectional CustomScrollView:
+              // - Parents live in the negative sliver BEFORE `_centerSliverKey` so loading them
+              //   causes ZERO layout shift on the Current Entity Hero Chip!
+              // - `_centerSliverKey` starts at `anchorY = headerHeight - 28`, so the 40px arrow
+              //   peeks smoothly under the transparent AppBar and CurrentEntityHeroChip is rock-solid at the top!
+              LayoutBuilder(
+                builder: (context, constraints) {
+                  final viewportH = constraints.maxHeight > 0 ? constraints.maxHeight : 600.0;
+                  final anchorY = (headerHeight - 28.0).clamp(16.0, viewportH * 0.35);
+                  final anchorFraction = (anchorY / viewportH).clamp(0.0, 0.35);
 
-                  // --- Inline Editable Description / Context ---
-                  TextField(
-                    controller: _descController,
-                    focusNode: _descFocusNode,
-                    maxLines: null,
-                    style: const TextStyle(
-                      color: Colors.white70,
-                      fontSize: 15,
-                      height: 1.5,
+                  return CustomScrollView(
+                    controller: _scrollController,
+                    center: _centerSliverKey,
+                    anchor: anchorFraction,
+                    physics: const AlwaysScrollableScrollPhysics(
+                      parent: BouncingScrollPhysics(),
                     ),
-                    decoration: const InputDecoration(
-                      border: InputBorder.none,
-                      isDense: true,
-                      contentPadding: EdgeInsets.zero,
-                      hintText: 'Aggiungi una descrizione o contesto iniziale...',
-                      hintStyle: TextStyle(color: Colors.white24),
-                    ),
-                    onSubmitted: (_) => _saveDescription(),
-                  ),
-                  const SizedBox(height: 16),
-
-                  // --- Compact Controls ("Come la stai affrontando?" + "Focus ☆") ---
-                  // Note: Nature selector is now the central Current Entity Hero Chip above.
-                  Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      // Modalità Chip ("Come la stai affrontando adesso?")
-                      _CompactSemanticChip(
-                        icon: LifeOsRoleStyle.modeIcon(entity.currentMode),
-                        label: LifeOsRoleStyle.modeLabel(entity.currentMode),
-                        color: LifeOsRoleStyle.modeColor(entity.currentMode),
-                        onTap: () => HumanModeActionSheet.show(
-                          context,
-                          currentMode: entity.currentMode,
-                          onSelectMode: (mode) =>
-                              context.read<EntityVitrineCubit>().setMode(mode),
-                        ),
-                      ),
-
-                      // Focus / Weekly Rail Chip
-                      _CompactSemanticChip(
-                        icon: isInWeeklyRail ? Icons.star_rounded : Icons.star_outline_rounded,
-                        label: isInWeeklyRail ? 'Weekly Rail' : 'Focus ☆',
-                        color: isInWeeklyRail ? const Color(0xFFF59E0B) : Colors.white38,
-                        isActive: isInWeeklyRail,
-                        onTap: () =>
-                            context.read<EntityVitrineCubit>().toggleWeeklyRail(),
-                      ),
-                    ],
-                  ),
-
-                  // --- Progressive Properties Section (INT-D016) ---
-                  const SizedBox(height: 24),
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      const Text(
-                        'PROPRIETÀ',
-                        style: TextStyle(
-                          color: Colors.white38,
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          letterSpacing: 1.1,
-                        ),
-                      ),
-                      GestureDetector(
-                        onTap: () => _showAddCustomPropertyDialog(context),
-                        child: const Text(
-                          '+ Aggiungi',
-                          style: TextStyle(
-                            color: AppTheme.primary,
-                            fontSize: 11,
-                            fontWeight: FontWeight.bold,
+                    slivers: [
+                      // NEGATIVE SLIVER (above offset 0): Parents section, revealed smoothly by scrolling down!
+                      if (hasParents)
+                        SliverToBoxAdapter(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(20, 36, 20, 0),
+                            child: EntityParentsHeroSection(
+                              parents: state.parentEntities,
+                              onEntityReturned: () => context.read<EntityVitrineCubit>().load(),
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
 
-                  // Base Property: Bilateral Connections (excludes Parents & Children shown in hero column)
-                  EntityConnectionsPropertyRow(
-                    connections: state.nonHierarchicalConnections,
-                    onAddConnection: () => _handleAddConnection(context, entity, state),
-                    onConnectionReturned: () => context.read<EntityVitrineCubit>().load(),
-                  ),
+                      // CENTER SLIVER (anchored at offset 0.0 -> never shifts when parents load!)
+                      SliverPadding(
+                        key: _centerSliverKey,
+                        padding: const EdgeInsets.fromLTRB(20, 0, 20, 120),
+                        sliver: SliverList(
+                          delegate: SliverChildListDelegate([
+                            // --- Arrow Peek Slot + Current Entity Hero Chip + Animated Children ---
+                            EntityCurrentAndChildrenHeroSection(
+                              currentEntity: entity,
+                              parents: state.parentEntities,
+                              children: state.childEntities,
+                              reserveParentArrowSlot: true,
+                              onTapCurrentEntity: () => _openIdentityAndRoleSheet(context, entity),
+                              onEntityReturned: () => context.read<EntityVitrineCubit>().load(),
+                            ),
+                            const SizedBox(height: 22),
 
-                  // Active Properties List
-                  ...entity.properties.map((prop) {
-                    return _PropertyItemRow(
-                      property: prop,
-                      onChanged: (newVal) {
-                        Object parsedVal = newVal;
-                        if (prop.type == PropertyType.number) {
-                          parsedVal = num.tryParse(newVal) ?? 0;
-                        }
-                        context.read<EntityVitrineCubit>().addOrUpdateProperty(
-                              prop.copyWith(value: parsedVal),
-                            );
-                      },
-                      onDelete: () {
-                        context.read<EntityVitrineCubit>().removeProperty(prop.key);
-                      },
-                    );
-                  }),
-
-                  // Suggested Role Property Packs
-                  if (suggestedTemplates.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: suggestedTemplates.map((template) {
-                        return ActionChip(
-                          avatar: const Icon(Icons.add_rounded, size: 14, color: AppTheme.primary),
-                          label: Text(
-                            template.label,
-                            style: const TextStyle(color: Colors.white70, fontSize: 12),
-                          ),
-                          backgroundColor: const Color(0xFF18181B),
-                          side: BorderSide(color: Colors.white.withOpacity(0.08)),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                          onPressed: () {
-                            _showAddPropertyDialog(context, template);
-                          },
-                        );
-                      }).toList(),
-                    ),
-                  ],
-
-                  // --- Living Evolvable Content Blocks (INT-D015) ---
-                  if (entity.blocks.isNotEmpty) ...[
-                    const SizedBox(height: 28),
-                    const Text(
-                      'FLUSSO EVOLUTIVO',
-                      style: TextStyle(
-                        color: Colors.white38,
-                        fontSize: 11,
-                        fontWeight: FontWeight.bold,
-                        letterSpacing: 1.1,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    ...entity.blocks.map((block) {
-                      final cubit = context.read<EntityVitrineCubit>();
-                      final linked = cubit.findLinkedSubNodeForBlock(block);
-                      return LivingBlockCard(
-                        block: block,
-                        linkedEntity: linked?.entity,
-                        onUpdate: (newContent) {
-                          cubit.updateBlock(block.id, newContent);
-                        },
-                        onDelete: () => _handleDeleteBlock(context, block),
-                        onEntityReturned: () => cubit.load(),
-                      );
-                    }),
-                  ],
-
-                  // --- Collapsible Technical & Lifecycle Drawer ---
-                  const SizedBox(height: 36),
-                  Theme(
-                    data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-                    child: ExpansionTile(
-                      initiallyExpanded: _isTechnicalDetailsExpanded,
-                      onExpansionChanged: (val) =>
-                          setState(() => _isTechnicalDetailsExpanded = val),
-                      tilePadding: EdgeInsets.zero,
-                      title: const Text(
-                        'Dettagli tecnici & Ciclo di vita',
-                        style: TextStyle(
-                          color: Colors.white38,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      children: [
-                        Container(
-                          width: double.infinity,
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF131316),
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(color: Colors.white.withOpacity(0.04)),
-                          ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              _TechItem(label: 'ID', value: entity.id),
-                              _TechItem(label: 'Stato Tecnico', value: entity.lifecycleState.value),
-                              _TechItem(
-                                label: 'Visibilità',
-                                value: entity.isPersonal ? 'Personale' : 'Gruppo Condiviso',
+                            // --- Inline Editable Description / Context ---
+                            TextField(
+                              controller: _descController,
+                              focusNode: _descFocusNode,
+                              maxLines: null,
+                              style: const TextStyle(
+                                color: Colors.white70,
+                                fontSize: 15,
+                                height: 1.5,
                               ),
-                              _TechItem(
-                                label: 'Creazione',
-                                value: entity.createdAt.toLocal().toString().split('.').first,
+                              decoration: const InputDecoration(
+                                border: InputBorder.none,
+                                isDense: true,
+                                contentPadding: EdgeInsets.zero,
+                                hintText: 'Aggiungi una descrizione o contesto iniziale...',
+                                hintStyle: TextStyle(color: Colors.white24),
                               ),
-                              if (entity.lastMeaningfulActivityAt != null)
-                                _TechItem(
-                                  label: 'Ultima Attività Significativa',
-                                  value: entity.lastMeaningfulActivityAt!
-                                      .toLocal()
-                                      .toString()
-                                      .split('.')
-                                      .first,
-                                ),
-                              const SizedBox(height: 12),
-                              Wrap(
-                                spacing: 10,
-                                runSpacing: 8,
-                                children: [
-                                  OutlinedButton.icon(
-                                    icon: Icon(
-                                      entity.isArchived ? Icons.unarchive_outlined : Icons.archive_outlined,
-                                      size: 16,
-                                      color: Colors.amberAccent,
-                                    ),
-                                    label: Text(
-                                      entity.isArchived ? 'Ripristina Entità' : 'Archivia Entità',
-                                      style: const TextStyle(color: Colors.white70, fontSize: 13),
-                                    ),
-                                    style: OutlinedButton.styleFrom(
-                                      side: BorderSide(color: Colors.white.withOpacity(0.12)),
-                                    ),
-                                    onPressed: () async {
-                                      final nav = Navigator.of(context);
-                                      final cubit = context.read<EntityVitrineCubit>();
-                                      if (entity.isArchived) {
-                                        await cubit.unarchive();
-                                      } else {
-                                        final ok = await cubit.archive();
-                                        if (ok && mounted) nav.pop(true);
-                                      }
-                                    },
+                              onSubmitted: (_) => _saveDescription(),
+                            ),
+                            const SizedBox(height: 16),
+
+                            // --- Compact Controls ("Come la stai affrontando?" + "Focus ☆") ---
+                            Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: [
+                                _CompactSemanticChip(
+                                  icon: LifeOsRoleStyle.modeIcon(entity.currentMode),
+                                  label: LifeOsRoleStyle.modeLabel(entity.currentMode),
+                                  color: LifeOsRoleStyle.modeColor(entity.currentMode),
+                                  onTap: () => HumanModeActionSheet.show(
+                                    context,
+                                    currentMode: entity.currentMode,
+                                    onSelectMode: (mode) =>
+                                        context.read<EntityVitrineCubit>().setMode(mode),
                                   ),
-                                  OutlinedButton.icon(
-                                    icon: const Icon(Icons.delete_forever_rounded, size: 16, color: Colors.redAccent),
-                                    label: const Text(
-                                      'Elimina Entità',
-                                      style: TextStyle(color: Colors.redAccent, fontSize: 13),
+                                ),
+                                _CompactSemanticChip(
+                                  icon: isInWeeklyRail ? Icons.star_rounded : Icons.star_outline_rounded,
+                                  label: isInWeeklyRail ? 'Weekly Rail' : 'Focus ☆',
+                                  color: isInWeeklyRail ? const Color(0xFFF59E0B) : Colors.white38,
+                                  isActive: isInWeeklyRail,
+                                  onTap: () =>
+                                      context.read<EntityVitrineCubit>().toggleWeeklyRail(),
+                                ),
+                              ],
+                            ),
+
+                            // --- Progressive Properties Section (INT-D016) ---
+                            const SizedBox(height: 24),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text(
+                                  'PROPRIETÀ',
+                                  style: TextStyle(
+                                    color: Colors.white38,
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.bold,
+                                    letterSpacing: 1.1,
+                                  ),
+                                ),
+                                GestureDetector(
+                                  onTap: () => _showAddCustomPropertyDialog(context),
+                                  child: const Text(
+                                    '+ Aggiungi',
+                                    style: TextStyle(
+                                      color: AppTheme.primary,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.bold,
                                     ),
-                                    style: OutlinedButton.styleFrom(
-                                      side: BorderSide(color: Colors.redAccent.withOpacity(0.35)),
-                                    ),
-                                    onPressed: () async {
-                                      final confirmed = await showDeleteEntityConfirmDialog(
-                                        context,
-                                        entityTitle: entity.title,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 10),
+
+                            // Base Property: Bilateral Connections (excludes Parents & Children shown in hero column)
+                            EntityConnectionsPropertyRow(
+                              connections: state.nonHierarchicalConnections,
+                              onAddConnection: () => _handleAddConnection(context, entity, state),
+                              onConnectionReturned: () => context.read<EntityVitrineCubit>().load(),
+                            ),
+
+                            // Active Properties List
+                            ...entity.properties.map((prop) {
+                              return _PropertyItemRow(
+                                property: prop,
+                                onChanged: (newVal) {
+                                  Object parsedVal = newVal;
+                                  if (prop.type == PropertyType.number) {
+                                    parsedVal = num.tryParse(newVal) ?? 0;
+                                  }
+                                  context.read<EntityVitrineCubit>().addOrUpdateProperty(
+                                        prop.copyWith(value: parsedVal),
                                       );
-                                      if (confirmed && mounted) {
-                                        final nav = Navigator.of(context);
-                                        final ok = await context.read<EntityVitrineCubit>().deleteEntity();
-                                        if (ok && mounted) nav.pop(true);
-                                      }
+                                },
+                                onDelete: () {
+                                  context.read<EntityVitrineCubit>().removeProperty(prop.key);
+                                },
+                              );
+                            }),
+
+                            // Suggested Role Property Packs
+                            if (suggestedTemplates.isNotEmpty) ...[
+                              const SizedBox(height: 6),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                children: suggestedTemplates.map((template) {
+                                  return ActionChip(
+                                    avatar: const Icon(Icons.add_rounded, size: 14, color: AppTheme.primary),
+                                    label: Text(
+                                      template.label,
+                                      style: const TextStyle(color: Colors.white70, fontSize: 12),
+                                    ),
+                                    backgroundColor: const Color(0xFF18181B),
+                                    side: BorderSide(color: Colors.white.withOpacity(0.08)),
+                                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                                    onPressed: () {
+                                      _showAddPropertyDialog(context, template);
                                     },
+                                  );
+                                }).toList(),
+                              ),
+                            ],
+
+                            // --- Living Evolvable Content Blocks (INT-D015) ---
+                            if (entity.blocks.isNotEmpty) ...[
+                              const SizedBox(height: 28),
+                              const Text(
+                                'FLUSSO EVOLUTIVO',
+                                style: TextStyle(
+                                  color: Colors.white38,
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  letterSpacing: 1.1,
+                                ),
+                              ),
+                              const SizedBox(height: 12),
+                              ...entity.blocks.map((block) {
+                                final cubit = context.read<EntityVitrineCubit>();
+                                final linked = cubit.findLinkedSubNodeForBlock(block);
+                                return LivingBlockCard(
+                                  block: block,
+                                  linkedEntity: linked?.entity,
+                                  onUpdate: (newContent) {
+                                    cubit.updateBlock(block.id, newContent);
+                                  },
+                                  onDelete: () => _handleDeleteBlock(context, block),
+                                  onEntityReturned: () => cubit.load(),
+                                );
+                              }),
+                            ],
+
+                            // --- Collapsible Technical & Lifecycle Drawer ---
+                            const SizedBox(height: 36),
+                            Theme(
+                              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                              child: ExpansionTile(
+                                initiallyExpanded: _isTechnicalDetailsExpanded,
+                                onExpansionChanged: (val) =>
+                                    setState(() => _isTechnicalDetailsExpanded = val),
+                                tilePadding: EdgeInsets.zero,
+                                title: const Text(
+                                  'Dettagli tecnici & Ciclo di vita',
+                                  style: TextStyle(
+                                    color: Colors.white38,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                                children: [
+                                  Container(
+                                    width: double.infinity,
+                                    padding: const EdgeInsets.all(16),
+                                    decoration: BoxDecoration(
+                                      color: const Color(0xFF131316),
+                                      borderRadius: BorderRadius.circular(14),
+                                      border: Border.all(color: Colors.white.withOpacity(0.04)),
+                                    ),
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        _TechItem(label: 'ID', value: entity.id),
+                                        _TechItem(label: 'Stato Tecnico', value: entity.lifecycleState.value),
+                                        _TechItem(
+                                          label: 'Visibilità',
+                                          value: entity.isPersonal ? 'Personale' : 'Gruppo Condiviso',
+                                        ),
+                                        _TechItem(
+                                          label: 'Creazione',
+                                          value: entity.createdAt.toLocal().toString().split('.').first,
+                                        ),
+                                        if (entity.lastMeaningfulActivityAt != null)
+                                          _TechItem(
+                                            label: 'Ultima Attività Significativa',
+                                            value: entity.lastMeaningfulActivityAt!
+                                                .toLocal()
+                                                .toString()
+                                                .split('.')
+                                                .first,
+                                          ),
+                                        const SizedBox(height: 12),
+                                        Wrap(
+                                          spacing: 10,
+                                          runSpacing: 8,
+                                          children: [
+                                            OutlinedButton.icon(
+                                              icon: Icon(
+                                                entity.isArchived ? Icons.unarchive_outlined : Icons.archive_outlined,
+                                                size: 16,
+                                                color: Colors.amberAccent,
+                                              ),
+                                              label: Text(
+                                                entity.isArchived ? 'Ripristina Entità' : 'Archivia Entità',
+                                                style: const TextStyle(color: Colors.white70, fontSize: 13),
+                                              ),
+                                              style: OutlinedButton.styleFrom(
+                                                side: BorderSide(color: Colors.white.withOpacity(0.12)),
+                                              ),
+                                              onPressed: () async {
+                                                final nav = Navigator.of(context);
+                                                final cubit = context.read<EntityVitrineCubit>();
+                                                if (entity.isArchived) {
+                                                  await cubit.unarchive();
+                                                } else {
+                                                  final ok = await cubit.archive();
+                                                  if (ok && mounted) nav.pop(true);
+                                                }
+                                              },
+                                            ),
+                                            OutlinedButton.icon(
+                                              icon: const Icon(Icons.delete_forever_rounded, size: 16, color: Colors.redAccent),
+                                              label: const Text(
+                                                'Elimina Entità',
+                                                style: TextStyle(color: Colors.redAccent, fontSize: 13),
+                                              ),
+                                              style: OutlinedButton.styleFrom(
+                                                side: BorderSide(color: Colors.redAccent.withOpacity(0.35)),
+                                              ),
+                                              onPressed: () async {
+                                                final confirmed = await showDeleteEntityConfirmDialog(
+                                                  context,
+                                                  entityTitle: entity.title,
+                                                );
+                                                if (confirmed && mounted) {
+                                                  final nav = Navigator.of(context);
+                                                  final ok = await context.read<EntityVitrineCubit>().deleteEntity();
+                                                  if (ok && mounted) nav.pop(true);
+                                                }
+                                              },
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                    ),
                                   ),
                                 ],
                               ),
-                            ],
-                          ),
+                            ),
+                          ]),
                         ),
-                      ],
-                    ),
-                  ),
-                ],
+                      ),
+                    ],
+                  );
+                },
               ),
 
               // 2. Bottom Floating Composer Bar (INT-D015 / Step 3.2 Refactor)

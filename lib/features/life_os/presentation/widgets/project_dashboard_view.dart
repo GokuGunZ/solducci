@@ -126,60 +126,83 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
       ProjectModuleType.thoughtStream,
     };
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 80),
-      children: [
-        // 1. Vertical Genealogy Hero Column (Parents -> Current Project -> Children)
-        if (modules.contains(ProjectModuleType.heroHeader)) ...[
-          EntityGenealogyHeroColumn(
-            currentEntity: widget.rootProject,
-            parents: widget.parents,
-            children: widget.children,
-            onTapCurrentEntity: widget.onTapCurrentEntity ?? () {},
-            onEntityReturned: widget.onConnectionReturned,
-          ),
-          if (widget.rootProject.description != null &&
-              widget.rootProject.description!.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            Text(
-              widget.rootProject.description!,
-              textAlign: TextAlign.center,
-              style: const TextStyle(color: Colors.white70, fontSize: 13.5, height: 1.45),
+    final centerKey = const ValueKey<String>('project_dashboard_center_sliver');
+    final hasParents = widget.parents.isNotEmpty;
+
+    return CustomScrollView(
+      center: centerKey,
+      physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+      slivers: [
+        if (hasParents)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: EntityParentsHeroSection(
+                parents: widget.parents,
+                onEntityReturned: widget.onConnectionReturned,
+              ),
             ),
-          ],
-          const SizedBox(height: 16),
-        ],
+          ),
+        SliverPadding(
+          key: centerKey,
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 80),
+          sliver: SliverList(
+            delegate: SliverChildListDelegate([
+              // 1. Vertical Genealogy Hero (Current Project pinned at top + Children below)
+              if (modules.contains(ProjectModuleType.heroHeader)) ...[
+                EntityCurrentAndChildrenHeroSection(
+                  currentEntity: widget.rootProject,
+                  parents: widget.parents,
+                  children: widget.children,
+                  reserveParentArrowSlot: true,
+                  onTapCurrentEntity: widget.onTapCurrentEntity ?? () {},
+                  onEntityReturned: widget.onConnectionReturned,
+                ),
+                if (widget.rootProject.description != null &&
+                    widget.rootProject.description!.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  Text(
+                    widget.rootProject.description!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Colors.white70, fontSize: 13.5, height: 1.45),
+                  ),
+                ],
+                const SizedBox(height: 16),
+              ],
 
-        // 1b. Bilateral Connections Base Property (non-hierarchical links only)
-        EntityConnectionsPropertyRow(
-          connections: widget.connections,
-          onAddConnection: widget.onAddConnection,
-          onConnectionReturned: widget.onConnectionReturned,
+              // 1b. Bilateral Connections Base Property (non-hierarchical links only)
+              EntityConnectionsPropertyRow(
+                connections: widget.connections,
+                onAddConnection: widget.onAddConnection,
+                onConnectionReturned: widget.onConnectionReturned,
+              ),
+              const SizedBox(height: 6),
+
+              // 2. Continuity Pulse
+              if (modules.contains(ProjectModuleType.continuityPulse)) ...[
+                _buildContinuityPulse(),
+                const SizedBox(height: 16),
+              ],
+
+              // 3. Folder Tree Preview
+              if (modules.contains(ProjectModuleType.folderTreePreview)) ...[
+                _buildFolderPreview(scope),
+                const SizedBox(height: 16),
+              ],
+
+              // 4. Ego Graph Radar Preview
+              if (modules.contains(ProjectModuleType.egoGraphRadar)) ...[
+                _buildGraphRadarPreview(scope),
+                const SizedBox(height: 16),
+              ],
+
+              // 5. Thought Stream & Quick Add Composer
+              if (modules.contains(ProjectModuleType.thoughtStream)) ...[
+                _buildThoughtStream(),
+              ],
+            ]),
+          ),
         ),
-        const SizedBox(height: 6),
-
-        // 2. Continuity Pulse
-        if (modules.contains(ProjectModuleType.continuityPulse)) ...[
-          _buildContinuityPulse(),
-          const SizedBox(height: 16),
-        ],
-
-        // 3. Folder Tree Preview
-        if (modules.contains(ProjectModuleType.folderTreePreview)) ...[
-          _buildFolderPreview(scope),
-          const SizedBox(height: 16),
-        ],
-
-        // 4. Ego Graph Radar Preview
-        if (modules.contains(ProjectModuleType.egoGraphRadar)) ...[
-          _buildGraphRadarPreview(scope),
-          const SizedBox(height: 16),
-        ],
-
-        // 5. Thought Stream & Quick Add Composer
-        if (modules.contains(ProjectModuleType.thoughtStream)) ...[
-          _buildThoughtStream(),
-        ],
       ],
     );
   }
