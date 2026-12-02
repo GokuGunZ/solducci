@@ -153,9 +153,12 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
                     ),
                     const SizedBox(height: 24),
 
-                    // 3. Favorites Section (above Recent Seeds)
+                    // 3. Favorites Section (above Recent Seeds, with 1st-level children + Drag & Drop)
                     FavoritesSection(
                       favorites: state.favoriteEntities,
+                      directChildrenMap: state.directChildrenMap,
+                      grandchildCountsMap: state.grandchildCountsMap,
+                      onDropNode: (dragged, target) => _handleReparentDrop(context, cubit, dragged, target),
                       onToggleFavorite: (entity) => cubit.toggleFavorite(entity),
                       onArchive: (entity) => cubit.archiveEntity(entity),
                       onDelete: (entity) => cubit.deleteEntity(entity),
@@ -176,10 +179,12 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
                     ),
                     const SizedBox(height: 24),
 
-                    // 5. Active Entities Section (unified tile UI + Drag & Drop)
+                    // 5. Active Entities Section (unified tile UI + 1st-level children + Drag & Drop)
                     if (state.activeEntities.isNotEmpty) ...[
                       ActiveEntitiesSection(
                         entities: state.activeEntities,
+                        directChildrenMap: state.directChildrenMap,
+                        grandchildCountsMap: state.grandchildCountsMap,
                         onDropNode: (dragged, target) => _handleReparentDrop(context, cubit, dragged, target),
                         onToggleFavorite: (entity) => cubit.toggleFavorite(entity),
                         onArchive: (entity) => cubit.archiveEntity(entity),

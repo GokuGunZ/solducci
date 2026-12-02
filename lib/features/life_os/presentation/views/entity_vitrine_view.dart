@@ -537,9 +537,13 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                               ...entity.blocks.map((block) {
                                 final cubit = context.read<EntityVitrineCubit>();
                                 final linked = cubit.findLinkedSubNodeForBlock(block);
+                                final subChildren = linked != null
+                                    ? (state.subChildrenByChildId[linked.entity.id] ?? const <LifeEntity>[])
+                                    : const <LifeEntity>[];
                                 return LivingBlockCard(
                                   block: block,
                                   linkedEntity: linked?.entity,
+                                  children: subChildren,
                                   onUpdate: (newContent) {
                                     cubit.updateBlock(block.id, newContent);
                                   },
@@ -1011,6 +1015,7 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
           onDeleteThought: (blockId) => cubit.deleteBlock(blockId),
           onDeleteBlock: (block) => _handleDeleteBlock(context, block),
           linkedEntityResolver: (block) => cubit.findLinkedSubNodeForBlock(block)?.entity,
+          subChildrenByChildId: state.subChildrenByChildId,
         );
       case ProjectTabMode.cartelle:
         return ProjectFolderView(rootProject: entity);

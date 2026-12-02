@@ -38,6 +38,8 @@ class LifeOsCenterState extends Equatable {
   final List<LifeEntity> favoriteEntities;
   final List<RecentSeedGroup> recentSeedGroups;
   final Map<String, String> childToParentMap;
+  final Map<String, List<LifeEntity>> directChildrenMap;
+  final Map<String, int> grandchildCountsMap;
   final bool isCapturing;
   final String? captureError;
   final String? lastFailedCaptureTitle;
@@ -50,6 +52,8 @@ class LifeOsCenterState extends Equatable {
     this.favoriteEntities = const [],
     this.recentSeedGroups = const [],
     this.childToParentMap = const {},
+    this.directChildrenMap = const {},
+    this.grandchildCountsMap = const {},
     this.isCapturing = false,
     this.captureError,
     this.lastFailedCaptureTitle,
@@ -70,6 +74,8 @@ class LifeOsCenterState extends Equatable {
     List<LifeEntity>? favoriteEntities,
     List<RecentSeedGroup>? recentSeedGroups,
     Map<String, String>? childToParentMap,
+    Map<String, List<LifeEntity>>? directChildrenMap,
+    Map<String, int>? grandchildCountsMap,
     bool? isCapturing,
     String? Function()? captureError,
     String? Function()? lastFailedCaptureTitle,
@@ -82,6 +88,8 @@ class LifeOsCenterState extends Equatable {
       favoriteEntities: favoriteEntities ?? this.favoriteEntities,
       recentSeedGroups: recentSeedGroups ?? this.recentSeedGroups,
       childToParentMap: childToParentMap ?? this.childToParentMap,
+      directChildrenMap: directChildrenMap ?? this.directChildrenMap,
+      grandchildCountsMap: grandchildCountsMap ?? this.grandchildCountsMap,
       isCapturing: isCapturing ?? this.isCapturing,
       captureError: captureError != null ? captureError() : this.captureError,
       lastFailedCaptureTitle: lastFailedCaptureTitle != null
@@ -99,6 +107,8 @@ class LifeOsCenterState extends Equatable {
         favoriteEntities,
         recentSeedGroups,
         childToParentMap,
+        directChildrenMap,
+        grandchildCountsMap,
         isCapturing,
         captureError,
         lastFailedCaptureTitle,

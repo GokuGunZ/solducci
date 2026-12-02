@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:go_router/go_router.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
-import 'package:solducci/features/life_os/presentation/widgets/entity_action_dialogs.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_entity_tile.dart';
 
 /// "Preferiti" section displayed above "Semi Recenti" in LifeOS Center.
+/// Uses the unified [LifeEntityTile] showing 1st-level children and supporting drag & drop.
 class FavoritesSection extends StatelessWidget {
   final List<LifeEntity> favorites;
+  final Map<String, List<LifeEntity>> directChildrenMap;
+  final Map<String, int> grandchildCountsMap;
+  final NodeDropCallback? onDropNode;
   final void Function(LifeEntity entity)? onToggleFavorite;
   final void Function(LifeEntity entity)? onArchive;
   final void Function(LifeEntity entity)? onDelete;
@@ -15,62 +17,14 @@ class FavoritesSection extends StatelessWidget {
   const FavoritesSection({
     super.key,
     required this.favorites,
+    this.directChildrenMap = const {},
+    this.grandchildCountsMap = const {},
+    this.onDropNode,
     this.onToggleFavorite,
     this.onArchive,
     this.onDelete,
     this.onEntityReturned,
   });
-
-  Color _roleColor(SemanticRole role) {
-    switch (role) {
-      case SemanticRole.project:
-        return const Color(0xFF6366F1);
-      case SemanticRole.practice:
-        return const Color(0xFF10B981);
-      case SemanticRole.concept:
-        return const Color(0xFF3B82F6);
-      case SemanticRole.idea:
-        return const Color(0xFFF59E0B);
-      case SemanticRole.entity:
-        return const Color(0xFFEC4899);
-      case SemanticRole.seed:
-        return const Color(0xFF10B981);
-    }
-  }
-
-  IconData _roleIcon(SemanticRole role) {
-    switch (role) {
-      case SemanticRole.project:
-        return Icons.rocket_launch_rounded;
-      case SemanticRole.practice:
-        return Icons.repeat_rounded;
-      case SemanticRole.concept:
-        return Icons.menu_book_rounded;
-      case SemanticRole.idea:
-        return Icons.lightbulb_outline_rounded;
-      case SemanticRole.entity:
-        return Icons.category_rounded;
-      case SemanticRole.seed:
-        return Icons.eco_rounded;
-    }
-  }
-
-  String _roleLabel(SemanticRole role) {
-    switch (role) {
-      case SemanticRole.project:
-        return 'Progetto';
-      case SemanticRole.practice:
-        return 'Pratica';
-      case SemanticRole.concept:
-        return 'Conoscenza';
-      case SemanticRole.idea:
-        return 'Idea';
-      case SemanticRole.entity:
-        return 'Entità';
-      case SemanticRole.seed:
-        return 'Seme';
-    }
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -140,101 +94,19 @@ class FavoritesSection extends StatelessWidget {
             separatorBuilder: (_, __) => const SizedBox(height: 8),
             itemBuilder: (context, index) {
               final entity = favorites[index];
-              final roleColor = _roleColor(entity.semanticRole);
-
-              return InkWell(
-                onTap: () async {
-                  await context.push('/life_os/entity/${entity.id}', extra: entity);
-                  onEntityReturned?.call();
-                },
-                borderRadius: BorderRadius.circular(14),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF18181B),
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: const Color(0xFFF59E0B).withOpacity(0.24)),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(6),
-                        decoration: BoxDecoration(
-                          color: roleColor.withOpacity(0.14),
-                          borderRadius: BorderRadius.circular(9),
-                        ),
-                        child: Icon(_roleIcon(entity.semanticRole), color: roleColor, size: 15),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              entity.title,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 14,
-                                fontWeight: FontWeight.w600,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              _roleLabel(entity.semanticRole),
-                              style: TextStyle(
-                                color: roleColor.withOpacity(0.85),
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      if (onToggleFavorite != null)
-                        IconButton(
-                          tooltip: 'Rimuovi dai preferiti',
-                          icon: const Icon(Icons.star_rounded, color: Color(0xFFF59E0B), size: 19),
-                          padding: const EdgeInsets.all(4),
-                          constraints: const BoxConstraints(),
-                          onPressed: () {
-                            HapticFeedback.selectionClick();
-                            onToggleFavorite!(entity);
-                          },
-                        ),
-                      if (onArchive != null || onDelete != null)
-                        PopupMenuButton<String>(
-                          icon: const Icon(Icons.more_vert_rounded, color: Colors.white38, size: 18),
-                          padding: EdgeInsets.zero,
-                          color: const Color(0xFF222228),
-                          onSelected: (val) async {
-                            if (val == 'archive' && onArchive != null) {
-                              onArchive!(entity);
-                            } else if (val == 'delete' && onDelete != null) {
-                              final confirmed = await showDeleteEntityConfirmDialog(
-                                context,
-                                entityTitle: entity.title,
-                              );
-                              if (confirmed) onDelete!(entity);
-                            }
-                          },
-                          itemBuilder: (_) => [
-                            if (onArchive != null)
-                              const PopupMenuItem(
-                                value: 'archive',
-                                child: Text('Archivia', style: TextStyle(color: Colors.white70, fontSize: 13)),
-                              ),
-                            if (onDelete != null)
-                              const PopupMenuItem(
-                                value: 'delete',
-                                child: Text('Elimina', style: TextStyle(color: Colors.redAccent, fontSize: 13)),
-                              ),
-                          ],
-                        ),
-                    ],
-                  ),
-                ),
+              final children = directChildrenMap[entity.id] ?? const <LifeEntity>[];
+              return LifeEntityTile(
+                entity: entity,
+                children: children,
+                grandchildCounts: grandchildCountsMap,
+                activityDate: entity.updatedAt,
+                showModeBadge: true,
+                enableDragAndDrop: onDropNode != null,
+                onDropNode: onDropNode,
+                onToggleFavorite: onToggleFavorite,
+                onArchive: onArchive,
+                onDelete: onDelete,
+                onEntityReturned: onEntityReturned,
               );
             },
           ),

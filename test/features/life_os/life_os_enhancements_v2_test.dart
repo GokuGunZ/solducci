@@ -8,9 +8,11 @@ import 'package:solducci/features/life_os/domain/services/project_hierarchy_serv
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_cubit.dart';
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
 import 'package:solducci/features/life_os/presentation/controllers/life_os_center_cubit.dart';
+import 'package:solducci/features/life_os/presentation/widgets/active_entities_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_genealogy_hero.dart';
 import 'package:solducci/features/life_os/presentation/widgets/favorites_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_entity_tile.dart';
+import 'package:solducci/features/life_os/presentation/widgets/living_block_card.dart';
 import 'package:solducci/features/life_os/presentation/widgets/recent_seeds_section.dart';
 
 class _MockLifeEntityRepo extends Mock implements LifeEntityRepository {}
@@ -593,11 +595,21 @@ void main() {
       expect(tappedCurrent, isTrue);
     });
 
-    testWidgets('renders FavoritesSection, nested 1-level RecentSeedsSection, and LifeEntityTile', (tester) async {
+    testWidgets('renders FavoritesSection, ActiveEntitiesSection, LivingBlockCard & RecentSeedsSection with 1st-level children', (tester) async {
       final fav = _makeEntity(id: 'f1', title: 'Entità Preferita', role: SemanticRole.entity, isFavorite: true);
+      final favChild = _makeEntity(id: 'fc1', title: 'Figlio Preferito');
+      final activeEnt = _makeEntity(id: 'a1', title: 'Pratica Attiva', role: SemanticRole.practice);
+      final activeChild = _makeEntity(id: 'ac1', title: 'Figlio Attiva');
       final rootX = _makeEntity(id: 'x', title: 'Seme Principale X');
       final child1 = _makeEntity(id: 'c1', title: 'Pensiero Annidato 1');
       final child2 = _makeEntity(id: 'c2', title: 'Pensiero Annidato 2');
+      final flowBlock = EntityBlock(
+        id: 'fb1',
+        content: 'Blocco Figlio',
+        createdAt: DateTime(2026, 12, 1),
+        linkedEntityId: 'b1',
+      );
+      final blockSubChild = _makeEntity(id: 'bs1', title: 'Sottonodo Livello 1');
 
       final group = LifeOsCenterCubit.buildRecentSeedGroups(
         seeds: [child2, child1, rootX],
@@ -611,8 +623,22 @@ void main() {
             body: SingleChildScrollView(
               child: Column(
                 children: [
-                  FavoritesSection(favorites: [fav]),
+                  FavoritesSection(
+                    favorites: [fav],
+                    directChildrenMap: {'f1': [favChild]},
+                  ),
+                  ActiveEntitiesSection(
+                    entities: [activeEnt],
+                    directChildrenMap: {'a1': [activeChild]},
+                  ),
                   RecentSeedsSection(seeds: [child2, child1, rootX], seedGroups: group),
+                  LivingBlockCard(
+                    block: flowBlock,
+                    linkedEntity: _makeEntity(id: 'b1', title: 'Blocco Figlio'),
+                    children: [blockSubChild],
+                    onUpdate: (_) {},
+                    onDelete: () {},
+                  ),
                 ],
               ),
             ),
@@ -622,11 +648,17 @@ void main() {
 
       expect(find.text('Preferiti'), findsOneWidget);
       expect(find.text('Entità Preferita'), findsOneWidget);
+      expect(find.text('Figlio Preferito'), findsOneWidget);
+      expect(find.text('Entità Attive'), findsOneWidget);
+      expect(find.text('Pratica Attiva'), findsOneWidget);
+      expect(find.text('Figlio Attiva'), findsOneWidget);
       expect(find.text('Semi Recenti'), findsOneWidget);
       expect(find.text('Seme Principale X'), findsOneWidget);
       expect(find.text('Pensiero Annidato 1'), findsOneWidget);
       expect(find.text('Pensiero Annidato 2'), findsOneWidget);
-      expect(find.byType(LifeEntityTile), findsOneWidget);
+      expect(find.text('Blocco Figlio'), findsOneWidget);
+      expect(find.text('Sottonodo Livello 1'), findsOneWidget);
+      expect(find.byType(LifeEntityTile), findsNWidgets(3));
     });
   });
 }

@@ -151,6 +151,31 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
     return groups;
   }
 
+  ({Map<String, List<LifeEntity>> directChildren, Map<String, int> grandchildCounts})
+      _buildChildrenMaps(
+    List<LifeEntity> seeds,
+    List<LifeEntity> activeEntities,
+    Map<String, String> childToParent,
+  ) {
+    final all = <LifeEntity>[...activeEntities, ...seeds];
+    final byId = {for (final e in all) e.id: e};
+    final direct = <String, List<LifeEntity>>{};
+    for (final entry in childToParent.entries) {
+      final child = byId[entry.key];
+      final parentId = entry.value;
+      if (child != null && parentId != child.id && byId.containsKey(parentId)) {
+        direct.putIfAbsent(parentId, () => []).add(child);
+      }
+    }
+    for (final list in direct.values) {
+      list.sort((a, b) => a.createdAt.compareTo(b.createdAt));
+    }
+    final grandCounts = <String, int>{
+      for (final entry in direct.entries) entry.key: entry.value.length,
+    };
+    return (directChildren: direct, grandchildCounts: grandCounts);
+  }
+
   List<LifeEntity> _extractFavorites(List<LifeEntity> seeds, List<LifeEntity> activeEntities) {
     final favs = <LifeEntity>[
       ...seeds.where((e) => e.isFavorite && e.isActive),
@@ -207,6 +232,7 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
         childToParentMap: childToParent,
       );
       final favorites = _extractFavorites(seeds, active);
+      final childrenMaps = _buildChildrenMaps(seeds, active, childToParent);
 
       emit(state.copyWith(
         status: LifeOsCenterStatus.success,
@@ -215,6 +241,8 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
         favoriteEntities: favorites,
         recentSeedGroups: groups,
         childToParentMap: childToParent,
+        directChildrenMap: childrenMaps.directChildren,
+        grandchildCountsMap: childrenMaps.grandchildCounts,
       ));
     } catch (e) {
       emit(state.copyWith(
@@ -338,6 +366,7 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
         childToParentMap: updatedChildToParent,
       );
       final favorites = _extractFavorites(updatedSeeds, updatedActiveEntities);
+      final childrenMaps = _buildChildrenMaps(updatedSeeds, updatedActiveEntities, updatedChildToParent);
 
       emit(state.copyWith(
         isCapturing: false,
@@ -346,6 +375,8 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
         favoriteEntities: favorites,
         recentSeedGroups: groups,
         childToParentMap: updatedChildToParent,
+        directChildrenMap: childrenMaps.directChildren,
+        grandchildCountsMap: childrenMaps.grandchildCounts,
         captureError: () => null,
         lastFailedCaptureTitle: () => null,
       ));
@@ -386,11 +417,14 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
         childToParentMap: state.childToParentMap,
       );
       final favorites = _extractFavorites(updatedSeeds, updatedActive);
+      final childrenMaps = _buildChildrenMaps(updatedSeeds, updatedActive, state.childToParentMap);
       emit(state.copyWith(
         seeds: updatedSeeds,
         activeEntities: updatedActive,
         favoriteEntities: favorites,
         recentSeedGroups: groups,
+        directChildrenMap: childrenMaps.directChildren,
+        grandchildCountsMap: childrenMaps.grandchildCounts,
       ));
     }
   }
@@ -411,12 +445,15 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
       childToParentMap: updatedChildToParent,
     );
     final favorites = _extractFavorites(updatedSeeds, state.activeEntities);
+    final childrenMaps = _buildChildrenMaps(updatedSeeds, state.activeEntities, updatedChildToParent);
 
     emit(state.copyWith(
       seeds: updatedSeeds,
       favoriteEntities: favorites,
       recentSeedGroups: groups,
       childToParentMap: updatedChildToParent,
+      directChildrenMap: childrenMaps.directChildren,
+      grandchildCountsMap: childrenMaps.grandchildCounts,
     ));
   }
 
@@ -481,6 +518,7 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
       childToParentMap: updatedMap,
     );
     final favorites = _extractFavorites(updatedSeeds, updatedActive);
+    final childrenMaps = _buildChildrenMaps(updatedSeeds, updatedActive, updatedMap);
 
     emit(state.copyWith(
       seeds: updatedSeeds,
@@ -488,6 +526,8 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
       favoriteEntities: favorites,
       recentSeedGroups: groups,
       childToParentMap: updatedMap,
+      directChildrenMap: childrenMaps.directChildren,
+      grandchildCountsMap: childrenMaps.grandchildCounts,
     ));
   }
 
@@ -514,7 +554,7 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
       );
       if (!result.success) return result;
 
-      // Immediately update local parent map and rebuild recent seed groups
+      // Immediately update local parent map and rebuild recent seed groups & children maps
       final updatedMap = Map<String, String>.from(state.childToParentMap)
         ..[dragged.id] = targetParent.id;
       final updatedGroups = buildRecentSeedGroups(
@@ -522,10 +562,13 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
         activeEntities: state.activeEntities,
         childToParentMap: updatedMap,
       );
+      final childrenMaps = _buildChildrenMaps(state.seeds, state.activeEntities, updatedMap);
 
       emit(state.copyWith(
         childToParentMap: updatedMap,
         recentSeedGroups: updatedGroups,
+        directChildrenMap: childrenMaps.directChildren,
+        grandchildCountsMap: childrenMaps.grandchildCounts,
       ));
 
       // Background sync to keep blocks/timestamps consistent

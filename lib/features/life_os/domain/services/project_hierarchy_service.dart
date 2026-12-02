@@ -121,7 +121,8 @@ class ProjectHierarchyService {
       return orderA.compareTo(orderB);
     });
 
-    final nodes = <ProjectHierarchyNode>[];
+    // Resolve all children and their subtrees in parallel (eliminates sequential N+1 waterfall)
+    final childFutures = <Future<ProjectHierarchyNode?>>[];
 
     for (final rel in childRelations) {
       final childId = rel.sourceId;
@@ -130,24 +131,27 @@ class ProjectHierarchyService {
         continue;
       }
 
-      final entity = await entityRepository.getEntityById(childId);
-      if (entity == null) continue;
+      childFutures.add(() async {
+        final entity = await entityRepository.getEntityById(childId);
+        if (entity == null) return null;
 
-      final grandChildren = await buildHierarchyTree(
-        childId,
-        currentDepth: currentDepth + 1,
-        visitedAncestorIds: visited,
-      );
+        final grandChildren = await buildHierarchyTree(
+          childId,
+          currentDepth: currentDepth + 1,
+          visitedAncestorIds: visited,
+        );
 
-      nodes.add(ProjectHierarchyNode(
-        entity: entity,
-        depthLevel: currentDepth + 1,
-        children: grandChildren,
-        isExpanded: true,
-      ));
+        return ProjectHierarchyNode(
+          entity: entity,
+          depthLevel: currentDepth + 1,
+          children: grandChildren,
+          isExpanded: true,
+        );
+      }());
     }
 
-    return nodes;
+    final resolved = await Future.wait(childFutures);
+    return resolved.whereType<ProjectHierarchyNode>().toList();
   }
 
   /// Returns a flattened list of all descendant entities under [rootEntityId].

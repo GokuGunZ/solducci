@@ -27,6 +27,7 @@ class ProjectDashboardView extends StatefulWidget {
   final void Function(String blockId)? onDeleteThought;
   final void Function(EntityBlock block)? onDeleteBlock;
   final LifeEntity? Function(EntityBlock block)? linkedEntityResolver;
+  final Map<String, List<LifeEntity>> subChildrenByChildId;
 
   const ProjectDashboardView({
     super.key,
@@ -44,6 +45,7 @@ class ProjectDashboardView extends StatefulWidget {
     this.onDeleteThought,
     this.onDeleteBlock,
     this.linkedEntityResolver,
+    this.subChildrenByChildId = const {},
   });
 
   @override
@@ -55,7 +57,6 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
   final TextEditingController _thoughtController = TextEditingController();
 
   ProjectScopeContext? _context;
-  bool _isLoading = true;
 
   @override
   void initState() {
@@ -73,14 +74,20 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
   }
 
   Future<void> _evaluateContext() async {
-    setState(() => _isLoading = true);
-
     try {
       List<ProjectHierarchyNode> tree = [];
-      List<LifeEntity> descendants = [];
+      final descendants = <LifeEntity>[];
       if (_hierarchyService != null) {
         tree = await _hierarchyService!.buildHierarchyTree(widget.rootProject.id);
-        descendants = await _hierarchyService!.getRecursiveDescendants(widget.rootProject.id);
+        void collect(ProjectHierarchyNode node) {
+          descendants.add(node.entity);
+          for (final child in node.children) {
+            collect(child);
+          }
+        }
+        for (final node in tree) {
+          collect(node);
+        }
       }
 
       final modules = ProjectScopeContext.evaluateModules(
@@ -97,14 +104,9 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
             descendants: descendants,
             activeModules: modules,
           );
-          _isLoading = false;
         });
       }
-    } catch (_) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-      }
-    }
+    } catch (_) {}
   }
 
   void _submitThought() {
@@ -116,10 +118,6 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading) {
-      return const Center(child: CircularProgressIndicator(color: AppTheme.primary));
-    }
-
     final scope = _context;
     final modules = scope?.activeModules ?? {
       ProjectModuleType.heroHeader,
@@ -379,20 +377,28 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
               ),
             )
           else
-            for (final block in blocks)
-              LivingBlockCard(
-                block: block,
-                linkedEntity: widget.linkedEntityResolver?.call(block),
-                onUpdate: (newText) => widget.onUpdateThought?.call(block.id, newText),
-                onDelete: () {
-                  if (widget.onDeleteBlock != null) {
-                    widget.onDeleteBlock!(block);
-                  } else {
-                    widget.onDeleteThought?.call(block.id);
-                  }
-                },
-                onEntityReturned: widget.onConnectionReturned,
-              ),
+            for (final block in blocks) ...[
+              Builder(builder: (context) {
+                final linked = widget.linkedEntityResolver?.call(block);
+                final subChildren = linked != null
+                    ? (widget.subChildrenByChildId[linked.id] ?? const <LifeEntity>[])
+                    : const <LifeEntity>[];
+                return LivingBlockCard(
+                  block: block,
+                  linkedEntity: linked,
+                  children: subChildren,
+                  onUpdate: (newText) => widget.onUpdateThought?.call(block.id, newText),
+                  onDelete: () {
+                    if (widget.onDeleteBlock != null) {
+                      widget.onDeleteBlock!(block);
+                    } else {
+                      widget.onDeleteThought?.call(block.id);
+                    }
+                  },
+                  onEntityReturned: widget.onConnectionReturned,
+                );
+              }),
+            ],
 
           const SizedBox(height: 8),
           Row(

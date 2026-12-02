@@ -96,15 +96,23 @@ class ProjectGraphViewState extends State<ProjectGraphView> {
           .map((r) => r.sourceId)
           .toList();
 
+      final childResults = await Future.wait(childIds.map((cid) async {
+        final pair = await Future.wait<dynamic>([
+          _entityRepo.getEntityById(cid),
+          _relationRepo.getRelationsForTarget(cid, TargetType.entity),
+        ]);
+        final ent = pair[0] as LifeEntity?;
+        if (ent == null) return null;
+        final grandRel = pair[1] as List<EntityRelation>;
+        final gCount = grandRel.where((r) => r.relationType == RelationType.partOf).length;
+        return (entity: ent, grandCount: gCount);
+      }));
+
       final children = <LifeEntity>[];
-      for (final cid in childIds) {
-        final ent = await _entityRepo.getEntityById(cid);
-        if (ent != null) {
-          children.add(ent);
-          // Pre-fetch count of children for each child
-          final grandRel = await _relationRepo.getRelationsForTarget(cid, TargetType.entity);
-          final gCount = grandRel.where((r) => r.relationType == RelationType.partOf).length;
-          _childCounts[cid] = gCount;
+      for (final item in childResults) {
+        if (item != null) {
+          children.add(item.entity);
+          _childCounts[item.entity.id] = item.grandCount;
         }
       }
 

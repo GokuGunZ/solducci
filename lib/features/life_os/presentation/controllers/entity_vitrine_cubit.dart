@@ -80,12 +80,19 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
         incoming: incomingRelations,
       );
 
+      final directChildIds = connectedEntities
+          .where((c) => !c.isOutgoing && c.relation.relationType == RelationType.partOf)
+          .map((c) => c.entity.id)
+          .toList();
+      final subChildrenByChildId = await _resolveFirstLevelSubChildren(directChildIds);
+
       emit(state.copyWith(
         status: VitrineStatus.success,
         entity: entity,
         relations: relations,
         incomingRelations: incomingRelations,
         connectedEntities: connectedEntities,
+        subChildrenByChildId: subChildrenByChildId,
         overlay: overlay,
         errorMessage: () => null,
       ));
@@ -433,6 +440,40 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
     }
     items.sort((a, b) => b.relation.createdAt.compareTo(a.relation.createdAt));
     return items;
+  }
+
+  /// Batch-resolves 1st-level children for each direct child node (used in Flusso Evolutivo).
+  Future<Map<String, List<LifeEntity>>> _resolveFirstLevelSubChildren(
+    List<String> directChildIds,
+  ) async {
+    if (directChildIds.isEmpty) return const {};
+
+    final result = <String, List<LifeEntity>>{};
+    await Future.wait(directChildIds.map((childId) async {
+      try {
+        final rels = await _relationRepository.getRelationsForTarget(childId, TargetType.entity);
+        final subIds = rels
+            .where((r) => r.relationType == RelationType.partOf && r.sourceId != entityId)
+            .map((r) => r.sourceId)
+            .toSet()
+            .toList();
+        if (subIds.isEmpty) return;
+
+        final entities = await Future.wait(subIds.map((id) async {
+          try {
+            return await _entityRepository.getEntityById(id);
+          } catch (_) {
+            return null;
+          }
+        }));
+        final resolved = entities.whereType<LifeEntity>().toList()
+          ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+        if (resolved.isNotEmpty) {
+          result[childId] = resolved;
+        }
+      } catch (_) {}
+    }));
+    return result;
   }
 
   /// Resolves the child entity associated with a content block (if it represents a sub-node).

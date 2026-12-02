@@ -6,6 +6,8 @@ import 'package:solducci/theme/app_theme.dart';
 
 class ActiveEntitiesSection extends StatelessWidget {
   final List<LifeEntity> entities;
+  final Map<String, List<LifeEntity>> directChildrenMap;
+  final Map<String, int> grandchildCountsMap;
   final NodeDropCallback? onDropNode;
   final void Function(LifeEntity entity)? onToggleFavorite;
   final void Function(LifeEntity entity)? onArchive;
@@ -15,6 +17,8 @@ class ActiveEntitiesSection extends StatelessWidget {
   const ActiveEntitiesSection({
     super.key,
     required this.entities,
+    this.directChildrenMap = const {},
+    this.grandchildCountsMap = const {},
     this.onDropNode,
     this.onToggleFavorite,
     this.onArchive,
@@ -78,8 +82,11 @@ class ActiveEntitiesSection extends StatelessWidget {
           separatorBuilder: (_, __) => const SizedBox(height: 8),
           itemBuilder: (context, index) {
             final entity = entities[index];
+            final children = directChildrenMap[entity.id] ?? const <LifeEntity>[];
             return LifeEntityTile(
               entity: entity,
+              children: children,
+              grandchildCounts: grandchildCountsMap,
               activityDate: entity.updatedAt,
               showModeBadge: true,
               enableDragAndDrop: onDropNode != null,

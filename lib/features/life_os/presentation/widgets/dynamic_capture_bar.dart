@@ -28,6 +28,9 @@ class DynamicCaptureBar extends StatefulWidget {
   final String hintText;
   final FocusNode? focusNode;
   final TextEditingController? controller;
+  final IconData leadingIcon;
+  final Color leadingIconColor;
+  final bool autofocus;
 
   const DynamicCaptureBar({
     super.key,
@@ -41,6 +44,9 @@ class DynamicCaptureBar extends StatefulWidget {
     this.hintText = 'Cattura un pensiero, seme o @entità...',
     this.focusNode,
     this.controller,
+    this.leadingIcon = Icons.eco_outlined,
+    this.leadingIconColor = Colors.white38,
+    this.autofocus = false,
   });
 
   @override
@@ -103,6 +109,13 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
       parent: _labelAnimController,
       curve: Curves.easeIn,
     );
+
+    // Evaluate initial text (e.g. when seamlessly handed off from Bento widget)
+    if (_controller.text.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _handleTextChanged();
+      });
+    }
   }
 
   @override
@@ -354,16 +367,17 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
     );
   }
 
-  /// Single-line (Compact inline) layout: [ Leaf ] [ TextField ] [ Send Arrow ]
+  /// Single-line (Compact inline) layout: [ Icon ] [ TextField ] [ Send Arrow ]
   Widget _buildSingleLineLayout() {
     return Row(
       children: [
-        const Icon(Icons.eco_outlined, color: Colors.white38, size: 20),
+        Icon(widget.leadingIcon, color: widget.leadingIconColor, size: 20),
         const SizedBox(width: 10),
         Expanded(
           child: TextField(
             controller: _controller,
             focusNode: _focusNode,
+            autofocus: widget.autofocus,
             style: const TextStyle(color: Colors.white, fontSize: 14),
             textInputAction: TextInputAction.send,
             onSubmitted: (_) => _submit(),
@@ -393,7 +407,7 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
         // Tier 1: Action & Tag Tray Row
         Row(
           children: [
-            const Icon(Icons.eco_outlined, color: Colors.white38, size: 20),
+            Icon(widget.leadingIcon, color: widget.leadingIconColor, size: 20),
             const SizedBox(width: 8),
 
             // Tag Chips Tray
@@ -450,6 +464,7 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
           child: TextField(
             controller: _controller,
             focusNode: _focusNode,
+            autofocus: widget.autofocus,
             maxLines: null,
             keyboardType: TextInputType.multiline,
             textInputAction: TextInputAction.newline,
