@@ -1,21 +1,30 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter/services.dart';
 
-/// Scaffold interattivo riutilizzabile per i grafici full-width di Solducci.
+/// Scaffold interattivo riutilizzabile per i grafici full-width di Solducci (v2).
 /// Supporta:
-/// - Scrubbing puntuale a 1 dito
-/// - Confronto intervallo (Range Compare) a 2 dita
+/// - Scrubbing puntuale a 1 dito con haptic differenziato allo zero-crossing
+/// - Confronto intervallo (Dual-Finger Range Compare) a 2 dita
 /// - Pinch-to-zoom discreto con isteresi e latch monostep
 /// - Carosello verticale trasparente per i livelli di zoom in basso a destra
+/// - Panning orizzontale con inerzia tramite mini-viewport bar per storici lunghi
 class SolducciChartScaffold extends StatefulWidget {
   final int pointCount;
   final int? selectedIndex;
   final ValueChanged<int> onSelectedIndexChanged;
   final void Function(int? startIndex, int? endIndex)? onRangeChanged;
+  final bool Function(int prevIndex, int newIndex)? isZeroCrossing;
 
   final List<String> zoomLabels;
   final int zoomIndex;
   final ValueChanged<int> onZoomIndexChanged;
+
+  /// Se valorizzato insieme a [totalPointCount] > [pointCount], attiva la barra di
+  /// panning orizzontale con inerzia per navigare storici lunghi.
+  final int? totalPointCount;
+  final int windowStart;
+  final ValueChanged<int>? onWindowStartChanged;
 
   final double height;
   final Color accentColor;
@@ -30,9 +39,13 @@ class SolducciChartScaffold extends StatefulWidget {
     required this.selectedIndex,
     required this.onSelectedIndexChanged,
     this.onRangeChanged,
+    this.isZeroCrossing,
     required this.zoomLabels,
     required this.zoomIndex,
     required this.onZoomIndexChanged,
+    this.totalPointCount,
+    this.windowStart = 0,
+    this.onWindowStartChanged,
     this.height = 320.0,
     this.accentColor = const Color(0xFF10B981),
     required this.canvasBuilder,
@@ -44,9 +57,10 @@ class SolducciChartScaffold extends StatefulWidget {
 }
 
 class _SolducciChartScaffoldState extends State<SolducciChartScaffold>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late AnimationController _morphController;
   late Animation<double> _morphAnimation;
+  late AnimationController _flingController;
   late FixedExtentScrollController _zoomWheelController;
 
   bool _isZoomCarouselOpen = false;
@@ -54,6 +68,7 @@ class _SolducciChartScaffoldState extends State<SolducciChartScaffold>
   bool _zoomTriggeredInGesture = false;
 
   int? _rangeAnchorIndex;
+  double _panStartWindow = 0.0;
 
   @override
   void initState() {
@@ -68,6 +83,19 @@ class _SolducciChartScaffoldState extends State<SolducciChartScaffold>
       parent: _morphController,
       curve: Curves.easeOutCubic,
     );
+    _flingController = AnimationController.unbounded(vsync: this);
+    _flingController.addListener(() {
+      if (widget.onWindowStartChanged == null ||
+          widget.totalPointCount == null) {
+        return;
+      }
+      final maxStart =
+          (widget.totalPointCount! - widget.pointCount).clamp(0, 100000);
+      final next = _flingController.value.round().clamp(0, maxStart);
+      if (next != widget.windowStart) {
+        widget.onWindowStartChanged!(next);
+      }
+    });
   }
 
   @override
@@ -92,6 +120,7 @@ class _SolducciChartScaffoldState extends State<SolducciChartScaffold>
 
   @override
   void dispose() {
+    _flingController.dispose();
     _zoomWheelController.dispose();
     _morphController.dispose();
     super.dispose();
@@ -163,7 +192,14 @@ class _SolducciChartScaffoldState extends State<SolducciChartScaffold>
           .round()
           .clamp(0, widget.pointCount - 1);
       if (widget.selectedIndex != index) {
-        HapticFeedback.selectionClick();
+        final crossed = widget.selectedIndex != null &&
+            widget.isZeroCrossing != null &&
+            widget.isZeroCrossing!(widget.selectedIndex!, index);
+        if (crossed) {
+          HapticFeedback.mediumImpact();
+        } else {
+          HapticFeedback.selectionClick();
+        }
         widget.onSelectedIndexChanged(index);
       }
     }
@@ -210,6 +246,15 @@ class _SolducciChartScaffoldState extends State<SolducciChartScaffold>
                 ),
                 if (widget.overlayBuilder != null)
                   ...widget.overlayBuilder!(context, width),
+                if (widget.totalPointCount != null &&
+                    widget.totalPointCount! > widget.pointCount &&
+                    widget.onWindowStartChanged != null)
+                  Positioned(
+                    bottom: 8,
+                    left: 16,
+                    right: 162,
+                    child: _buildViewportPanBar(width - 178),
+                  ),
                 if (widget.zoomLabels.isNotEmpty)
                   Positioned(
                     bottom: 12,
@@ -221,6 +266,76 @@ class _SolducciChartScaffoldState extends State<SolducciChartScaffold>
           ),
         );
       },
+    );
+  }
+
+  Widget _buildViewportPanBar(double trackWidth) {
+    final total = widget.totalPointCount!;
+    final visible = widget.pointCount;
+    final maxStart = (total - visible).clamp(1, 100000);
+    final thumbFraction = (visible / total).clamp(0.15, 0.85);
+    final thumbWidth = (trackWidth * thumbFraction).clamp(28.0, trackWidth);
+    final travelWidth = (trackWidth - thumbWidth).clamp(1.0, trackWidth);
+    final thumbLeft = (widget.windowStart / maxStart) * travelWidth;
+
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onHorizontalDragStart: (_) {
+        _flingController.stop();
+        _panStartWindow = widget.windowStart.toDouble();
+      },
+      onHorizontalDragUpdate: (details) {
+        final deltaRatio = details.delta.dx / travelWidth;
+        _panStartWindow =
+            (_panStartWindow + deltaRatio * maxStart).clamp(0.0, maxStart.toDouble());
+        final next = _panStartWindow.round().clamp(0, maxStart);
+        if (next != widget.windowStart) {
+          widget.onWindowStartChanged!(next);
+        }
+      },
+      onHorizontalDragEnd: (details) {
+        final velocityPoints = (details.velocity.pixelsPerSecond.dx / travelWidth) * maxStart;
+        if (velocityPoints.abs() > 1.0) {
+          _flingController.value = widget.windowStart.toDouble();
+          _flingController.animateWith(
+            FrictionSimulation(0.08, widget.windowStart.toDouble(), velocityPoints),
+          );
+        }
+      },
+      child: Container(
+        height: 18,
+        alignment: Alignment.centerLeft,
+        child: Stack(
+          alignment: Alignment.centerLeft,
+          children: [
+            Container(
+              height: 4,
+              width: trackWidth,
+              decoration: BoxDecoration(
+                color: Colors.white.withValues(alpha: 0.10),
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            Positioned(
+              left: thumbLeft,
+              child: Container(
+                height: 6,
+                width: thumbWidth,
+                decoration: BoxDecoration(
+                  color: widget.accentColor.withValues(alpha: 0.65),
+                  borderRadius: BorderRadius.circular(3),
+                  boxShadow: [
+                    BoxShadow(
+                      color: widget.accentColor.withValues(alpha: 0.35),
+                      blurRadius: 6,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 
