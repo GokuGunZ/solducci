@@ -14,6 +14,7 @@ import 'package:solducci/features/life_os/presentation/widgets/human_intention_a
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
 import 'package:solducci/features/life_os/presentation/widgets/living_block_card.dart';
 import 'package:solducci/theme/app_theme.dart';
+import 'package:solducci/widgets/context_switcher.dart';
 import 'package:solducci/widgets/solducci_app_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/project_dashboard_view.dart';
 import 'package:solducci/features/life_os/presentation/widgets/project_folder_view.dart';
@@ -235,122 +236,22 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
           },
           child: Scaffold(
           backgroundColor: const Color(0xFF09090B),
-          extendBodyBehindAppBar: true,
-          appBar: SolducciAppBar(
-            showContextSwitcher: widget.showContextSwitcher,
-            title: const SizedBox.shrink(),
-            backgroundColor: Colors.transparent,
-            elevation: 0,
-            actions: [
-              IconButton(
-                tooltip: entity.isFavorite ? 'Rimuovi dai Preferiti' : 'Aggiungi ai Preferiti',
-                icon: Icon(
-                  entity.isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
-                  color: entity.isFavorite ? const Color(0xFFF59E0B) : Colors.white70,
-                ),
-                onPressed: () {
-                  HapticFeedback.selectionClick();
-                  context.read<EntityVitrineCubit>().toggleFavorite();
-                },
-              ),
+          body: Stack(
+            children: [
+              // Main body content
               if (isProject)
-                IconButton(
-                  tooltip: 'Guida Progetti',
-                  icon: const Icon(Icons.help_outline_rounded, color: Colors.white70),
-                  onPressed: () => ProjectDiscoverySheet.show(context),
-                ),
-              PopupMenuButton<String>(
-                icon: const Icon(Icons.more_vert_rounded, color: Colors.white70),
-                color: const Color(0xFF1E1E24),
-                onSelected: (val) async {
-                  final cubit = context.read<EntityVitrineCubit>();
-                  if (val == 'role') {
-                    HumanRoleActionSheet.show(
-                      context,
-                      currentRole: entity.semanticRole,
-                      onSelectRole: (role) => cubit.setRole(role),
-                    );
-                  } else if (val == 'archive') {
-                    final nav = Navigator.of(context);
-                    if (entity.isArchived) {
-                      await cubit.unarchive();
-                    } else {
-                      final ok = await cubit.archive();
-                      if (ok && mounted) nav.pop(true);
-                    }
-                  } else if (val == 'delete') {
-                    final confirmed = await showDeleteEntityConfirmDialog(
-                      context,
-                      entityTitle: entity.title,
-                    );
-                    if (confirmed && mounted) {
-                      final nav = Navigator.of(context);
-                      final ok = await cubit.deleteEntity();
-                      if (ok && mounted) nav.pop(true);
-                    }
-                  }
-                },
-                itemBuilder: (ctx) => [
-                  const PopupMenuItem(
-                    value: 'role',
-                    child: Row(
-                      children: [
-                        Icon(Icons.category_outlined, size: 17, color: Colors.white70),
-                        SizedBox(width: 10),
-                        Text('Cambia natura', style: TextStyle(color: Colors.white, fontSize: 13.5)),
-                      ],
-                    ),
-                  ),
-                  PopupMenuItem(
-                    value: 'archive',
-                    child: Row(
-                      children: [
-                        Icon(
-                          entity.isArchived ? Icons.unarchive_outlined : Icons.archive_outlined,
-                          size: 17,
-                          color: Colors.amberAccent,
-                        ),
-                        const SizedBox(width: 10),
-                        Text(
-                          entity.isArchived ? 'Ripristina entità' : 'Archivia entità',
-                          style: const TextStyle(color: Colors.white, fontSize: 13.5),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const PopupMenuItem(
-                    value: 'delete',
-                    child: Row(
-                      children: [
-                        Icon(Icons.delete_forever_rounded, size: 17, color: Colors.redAccent),
-                        SizedBox(width: 10),
-                        Text('Elimina definitivamente', style: TextStyle(color: Colors.redAccent, fontSize: 13.5)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-          body: isProject
-              ? Padding(
-                  padding: EdgeInsets.only(top: headerHeight),
-                  child: Column(
-                    children: [
-                      _buildProjectTabSelector(),
-                      Expanded(
-                        child: _buildProjectTabContent(entity, state),
-                      ),
-                    ],
-                  ),
+                Positioned.fill(
+                  child: _buildProjectTabContent(entity, state, headerHeight, safeBottom),
                 )
-              : Stack(
+              else
+                Positioned.fill(
+                  child: Stack(
             children: [
               // 1. Bidirectional CustomScrollView:
               // - Parents live in the negative sliver BEFORE `_centerSliverKey` so loading them
               //   causes ZERO layout shift on the Current Entity Hero Chip!
               // - `_centerSliverKey` starts at `anchorY = headerHeight - 28`, so the 40px arrow
-              //   peeks smoothly under the transparent AppBar and CurrentEntityHeroChip is rock-solid at the top!
+              //   peeks smoothly under the transparent header and CurrentEntityHeroChip is rock-solid at the top!
               LayoutBuilder(
                 builder: (context, constraints) {
                   final viewportH = constraints.maxHeight > 0 ? constraints.maxHeight : 600.0;
@@ -369,7 +270,7 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                       if (hasParents)
                         SliverToBoxAdapter(
                           child: Padding(
-                            padding: const EdgeInsets.fromLTRB(20, 36, 20, 0),
+                            padding: EdgeInsets.fromLTRB(20, headerHeight + 14, 20, 0),
                             child: EntityParentsHeroSection(
                               parents: state.parentEntities,
                               onEntityReturned: () => context.read<EntityVitrineCubit>().load(),
@@ -720,9 +621,150 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
               ),
             ],
           ),
+                ),
+
+              // Transparent Click-Through Floating Header (middle empty area does NOT absorb taps!)
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: _buildTransparentFloatingHeader(
+                  context,
+                  entity: entity,
+                  isProject: isProject,
+                ),
+              ),
+
+              // Project Floating Bottom Navigation Bar
+              if (isProject)
+                Positioned(
+                  left: 20,
+                  right: 20,
+                  bottom: safeBottom > 0 ? safeBottom + 8 : 14,
+                  child: _buildProjectTabSelector(),
+                ),
+            ],
+          ),
         ),
         );
       },
+    );
+  }
+
+  Widget _buildTransparentFloatingHeader(
+    BuildContext context, {
+    required LifeEntity entity,
+    required bool isProject,
+  }) {
+    final canPop = ModalRoute.of(context)?.canPop ?? false;
+    return SafeArea(
+      bottom: false,
+      child: SizedBox(
+        height: kToolbarHeight,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 4),
+          child: Row(
+            children: [
+              if (canPop) const BackButton(color: Colors.white),
+              if (widget.showContextSwitcher)
+                const Padding(
+                  padding: EdgeInsets.only(left: 4),
+                  child: ContextSwitcher(),
+                ),
+              // Expanded Spacer has no hit-test box, so taps pass straight through to Parents!
+              const Spacer(),
+              IconButton(
+                tooltip: entity.isFavorite ? 'Rimuovi dai Preferiti' : 'Aggiungi ai Preferiti',
+                icon: Icon(
+                  entity.isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
+                  color: entity.isFavorite ? const Color(0xFFF59E0B) : Colors.white70,
+                ),
+                onPressed: () {
+                  HapticFeedback.selectionClick();
+                  context.read<EntityVitrineCubit>().toggleFavorite();
+                },
+              ),
+              if (isProject)
+                IconButton(
+                  tooltip: 'Guida Progetti',
+                  icon: const Icon(Icons.help_outline_rounded, color: Colors.white70),
+                  onPressed: () => ProjectDiscoverySheet.show(context),
+                ),
+              PopupMenuButton<String>(
+                icon: const Icon(Icons.more_vert_rounded, color: Colors.white70),
+                color: const Color(0xFF1E1E24),
+                onSelected: (val) async {
+                  final cubit = context.read<EntityVitrineCubit>();
+                  if (val == 'role') {
+                    HumanRoleActionSheet.show(
+                      context,
+                      currentRole: entity.semanticRole,
+                      onSelectRole: (role) => cubit.setRole(role),
+                    );
+                  } else if (val == 'archive') {
+                    final nav = Navigator.of(context);
+                    if (entity.isArchived) {
+                      await cubit.unarchive();
+                    } else {
+                      final ok = await cubit.archive();
+                      if (ok && mounted) nav.pop(true);
+                    }
+                  } else if (val == 'delete') {
+                    final confirmed = await showDeleteEntityConfirmDialog(
+                      context,
+                      entityTitle: entity.title,
+                    );
+                    if (confirmed && mounted) {
+                      final nav = Navigator.of(context);
+                      final ok = await cubit.deleteEntity();
+                      if (ok && mounted) nav.pop(true);
+                    }
+                  }
+                },
+                itemBuilder: (ctx) => [
+                  const PopupMenuItem(
+                    value: 'role',
+                    child: Row(
+                      children: [
+                        Icon(Icons.category_outlined, size: 17, color: Colors.white70),
+                        SizedBox(width: 10),
+                        Text('Cambia natura', style: TextStyle(color: Colors.white, fontSize: 13.5)),
+                      ],
+                    ),
+                  ),
+                  PopupMenuItem(
+                    value: 'archive',
+                    child: Row(
+                      children: [
+                        Icon(
+                          entity.isArchived ? Icons.unarchive_outlined : Icons.archive_outlined,
+                          size: 17,
+                          color: Colors.amberAccent,
+                        ),
+                        const SizedBox(width: 10),
+                        Text(
+                          entity.isArchived ? 'Ripristina entità' : 'Archivia entità',
+                          style: const TextStyle(color: Colors.white, fontSize: 13.5),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const PopupMenuItem(
+                    value: 'delete',
+                    child: Row(
+                      children: [
+                        Icon(Icons.delete_forever_rounded, size: 17, color: Colors.redAccent),
+                        SizedBox(width: 10),
+                        Text('Elimina definitivamente', style: TextStyle(color: Colors.redAccent, fontSize: 13.5)),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -943,12 +985,18 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
 
   Widget _buildProjectTabSelector() {
     return Container(
-      margin: const EdgeInsets.fromLTRB(16, 6, 16, 10),
-      padding: const EdgeInsets.all(4),
+      padding: const EdgeInsets.all(5),
       decoration: BoxDecoration(
-        color: const Color(0xFF18181B),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.white10),
+        color: const Color(0xEC18181B),
+        borderRadius: BorderRadius.circular(22),
+        border: Border.all(color: Colors.white.withOpacity(0.12)),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.55),
+            blurRadius: 20,
+            offset: const Offset(0, 6),
+          ),
+        ],
       ),
       child: Row(
         children: [
@@ -969,12 +1017,13 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
           setState(() => _projectTabMode = mode);
         },
         behavior: HitTestBehavior.opaque,
-        child: Container(
-          padding: const EdgeInsets.symmetric(vertical: 8),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 180),
+          padding: const EdgeInsets.symmetric(vertical: 9),
           decoration: BoxDecoration(
-            color: isSelected ? const Color(0xFF27272A) : Colors.transparent,
-            borderRadius: BorderRadius.circular(8),
-            border: isSelected ? Border.all(color: AppTheme.primary.withOpacity(0.5)) : null,
+            color: isSelected ? AppTheme.primary.withOpacity(0.18) : Colors.transparent,
+            borderRadius: BorderRadius.circular(17),
+            border: isSelected ? Border.all(color: AppTheme.primary.withOpacity(0.55)) : null,
           ),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.center,
@@ -996,8 +1045,14 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
     );
   }
 
-  Widget _buildProjectTabContent(LifeEntity entity, EntityVitrineState state) {
+  Widget _buildProjectTabContent(
+    LifeEntity entity,
+    EntityVitrineState state,
+    double headerHeight,
+    double safeBottom,
+  ) {
     final cubit = context.read<EntityVitrineCubit>();
+    final floatingNavBottomOffset = (safeBottom > 0 ? safeBottom + 8 : 14.0) + 64.0;
     switch (_projectTabMode) {
       case ProjectTabMode.panoramica:
         return ProjectDashboardView(
@@ -1005,6 +1060,8 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
           parents: state.parentEntities,
           children: state.childEntities,
           connections: state.nonHierarchicalConnections,
+          topHeaderHeight: headerHeight,
+          bottomInset: floatingNavBottomOffset,
           onTapCurrentEntity: () => _openIdentityAndRoleSheet(context, entity),
           onAddConnection: () => _handleAddConnection(context, entity, state),
           onConnectionReturned: () => cubit.load(),
@@ -1018,11 +1075,17 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
           subChildrenByChildId: state.subChildrenByChildId,
         );
       case ProjectTabMode.cartelle:
-        return ProjectFolderView(rootProject: entity);
+        return ProjectFolderView(
+          rootProject: entity,
+          topInset: headerHeight,
+          bottomInset: floatingNavBottomOffset,
+        );
       case ProjectTabMode.grafo:
         return ProjectGraphView(
           key: _graphKey,
           rootProject: entity,
+          topInset: headerHeight,
+          bottomInset: floatingNavBottomOffset,
           onNavigationStateChanged: () {
             if (mounted) setState(() {});
           },

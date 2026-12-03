@@ -28,6 +28,8 @@ class ProjectDashboardView extends StatefulWidget {
   final void Function(EntityBlock block)? onDeleteBlock;
   final LifeEntity? Function(EntityBlock block)? linkedEntityResolver;
   final Map<String, List<LifeEntity>> subChildrenByChildId;
+  final double topHeaderHeight;
+  final double bottomInset;
 
   const ProjectDashboardView({
     super.key,
@@ -46,6 +48,8 @@ class ProjectDashboardView extends StatefulWidget {
     this.onDeleteBlock,
     this.linkedEntityResolver,
     this.subChildrenByChildId = const {},
+    this.topHeaderHeight = 80,
+    this.bottomInset = 96,
   });
 
   @override
@@ -127,23 +131,30 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
     final centerKey = const ValueKey<String>('project_dashboard_center_sliver');
     final hasParents = widget.parents.isNotEmpty;
 
-    return CustomScrollView(
-      center: centerKey,
-      physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-      slivers: [
-        if (hasParents)
-          SliverToBoxAdapter(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: EntityParentsHeroSection(
-                parents: widget.parents,
-                onEntityReturned: widget.onConnectionReturned,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final viewportH = constraints.maxHeight > 0 ? constraints.maxHeight : 600.0;
+        final anchorY = (widget.topHeaderHeight - 28.0).clamp(16.0, viewportH * 0.35);
+        final anchorFraction = (anchorY / viewportH).clamp(0.0, 0.35);
+
+        return CustomScrollView(
+          center: centerKey,
+          anchor: anchorFraction,
+          physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
+          slivers: [
+            if (hasParents)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(16, widget.topHeaderHeight + 14, 16, 0),
+                  child: EntityParentsHeroSection(
+                    parents: widget.parents,
+                    onEntityReturned: widget.onConnectionReturned,
+                  ),
+                ),
               ),
-            ),
-          ),
-        SliverPadding(
-          key: centerKey,
-          padding: const EdgeInsets.fromLTRB(16, 4, 16, 80),
+            SliverPadding(
+              key: centerKey,
+              padding: EdgeInsets.fromLTRB(16, 0, 16, widget.bottomInset),
           sliver: SliverList(
             delegate: SliverChildListDelegate([
               // 1. Vertical Genealogy Hero (Current Project pinned at top + Children below)
@@ -182,26 +193,16 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
                 const SizedBox(height: 16),
               ],
 
-              // 3. Folder Tree Preview
-              if (modules.contains(ProjectModuleType.folderTreePreview)) ...[
-                _buildFolderPreview(scope),
-                const SizedBox(height: 16),
-              ],
-
-              // 4. Ego Graph Radar Preview
-              if (modules.contains(ProjectModuleType.egoGraphRadar)) ...[
-                _buildGraphRadarPreview(scope),
-                const SizedBox(height: 16),
-              ],
-
-              // 5. Thought Stream & Quick Add Composer
+              // 3. Thought Stream & Quick Add Composer
               if (modules.contains(ProjectModuleType.thoughtStream)) ...[
                 _buildThoughtStream(),
               ],
             ]),
           ),
         ),
-      ],
+          ],
+        );
+      },
     );
   }
 
@@ -222,121 +223,6 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
               'Flusso attivo: aggiungi pensieri in coda per approfondire il contesto senza perdere il filo.',
               style: TextStyle(color: Colors.white70, fontSize: 12, height: 1.3),
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildFolderPreview(ProjectScopeContext? scope) {
-    final direct = scope?.hierarchyTree ?? [];
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF18181B),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withOpacity(0.06)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              const Icon(Icons.folder_outlined, color: AppTheme.primary, size: 18),
-              const SizedBox(width: 8),
-              const Expanded(
-                child: Text(
-                  'Struttura Cartelle',
-                  style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
-                ),
-              ),
-              InkWell(
-                onTap: widget.onSwitchToFolders,
-                child: const Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text('Vedi tutte', style: TextStyle(color: AppTheme.primary, fontSize: 12)),
-                    SizedBox(width: 2),
-                    Icon(Icons.arrow_forward_rounded, color: AppTheme.primary, size: 14),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          for (final item in direct.take(3))
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Row(
-                children: [
-                  const Icon(Icons.circle, size: 6, color: Colors.white38),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      item.entity.title,
-                      style: const TextStyle(color: Colors.white70, fontSize: 13),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  if (item.totalDescendantCount > 0)
-                    Text(
-                      '(${item.totalDescendantCount})',
-                      style: const TextStyle(color: Colors.white38, fontSize: 11),
-                    ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildGraphRadarPreview(ProjectScopeContext? scope) {
-    final count = scope?.descendants.length ?? 0;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: const Color(0xFF18181B),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withOpacity(0.06)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            padding: const EdgeInsets.all(10),
-            decoration: BoxDecoration(
-              color: AppTheme.primary.withOpacity(0.15),
-              shape: BoxShape.circle,
-            ),
-            child: const Icon(Icons.hub_outlined, color: AppTheme.primary, size: 22),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Costellazione Grafo Attiva',
-                  style: TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold),
-                ),
-                Text(
-                  '$count nodi interconnessi · Navigazione radiale',
-                  style: const TextStyle(color: Colors.white54, fontSize: 11),
-                ),
-              ],
-            ),
-          ),
-          ElevatedButton(
-            onPressed: widget.onSwitchToGraph,
-            style: ElevatedButton.styleFrom(
-              backgroundColor: const Color(0xFF27272A),
-              foregroundColor: Colors.white,
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              minimumSize: Size.zero,
-            ),
-            child: const Text('Apri Grafo', style: TextStyle(fontSize: 12)),
           ),
         ],
       ),

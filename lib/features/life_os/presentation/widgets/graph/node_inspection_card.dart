@@ -9,6 +9,8 @@ import 'package:solducci/theme/app_theme.dart';
 class NodeInspectionCard extends StatelessWidget {
   final LifeEntity entity;
   final int childCount;
+  final bool isExpanded;
+  final VoidCallback? onToggleExpand;
   final VoidCallback onDescend;
   final VoidCallback onClose;
 
@@ -16,6 +18,8 @@ class NodeInspectionCard extends StatelessWidget {
     super.key,
     required this.entity,
     required this.childCount,
+    this.isExpanded = false,
+    this.onToggleExpand,
     required this.onDescend,
     required this.onClose,
   });
@@ -83,24 +87,65 @@ class NodeInspectionCard extends StatelessWidget {
           const SizedBox(height: 12),
           Row(
             children: [
-              if (childCount > 0)
+              if (childCount > 0 && onToggleExpand != null) ...[
                 Expanded(
                   child: OutlinedButton.icon(
-                    icon: const Icon(Icons.subdirectory_arrow_right_rounded, size: 16),
-                    label: const Text('Entra nel Livello'),
+                    icon: Icon(
+                      isExpanded
+                          ? Icons.unfold_less_rounded
+                          : Icons.unfold_more_rounded,
+                      size: 16,
+                    ),
+                    label: Text(
+                      isExpanded ? 'Comprimi nodo' : 'Estendi nodo',
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: BorderSide(
+                        color: Colors.white.withValues(alpha: 0.35),
+                      ),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 8,
+                        horizontal: 8,
+                      ),
+                    ),
+                    onPressed: onToggleExpand,
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              if (childCount > 0) ...[
+                Expanded(
+                  child: OutlinedButton.icon(
+                    icon: const Icon(
+                      Icons.subdirectory_arrow_right_rounded,
+                      size: 16,
+                    ),
+                    label: const Text(
+                      'Entra',
+                      overflow: TextOverflow.ellipsis,
+                    ),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppTheme.primary,
                       side: const BorderSide(color: AppTheme.primary),
-                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      padding: const EdgeInsets.symmetric(
+                        vertical: 8,
+                        horizontal: 8,
+                      ),
                     ),
                     onPressed: onDescend,
                   ),
                 ),
-              if (childCount > 0) const SizedBox(width: 8),
+                const SizedBox(width: 8),
+              ],
               Expanded(
                 child: ElevatedButton.icon(
                   icon: const Icon(Icons.open_in_new_rounded, size: 16),
-                  label: const Text('Dettaglio'),
+                  label: const Text(
+                    'Dettaglio',
+                    overflow: TextOverflow.ellipsis,
+                  ),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: const Color(0xFF27272A),
                     foregroundColor: Colors.white,

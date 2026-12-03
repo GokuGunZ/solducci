@@ -408,12 +408,22 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
 
     for (final rel in outgoing) {
       if (rel.targetType == TargetType.entity && rel.targetId != entityId) {
-        edgeByOtherId.putIfAbsent(rel.targetId, () => (relation: rel, isOutgoing: true));
+        final existing = edgeByOtherId[rel.targetId];
+        if (existing == null ||
+            (rel.relationType == RelationType.partOf &&
+                existing.relation.relationType != RelationType.partOf)) {
+          edgeByOtherId[rel.targetId] = (relation: rel, isOutgoing: true);
+        }
       }
     }
     for (final rel in incoming) {
       if (rel.sourceType == TargetType.entity && rel.sourceId != entityId) {
-        edgeByOtherId.putIfAbsent(rel.sourceId, () => (relation: rel, isOutgoing: false));
+        final existing = edgeByOtherId[rel.sourceId];
+        if (existing == null ||
+            (rel.relationType == RelationType.partOf &&
+                existing.relation.relationType != RelationType.partOf)) {
+          edgeByOtherId[rel.sourceId] = (relation: rel, isOutgoing: false);
+        }
       }
     }
 

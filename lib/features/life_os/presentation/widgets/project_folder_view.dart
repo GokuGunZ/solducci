@@ -6,6 +6,7 @@ import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_action_dialogs.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -19,6 +20,8 @@ class ProjectFolderView extends StatefulWidget {
   final LifeEntityRepository? entityRepository;
   final EntityRelationRepository? relationRepository;
   final void Function(LifeEntity entity)? onEntitySelected;
+  final double topInset;
+  final double bottomInset;
 
   const ProjectFolderView({
     super.key,
@@ -27,6 +30,8 @@ class ProjectFolderView extends StatefulWidget {
     this.entityRepository,
     this.relationRepository,
     this.onEntitySelected,
+    this.topInset = 8,
+    this.bottomInset = 96,
   });
 
   @override
@@ -89,64 +94,392 @@ class _ProjectFolderViewState extends State<ProjectFolderView> {
   }
 
   Future<void> _showAddChildDialog(String parentId, String parentTitle) async {
-    final controller = TextEditingController();
+    final titleCtrl = TextEditingController();
+    final descCtrl = TextEditingController();
+    SemanticRole selectedRole = SemanticRole.seed;
+    bool linkExistingMode = false;
+    String searchQuery = '';
+    List<LifeEntity> existingCandidates = [];
+    bool loadingCandidates = false;
 
-    final result = await showDialog<String>(
+    await showModalBottomSheet<void>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF18181B),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: Row(
-          children: [
-            const Icon(Icons.create_new_folder_outlined, color: AppTheme.primary, size: 20),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'Aggiungi in "$parentTitle"',
-                style: const TextStyle(color: Colors.white, fontSize: 16),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-          ],
-        ),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          style: const TextStyle(color: Colors.white),
-          decoration: const InputDecoration(
-            hintText: 'Titolo del nuovo elemento...',
-            hintStyle: TextStyle(color: Colors.white30),
-            filled: true,
-            fillColor: Color(0xFF27272A),
-            border: OutlineInputBorder(borderRadius: BorderRadius.all(Radius.circular(10))),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('Annulla', style: TextStyle(color: Colors.white54)),
-          ),
-          ElevatedButton(
-            onPressed: () {
-              final text = controller.text.trim();
-              if (text.isNotEmpty) Navigator.pop(ctx, text);
-            },
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppTheme.primary,
-              foregroundColor: Colors.black,
-            ),
-            child: const Text('Aggiungi'),
-          ),
-        ],
-      ),
-    );
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setSheetState) {
+            Future<void> loadCandidatesIfNeeded() async {
+              if (existingCandidates.isNotEmpty || loadingCandidates) return;
+              setSheetState(() => loadingCandidates = true);
+              try {
+                final all = await _entityRepo.getEntities(
+                  groupId: widget.rootProject.groupId,
+                  isPersonal: widget.rootProject.isPersonal,
+                );
+                final existingChildIds = <String>{
+                  parentId,
+                  widget.rootProject.id,
+                  ..._tree.map((n) => n.entity.id),
+                };
+                setSheetState(() {
+                  existingCandidates = all
+                      .where((e) => e.isActive && !existingChildIds.contains(e.id))
+                      .toList()
+                    ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+                  loadingCandidates = false;
+                });
+              } catch (_) {
+                setSheetState(() => loadingCandidates = false);
+              }
+            }
 
-    if (result != null && result.isNotEmpty) {
-      await _createChildUnder(parentId, result);
-    }
+            final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
+            final filteredCandidates = existingCandidates.where((e) {
+              if (searchQuery.isEmpty) return true;
+              return e.title.toLowerCase().contains(searchQuery.toLowerCase());
+            }).toList();
+
+            return Container(
+              padding: EdgeInsets.fromLTRB(20, 14, 20, 22 + bottomInset),
+              constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(ctx).height * 0.8),
+              decoration: const BoxDecoration(
+                color: Color(0xFF18181B),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                border: Border(top: BorderSide(color: Colors.white12)),
+              ),
+              child: SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 36,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: Colors.white24,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(7),
+                          decoration: BoxDecoration(
+                            color: AppTheme.primary.withOpacity(0.16),
+                            borderRadius: BorderRadius.circular(10),
+                          ),
+                          child: const Icon(Icons.create_new_folder_outlined,
+                              color: AppTheme.primary, size: 18),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text(
+                                'Aggiungi elemento',
+                                style: TextStyle(
+                                    color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+                              ),
+                              Text(
+                                'Dentro "$parentTitle"',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(color: Colors.white54, fontSize: 12),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+
+                    // Mode switcher: Crea nuovo vs Collega esistente
+                    Container(
+                      padding: const EdgeInsets.all(3),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF222228),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () => setSheetState(() => linkExistingMode = false),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: !linkExistingMode
+                                      ? AppTheme.primary.withOpacity(0.22)
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                                child: Text(
+                                  'Crea nuovo',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: !linkExistingMode ? Colors.white : Colors.white54,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () {
+                                setSheetState(() => linkExistingMode = true);
+                                loadCandidatesIfNeeded();
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(vertical: 8),
+                                decoration: BoxDecoration(
+                                  color: linkExistingMode
+                                      ? AppTheme.primary.withOpacity(0.22)
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(9),
+                                ),
+                                child: Text(
+                                  'Collega esistente',
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    color: linkExistingMode ? Colors.white : Colors.white54,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    if (!linkExistingMode) ...[
+                      // Nature selector chips
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: SemanticRole.values.map((role) {
+                            final isSel = selectedRole == role;
+                            final color = LifeOsRoleStyle.roleColor(role);
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: ChoiceChip(
+                                avatar: Icon(
+                                  LifeOsRoleStyle.roleIcon(role),
+                                  size: 14,
+                                  color: isSel ? Colors.white : color,
+                                ),
+                                label: Text(LifeOsRoleStyle.roleLabel(role)),
+                                selected: isSel,
+                                selectedColor: color.withOpacity(0.32),
+                                backgroundColor: const Color(0xFF222228),
+                                labelStyle: TextStyle(
+                                  color: isSel ? Colors.white : Colors.white70,
+                                  fontSize: 12,
+                                  fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
+                                ),
+                                side: BorderSide(
+                                  color: isSel ? color : Colors.white.withOpacity(0.08),
+                                ),
+                                onSelected: (_) => setSheetState(() => selectedRole = role),
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      TextField(
+                        controller: titleCtrl,
+                        autofocus: true,
+                        style: const TextStyle(color: Colors.white, fontSize: 15),
+                        decoration: InputDecoration(
+                          hintText: 'Titolo del nuovo elemento...',
+                          hintStyle: const TextStyle(color: Colors.white30),
+                          filled: true,
+                          fillColor: const Color(0xFF27272A),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      TextField(
+                        controller: descCtrl,
+                        maxLines: 2,
+                        style: const TextStyle(color: Colors.white70, fontSize: 13),
+                        decoration: InputDecoration(
+                          hintText: 'Nota o contesto iniziale (opzionale)...',
+                          hintStyle: const TextStyle(color: Colors.white24, fontSize: 12.5),
+                          filled: true,
+                          fillColor: const Color(0xFF222228),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      ElevatedButton.icon(
+                        icon: const Icon(Icons.add_rounded, size: 18),
+                        label: Text(
+                          'Aggiungi ${LifeOsRoleStyle.roleLabel(selectedRole)}',
+                          style: const TextStyle(fontWeight: FontWeight.bold),
+                        ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: AppTheme.primary,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 13),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        ),
+                        onPressed: () async {
+                          final text = titleCtrl.text.trim();
+                          if (text.isEmpty) return;
+                          final desc = descCtrl.text.trim();
+                          Navigator.pop(sheetCtx);
+                          await _createChildUnder(
+                            parentId,
+                            text,
+                            role: selectedRole,
+                            description: desc.isEmpty ? null : desc,
+                          );
+                        },
+                      ),
+                    ] else ...[
+                      TextField(
+                        autofocus: true,
+                        style: const TextStyle(color: Colors.white, fontSize: 14),
+                        decoration: InputDecoration(
+                          hintText: 'Cerca seme o entità esistente...',
+                          hintStyle: const TextStyle(color: Colors.white30, fontSize: 13),
+                          prefixIcon: const Icon(Icons.search_rounded, color: Colors.white38, size: 18),
+                          filled: true,
+                          fillColor: const Color(0xFF27272A),
+                          isDense: true,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(12),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                        onChanged: (v) => setSheetState(() => searchQuery = v.trim()),
+                      ),
+                      const SizedBox(height: 10),
+                      if (loadingCandidates)
+                        const Padding(
+                          padding: EdgeInsets.all(20),
+                          child: Center(child: CircularProgressIndicator(color: AppTheme.primary)),
+                        )
+                      else if (filteredCandidates.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.all(20),
+                          child: Text(
+                            'Nessuna entità disponibile da collegare.',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(color: Colors.white38, fontSize: 13),
+                          ),
+                        )
+                      else
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxHeight: 240),
+                          child: ListView.separated(
+                            shrinkWrap: true,
+                            itemCount: filteredCandidates.length,
+                            separatorBuilder: (_, __) => const SizedBox(height: 6),
+                            itemBuilder: (_, idx) {
+                              final candidate = filteredCandidates[idx];
+                              final color = LifeOsRoleStyle.roleColor(candidate.semanticRole);
+                              return InkWell(
+                                onTap: () async {
+                                  Navigator.pop(sheetCtx);
+                                  await _linkExistingChildUnder(parentId, candidate);
+                                },
+                                borderRadius: BorderRadius.circular(12),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF222228),
+                                    borderRadius: BorderRadius.circular(12),
+                                    border: Border.all(color: Colors.white.withOpacity(0.06)),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Icon(LifeOsRoleStyle.roleIcon(candidate.semanticRole),
+                                          size: 15, color: color),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          candidate.title,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 13.5,
+                                              fontWeight: FontWeight.w600),
+                                        ),
+                                      ),
+                                      const Icon(Icons.add_link_rounded,
+                                          size: 16, color: AppTheme.primary),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                    ],
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
   }
 
-  Future<void> _createChildUnder(String parentId, String title) async {
+  Future<void> _linkExistingChildUnder(String parentId, LifeEntity candidate) async {
+    String userId = 'local-user';
+    try {
+      final currentId = Supabase.instance.client.auth.currentUser?.id;
+      if (currentId != null) userId = currentId;
+    } catch (_) {}
+
+    final targetParent = parentId == widget.rootProject.id
+        ? widget.rootProject
+        : (await _entityRepo.getEntityById(parentId)) ?? widget.rootProject;
+
+    final result = await _hierarchyService.reparentNodeWithBlockSync(
+      dragged: candidate,
+      targetParent: targetParent,
+      userId: userId,
+    );
+    if (!mounted) return;
+    if (!result.success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result.errorMessage ?? 'Impossibile collegare il nodo.'),
+          backgroundColor: AppTheme.error,
+        ),
+      );
+      return;
+    }
+    await _loadTree();
+  }
+
+  Future<void> _createChildUnder(
+    String parentId,
+    String title, {
+    SemanticRole role = SemanticRole.seed,
+    String? description,
+  }) async {
     String userId = 'local-user';
     try {
       final currentId = Supabase.instance.client.auth.currentUser?.id;
@@ -159,8 +492,10 @@ class _ProjectFolderViewState extends State<ProjectFolderView> {
     final child = LifeEntity(
       id: childId,
       userId: userId,
+      groupId: widget.rootProject.groupId,
       title: title,
-      semanticRole: SemanticRole.seed,
+      description: description,
+      semanticRole: role,
       lifecycleState: LifecycleState.active,
       currentMode: OperationMode.exploration,
       createdAt: now,
@@ -242,7 +577,7 @@ class _ProjectFolderViewState extends State<ProjectFolderView> {
     }
 
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 80),
+      padding: EdgeInsets.fromLTRB(16, widget.topInset, 16, widget.bottomInset),
       children: [
         // Root Folder Header
         _buildRootHeader(),

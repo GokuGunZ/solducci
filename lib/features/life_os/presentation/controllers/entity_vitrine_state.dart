@@ -67,9 +67,17 @@ class EntityVitrineState extends Equatable {
       .toList();
 
   /// Lateral/non-hierarchical connections (excludes parents and children to avoid redundancy).
-  List<ConnectedEntityItem> get nonHierarchicalConnections => connectedEntities
-      .where((c) => c.relation.relationType != RelationType.partOf)
-      .toList();
+  List<ConnectedEntityItem> get nonHierarchicalConnections {
+    final hierarchicalIds = <String>{
+      ...parentEntities.map((p) => p.entity.id),
+      ...childEntities.map((c) => c.entity.id),
+    };
+    return connectedEntities
+        .where((c) =>
+            c.relation.relationType != RelationType.partOf &&
+            !hierarchicalIds.contains(c.entity.id))
+        .toList();
+  }
 
   EntityVitrineState copyWith({
     VitrineStatus? status,
