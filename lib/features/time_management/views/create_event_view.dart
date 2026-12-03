@@ -2,6 +2,7 @@ import 'package:solducci/widgets/solducci_app_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
+import 'package:solducci/features/time_management/utils/context_target_helper.dart';
 import 'package:solducci/service/time_management_service.dart';
 import 'package:solducci/models/time_scenario.dart';
 
@@ -21,6 +22,14 @@ class _CreateEventViewState extends State<CreateEventView> {
 
   Future<void> _submit() async {
     if (_titleController.text.isEmpty) return;
+
+    final target = await resolveScenarioCreationTarget(
+      context,
+      title: 'Nuovo Evento',
+      subtitle: 'Scegli in quale contesto creare questo evento',
+    );
+    if (target == null || !mounted) return;
+
     setState(() => _isLoading = true);
 
     final targetDate = DateTime(
@@ -37,13 +46,27 @@ class _CreateEventViewState extends State<CreateEventView> {
       scenarioType: 'event',
       startDate: targetDate,
       location: _locationController.text.isNotEmpty ? _locationController.text : null,
+      hasCountdown: true,
       metadata: {'title': _titleController.text},
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
     );
 
-    await TimeManagementService().createTimeScenario(scenario);
-    if (mounted) context.pop();
+    try {
+      await TimeManagementService().createTimeScenario(
+        scenario,
+        targetUserId: target.userId,
+        targetGroupId: target.groupId,
+      );
+      if (mounted) context.pop();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Errore creazione evento: $e')),
+        );
+      }
+    }
   }
 
   @override

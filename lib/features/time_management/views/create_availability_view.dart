@@ -2,6 +2,7 @@ import 'package:solducci/widgets/solducci_app_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
+import 'package:solducci/features/time_management/utils/context_target_helper.dart';
 import 'package:solducci/service/time_management_service.dart';
 import 'package:solducci/models/time_scenario.dart';
 
@@ -29,6 +30,13 @@ class _CreateAvailabilityViewState extends State<CreateAvailabilityView> {
   final List<String> _timeframes = ['Ora', 'Tra 1 ora', 'Stasera', 'Domani'];
 
   Future<void> _submit() async {
+    final target = await resolveScenarioCreationTarget(
+      context,
+      title: 'Nuova Disponibilità',
+      subtitle: 'Scegli in quale contesto condividere il radar',
+    );
+    if (target == null || !mounted) return;
+
     setState(() => _isLoading = true);
 
     DateTime targetDate = DateTime.now();
@@ -50,8 +58,21 @@ class _CreateAvailabilityViewState extends State<CreateAvailabilityView> {
       updatedAt: DateTime.now(),
     );
 
-    await TimeManagementService().createTimeScenario(scenario);
-    if (mounted) context.pop();
+    try {
+      await TimeManagementService().createTimeScenario(
+        scenario,
+        targetUserId: target.userId,
+        targetGroupId: target.groupId,
+      );
+      if (mounted) context.pop();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Errore creazione disponibilità: $e')),
+        );
+      }
+    }
   }
 
   @override

@@ -21,9 +21,24 @@ class TimeScenariosUpdated extends TimeManagementEvent {
 
 class CreateTimeScenarioRequested extends TimeManagementEvent {
   final TimeScenario scenario;
+  final String? targetUserId;
+  final String? targetGroupId;
 
-  const CreateTimeScenarioRequested(this.scenario);
+  const CreateTimeScenarioRequested(
+    this.scenario, {
+    this.targetUserId,
+    this.targetGroupId,
+  });
 
   @override
-  List<Object?> get props => [scenario];
+  List<Object?> get props => [scenario, targetUserId, targetGroupId];
+}
+
+class DeleteTimeScenarioRequested extends TimeManagementEvent {
+  final String scenarioId;
+
+  const DeleteTimeScenarioRequested(this.scenarioId);
+
+  @override
+  List<Object?> get props => [scenarioId];
 }
