@@ -6,7 +6,6 @@ import 'package:solducci/blocs/time_management/time_management_bloc.dart';
 import 'package:solducci/blocs/time_management/time_management_event.dart';
 import 'package:solducci/blocs/time_management/time_management_state.dart';
 import 'package:solducci/models/time_scenario.dart';
-import 'package:solducci/service/time_management_service.dart';
 
 class TimeManagementHub extends StatelessWidget {
   const TimeManagementHub({super.key});
@@ -313,9 +312,34 @@ class _TimeManagementHubView extends StatelessWidget {
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.delete, color: Colors.redAccent),
-                  onPressed: () {
-                    TimeManagementService().deleteTimeScenario(scenario.id);
+                  icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                  onPressed: () async {
+                    final confirmed = await showDialog<bool>(
+                      context: context,
+                      builder: (dialogCtx) => AlertDialog(
+                        backgroundColor: const Color(0xFF1E1E1E),
+                        title: const Text('Elimina scenario?', style: TextStyle(color: Colors.white)),
+                        content: Text(
+                          'Vuoi eliminare "${scenario.title}"? Verranno rimossi anche RSVP e sondaggi collegati.',
+                          style: const TextStyle(color: Colors.white70),
+                        ),
+                        actions: [
+                          TextButton(
+                            onPressed: () => Navigator.pop(dialogCtx, false),
+                            child: const Text('Annulla', style: TextStyle(color: Colors.white54)),
+                          ),
+                          TextButton(
+                            onPressed: () => Navigator.pop(dialogCtx, true),
+                            child: const Text('Elimina', style: TextStyle(color: Colors.redAccent)),
+                          ),
+                        ],
+                      ),
+                    );
+                    if (confirmed == true && context.mounted) {
+                      context.read<TimeManagementBloc>().add(
+                        DeleteTimeScenarioRequested(scenario.id),
+                      );
+                    }
                   },
                 ),
               ],

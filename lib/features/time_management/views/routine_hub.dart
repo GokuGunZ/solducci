@@ -120,15 +120,24 @@ class RoutineCard extends StatelessWidget {
                             String daysStr = '${days.length} giorni'; 
                             if (days.length == 7) {
                               daysStr = 'Tutti i giorni';
-                            } else if (days.length == 5 && days.contains(1) && days.contains(5)) daysStr = 'Lun - Ven';
-                            else if (days.length == 2 && days.contains(6) && days.contains(7)) daysStr = 'Sab - Dom';
-                            else if (days.length == 1) daysStr = '1 giorno a settimana';
+                            } else if (days.length == 5 && days.contains(1) && days.contains(5)) {
+                              daysStr = 'Lun - Ven';
+                            } else if (days.length == 2 && days.contains(6) && days.contains(7)) {
+                              daysStr = 'Sab - Dom';
+                            } else if (days.length == 1) {
+                              daysStr = '1 giorno a settimana';
+                            }
 
                             final now = DateTime.now();
-                            final isPausedToday = firstSchedule.isPausedForToday != null && 
-                                firstSchedule.isPausedForToday!.year == now.year &&
-                                firstSchedule.isPausedForToday!.month == now.month &&
-                                firstSchedule.isPausedForToday!.day == now.day;
+                            final todaySchedule = TimeManagementService.scheduleForWeekday(
+                              schedules,
+                              now.weekday,
+                            );
+                            final isPausedToday = todaySchedule != null &&
+                                TimeManagementService.isPausedOnDate(
+                                  todaySchedule.isPausedForToday,
+                                  now,
+                                );
 
                             return Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -155,10 +164,10 @@ class RoutineCard extends StatelessWidget {
                                     ),
                                   ],
                                 ),
-                                if (template.isActive)
+                                if (template.isActive && todaySchedule != null)
                                   TextButton.icon(
                                     onPressed: () {
-                                      TimeManagementService().toggleRoutinePauseForToday(firstSchedule);
+                                      TimeManagementService().toggleRoutinePauseForToday(todaySchedule);
                                     },
                                     icon: Icon(isPausedToday ? Icons.play_circle_outline : Icons.pause_circle_outline, size: 16),
                                     label: Text(isPausedToday ? 'Riprendi Oggi' : 'Pausa Oggi', style: const TextStyle(fontSize: 12)),
@@ -166,7 +175,7 @@ class RoutineCard extends StatelessWidget {
                                       foregroundColor: isPausedToday ? Colors.greenAccent : Colors.orangeAccent,
                                       padding: EdgeInsets.zero,
                                     ),
-                                  )
+                                  ),
                               ],
                             );
                           },
@@ -178,9 +187,32 @@ class RoutineCard extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       IconButton(
-                        icon: const Icon(Icons.delete, color: Colors.redAccent),
-                        onPressed: () {
-                          TimeManagementService().deleteRoutine(template.id);
+                        icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                        onPressed: () async {
+                          final confirmed = await showDialog<bool>(
+                            context: context,
+                            builder: (dialogCtx) => AlertDialog(
+                              backgroundColor: const Color(0xFF1E1E1E),
+                              title: const Text('Elimina routine?', style: TextStyle(color: Colors.white)),
+                              content: Text(
+                                'Vuoi eliminare "${template.name}" e tutte le sue sveglie?',
+                                style: const TextStyle(color: Colors.white70),
+                              ),
+                              actions: [
+                                TextButton(
+                                  onPressed: () => Navigator.pop(dialogCtx, false),
+                                  child: const Text('Annulla', style: TextStyle(color: Colors.white54)),
+                                ),
+                                TextButton(
+                                  onPressed: () => Navigator.pop(dialogCtx, true),
+                                  child: const Text('Elimina', style: TextStyle(color: Colors.redAccent)),
+                                ),
+                              ],
+                            ),
+                          );
+                          if (confirmed == true) {
+                            await TimeManagementService().deleteRoutine(template.id);
+                          }
                         },
                       ),
                       Switch(

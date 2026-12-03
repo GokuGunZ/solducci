@@ -82,6 +82,16 @@ class SpaceHomeView extends StatelessWidget {
           const SizedBox(height: 10),
           _buildSpaceTile(
             context,
+            title: 'Time Management',
+            subtitle: 'Eventi, viaggi, uscite, sondaggi e routine',
+            icon: Icons.calendar_month_rounded,
+            color: const Color(0xFFEC4899),
+            route: '/space/time_management',
+            heroTag: 'hero_space_time_management',
+          ),
+          const SizedBox(height: 10),
+          _buildSpaceTile(
+            context,
             title: 'Asterischi',
             subtitle: 'Argomenti salvati da discutere',
             icon: Icons.star_outline_rounded,
