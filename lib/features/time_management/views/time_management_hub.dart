@@ -5,6 +5,9 @@ import 'package:go_router/go_router.dart';
 import 'package:solducci/blocs/time_management/time_management_bloc.dart';
 import 'package:solducci/blocs/time_management/time_management_event.dart';
 import 'package:solducci/blocs/time_management/time_management_state.dart';
+import 'package:solducci/features/time_management/models/radar_availability.dart';
+import 'package:solducci/features/time_management/widgets/radar_availability_modal.dart';
+import 'package:solducci/features/time_management/widgets/radar_mosaic_tile.dart';
 import 'package:solducci/models/time_scenario.dart';
 
 class TimeManagementHub extends StatelessWidget {
@@ -166,7 +169,7 @@ class _TimeManagementHubView extends StatelessWidget {
 
   Widget _buildRadarRow(List<TimeScenario> radarScenarios) {
     return SizedBox(
-      height: 120, // Increased height for name text
+      height: 124,
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
         itemCount: radarScenarios.length + 1,
@@ -178,85 +181,38 @@ class _TimeManagementHubView extends StatelessWidget {
                 context.push('/space/time_management/create/availability');
               },
               child: Container(
-                width: 70,
+                width: 76,
                 margin: const EdgeInsets.only(right: 12),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
-                      width: 66,
-                      height: 66,
+                      width: 68,
+                      height: 68,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         border: Border.all(color: Colors.white30, width: 2),
                       ),
                       child: const Icon(Icons.add, color: Colors.white54),
                     ),
-                    const SizedBox(height: 4),
-                    const Text('Nuovo', style: TextStyle(color: Colors.white54, fontSize: 10)),
+                    const SizedBox(height: 6),
+                    const Text(
+                      'Nuovo',
+                      style: TextStyle(color: Colors.white54, fontSize: 11),
+                    ),
                   ],
                 ),
               ),
             );
           }
-          
+
           final scenario = radarScenarios[index - 1];
-          return GestureDetector(
-            onTap: () {
-              showDialog(
-                context: context,
-                builder: (context) => AlertDialog(
-                  backgroundColor: const Color(0xFF1E1E1E),
-                  title: Text(scenario.metadata['userName'] as String? ?? 'Utente', style: const TextStyle(color: Colors.white)),
-                  content: const Text('Questa persona è disponibile. Vuoi organizzare qualcosa con lei?', style: TextStyle(color: Colors.white70)),
-                  actions: [
-                    TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annulla', style: TextStyle(color: Colors.white54))),
-                    TextButton(
-                      onPressed: () {
-                        Navigator.pop(context);
-                        context.push('/space/time_management/create/outing');
-                      }, 
-                      child: const Text('Invita', style: TextStyle(color: Color(0xFF6366F1)))
-                    ),
-                  ]
-                ),
-              );
-            },
-            child: Container(
-              width: 70,
-              margin: const EdgeInsets.only(right: 12),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                    Container(
-                      width: 66,
-                      height: 66,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        gradient: const LinearGradient(
-                          colors: [Color(0xFF8B5CF6), Color(0xFFEC4899)],
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                        ),
-                        border: Border.all(color: Colors.black, width: 3),
-                      ),
-                      child: const Center(
-                        child: CircleAvatar(
-                          radius: 30,
-                          backgroundColor: Colors.transparent,
-                          child: Icon(Icons.person, color: Colors.white), 
-                        ),
-                      ),
-                    ),
-                  const SizedBox(height: 4),
-                  Text(
-                    scenario.metadata['userName'] as String? ?? 'Utente',
-                    style: const TextStyle(color: Colors.white70, fontSize: 10),
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
-                  ),
-                ],
-              ),
+          final radarData = RadarAvailabilityData.fromScenario(scenario);
+          return RadarMosaicTile(
+            data: radarData,
+            onTap: () => showRadarAvailabilityModal(
+              context,
+              data: radarData,
             ),
           );
         },
