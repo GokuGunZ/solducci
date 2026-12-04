@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:async/async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:solducci/core/context/context_query_specification.dart';
+import 'package:solducci/models/focus_session.dart';
 import 'package:solducci/models/routine.dart';
 import 'package:solducci/models/time_scenario.dart';
 import 'package:solducci/service/context_manager.dart';
@@ -860,6 +861,66 @@ class TimeManagementService {
     });
     _triggerRefresh();
     return true;
+  }
+
+  // ========================================
+  // FOCUS SESSIONS (M3)
+  // ========================================
+
+  /// Persists a completed or abandoned Focus Mode session for the current user.
+  Future<FocusSession?> recordFocusSession({
+    required String label,
+    required int plannedMinutes,
+    required int actualSeconds,
+    required DateTime startedAt,
+    DateTime? completedAt,
+    String status = 'completed',
+  }) async {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null) return null;
+
+    final ctx = _contextManager.currentContext;
+    final now = completedAt ?? DateTime.now();
+    final draft = FocusSession(
+      id: '',
+      userId: userId,
+      groupId: ctx.isGroup ? ctx.groupId : null,
+      label: label,
+      plannedMinutes: plannedMinutes,
+      actualSeconds: actualSeconds,
+      status: status,
+      startedAt: startedAt,
+      completedAt: now,
+      createdAt: now,
+    );
+
+    final row = await _supabase
+        .from('focus_sessions')
+        .insert(draft.toInsertMap())
+        .select()
+        .single();
+    return FocusSession.fromMap(row);
+  }
+
+  /// Fetches the current user's recent Focus Mode sessions.
+  Future<List<FocusSession>> getRecentFocusSessions({int limit = 15}) async {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null) return const <FocusSession>[];
+
+    try {
+      final data = await _supabase
+          .from('focus_sessions')
+          .select()
+          .eq('user_id', userId)
+          .order('completed_at', ascending: false)
+          .limit(limit);
+      return (data as List)
+          .map((m) => FocusSession.fromMap(m as Map<String, dynamic>))
+          .toList();
+    } catch (e) {
+      debugPrint('TimeManagementService.getRecentFocusSessions error: $e');
+      return const <FocusSession>[];
+    }
   }
 
   /// Delete Routine Template (cascades manually to avoid FK constraint errors)
