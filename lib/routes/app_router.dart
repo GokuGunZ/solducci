@@ -31,6 +31,7 @@ import 'package:solducci/features/space/views/pantry_hub_view.dart';
 import 'package:solducci/views/documents/documents_home_view.dart';
 import 'package:solducci/features/time_management/views/time_management_hub.dart';
 import 'package:solducci/features/time_management/views/routine_hub.dart';
+import 'package:solducci/features/time_management/views/routine_detail_view.dart';
 import 'package:solducci/features/time_management/views/create_scenario_view.dart';
 import 'package:solducci/features/time_management/views/create_trip_view.dart';
 import 'package:solducci/features/time_management/views/create_event_view.dart';
@@ -335,6 +336,12 @@ class AppRouter {
       GoRoute(
         path: '/space/time_management/routines',
         builder: (context, state) => const RoutineHub(),
+      ),
+      GoRoute(
+        path: '/space/time_management/routines/:id',
+        builder: (context, state) => RoutineDetailView(
+          routineId: state.pathParameters['id']!,
+        ),
       ),
       GoRoute(
         path: '/space/time_management/create',

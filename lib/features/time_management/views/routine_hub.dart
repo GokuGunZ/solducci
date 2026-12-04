@@ -83,8 +83,7 @@ class RoutineCard extends StatelessWidget {
           color: Colors.transparent,
           child: InkWell(
             onTap: () {
-              // Redirect to detail / edit view
-              context.push('/space/time_management/create_routine'); // TODO: Proper detail view route if available
+              context.push('/space/time_management/routines/${template.id}');
             },
             child: Padding(
               padding: const EdgeInsets.all(20),

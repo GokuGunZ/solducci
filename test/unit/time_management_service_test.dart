@@ -197,4 +197,59 @@ void main() {
       expect(exp.category, 'Viaggi');
     });
   });
+
+  group('RoutineCompletion & Streak calculation (M2)', () {
+    test('RoutineCompletion round-trips map and formats dateKey', () {
+      final completion = RoutineCompletion.fromMap({
+        'id': 'c1',
+        'routine_template_id': 'r1',
+        'user_id': 'u1',
+        'completed_date': '2026-12-04',
+        'created_at': '2026-12-04T08:00:00Z',
+      });
+
+      expect(completion.dateKey, '2026-12-04');
+      expect(completion.toMap()['completed_date'], '2026-12-04');
+    });
+
+    test('lastSevenDays returns 7 consecutive calendar days ending today', () {
+      final days = RoutineCompletion.lastSevenDays(DateTime(2026, 12, 4, 15, 30));
+      expect(days.length, 7);
+      expect(TimeManagementService.formatDateOnly(days.first), '2026-11-28');
+      expect(TimeManagementService.formatDateOnly(days.last), '2026-12-04');
+    });
+
+    test('calculateConsecutiveStreak handles today, yesterday-active, gaps, and empty', () {
+      final ref = DateTime(2026, 12, 4);
+
+      expect(RoutineCompletion.calculateConsecutiveStreak({}, ref), 0);
+
+      // Completed today + 2 prior days -> 3
+      expect(
+        RoutineCompletion.calculateConsecutiveStreak(
+          {'2026-12-04', '2026-12-03', '2026-12-02', '2026-11-30'},
+          ref,
+        ),
+        3,
+      );
+
+      // Not yet completed today, but yesterday + day before -> active streak of 2
+      expect(
+        RoutineCompletion.calculateConsecutiveStreak(
+          {'2026-12-03', '2026-12-02'},
+          ref,
+        ),
+        2,
+      );
+
+      // Gap yesterday and today -> 0
+      expect(
+        RoutineCompletion.calculateConsecutiveStreak(
+          {'2026-12-02', '2026-12-01'},
+          ref,
+        ),
+        0,
+      );
+    });
+  });
 }
