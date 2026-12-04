@@ -27,13 +27,10 @@ import 'package:solducci/features/space/views/shopping_hub_view.dart';
 import 'package:solducci/features/space/views/notes_hub_view.dart';
 import 'package:solducci/features/space/views/asterisks_hub_view.dart';
 import 'package:solducci/features/space/views/resources_hub_view.dart';
-import 'package:solducci/features/space/models/space_connection.dart';
-import 'package:solducci/features/space/views/parallel_space_world_view.dart';
 import 'package:solducci/features/space/views/pantry_hub_view.dart';
 import 'package:solducci/views/documents/documents_home_view.dart';
 import 'package:solducci/features/time_management/views/time_management_hub.dart';
 import 'package:solducci/features/time_management/views/routine_hub.dart';
-import 'package:solducci/features/time_management/views/routine_detail_view.dart';
 import 'package:solducci/features/time_management/views/create_scenario_view.dart';
 import 'package:solducci/features/time_management/views/create_trip_view.dart';
 import 'package:solducci/features/time_management/views/create_event_view.dart';
@@ -330,16 +327,6 @@ class AppRouter {
         builder: (context, state) => ShoppingListDetailView(documentId: state.pathParameters['id']!),
       ),
 
-      GoRoute(
-        path: '/space/parallel/:docType',
-        builder: (context, state) {
-          final docType = state.pathParameters['docType'] ?? 'note';
-          final space = SolducciSpaceType.fromDocumentType(docType) ??
-              SolducciSpaceType.notes;
-          return ParallelSpaceWorldView(spaceType: space);
-        },
-      ),
-
       // Time Management
       GoRoute(
         path: '/space/time_management',
@@ -348,12 +335,6 @@ class AppRouter {
       GoRoute(
         path: '/space/time_management/routines',
         builder: (context, state) => const RoutineHub(),
-      ),
-      GoRoute(
-        path: '/space/time_management/routines/:id',
-        builder: (context, state) => RoutineDetailView(
-          routineId: state.pathParameters['id']!,
-        ),
       ),
       GoRoute(
         path: '/space/time_management/create',

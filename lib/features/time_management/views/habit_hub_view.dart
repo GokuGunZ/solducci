@@ -1,275 +1,126 @@
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:go_router/go_router.dart';
-import 'package:solducci/models/routine.dart';
-import 'package:solducci/service/context_manager.dart';
-import 'package:solducci/service/time_management_service.dart';
 import 'package:solducci/widgets/solducci_app_bar.dart';
+import 'package:flutter/material.dart';
+import 'package:solducci/service/time_management_service.dart';
+import 'package:solducci/models/routine.dart';
 
 class HabitHubView extends StatelessWidget {
   final String? heroTag;
-  final TimeManagementService? service;
-  final DateTime? referenceDate;
-
-  const HabitHubView({
-    super.key,
-    this.heroTag,
-    this.service,
-    this.referenceDate,
-  });
+  const HabitHubView({super.key, this.heroTag});
 
   @override
   Widget build(BuildContext context) {
-    final effectiveService = service ?? TimeManagementService();
-    final contextManager = ContextManager();
-    final today = referenceDate ?? DateTime.now();
+    return StreamBuilder<List<RoutineTemplate>>(
+      stream: TimeManagementService().routinesStream,
+      builder: (context, snapshot) {
+        Widget bodyContent;
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          bodyContent = const Center(child: CircularProgressIndicator(color: Color(0xFFF59E0B)));
+        } else {
+          final routines = snapshot.data ?? [];
+          if (routines.isEmpty) {
+            bodyContent = const Center(
+              child: Text(
+                'Non hai ancora creato nessuna routine.\nCreala dal tasto "+"',
+                textAlign: TextAlign.center,
+                style: TextStyle(color: Colors.white54, fontSize: 16),
+              ),
+            );
+          } else {
+            bodyContent = ListView.builder(
+              padding: const EdgeInsets.all(16),
+              itemCount: routines.length,
+            itemBuilder: (context, index) {
+              final routine = routines[index];
+              // Utilizziamo un colore ciclico per distinguerle
+              final colors = [
+                const Color(0xFFF59E0B),
+                const Color(0xFF10B981),
+                const Color(0xFF6366F1),
+                const Color(0xFF3B82F6),
+              ];
+              final color = colors[index % colors.length];
 
-    Widget content = Scaffold(
-      backgroundColor: const Color(0xFF09090B),
-      appBar: SolducciAppBar(
-        backgroundColor: Colors.transparent,
-        elevation: 0,
-        title: const Text(
-          'Abitudini / Routine',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-        ),
-        iconTheme: const IconThemeData(color: Colors.white),
-        actions: [
-          IconButton(
-            tooltip: 'Nuova routine',
-            icon: const Icon(Icons.add, color: Colors.white),
-            onPressed: () => context.push('/space/time_management/create_routine'),
+              // Mock streak per ora, dato che il tracking giornaliero non è ancora modellato
+              final mockStreak = (routine.name.length % 5) + 1;
+
+              return _buildHabitCard(
+                routine.name,
+                mockStreak,
+                color,
+              );
+            },
+            );
+          }
+        }
+
+          Widget content = Scaffold(
+            backgroundColor: const Color(0xFF09090B),
+            appBar: SolducciAppBar(
+              backgroundColor: Colors.transparent,
+              elevation: 0,
+              title: const Text('Abitudini / Routine', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+              iconTheme: const IconThemeData(color: Colors.white),
+            ),
+            body: bodyContent,
+          );
+
+          if (heroTag != null) {
+            content = Hero(
+              tag: heroTag!,
+              child: Material(
+                type: MaterialType.transparency,
+                child: content,
+              ),
+            );
+          }
+
+          return content;
+        },
+    );
+  }
+
+  Widget _buildHabitCard(String title, int streak, Color color) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1E1E1E),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(title, style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold)),
+              Row(
+                children: [
+                  Icon(Icons.local_fire_department, color: streak > 0 ? Colors.orange : Colors.grey, size: 20),
+                  const SizedBox(width: 4),
+                  Text('$streak giorni', style: TextStyle(color: streak > 0 ? Colors.orange : Colors.grey, fontWeight: FontWeight.bold)),
+                ],
+              )
+            ],
+          ),
+          const SizedBox(height: 16),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: List.generate(7, (index) {
+              final isCompleted = index < streak;
+              return Container(
+                width: 32,
+                height: 32,
+                decoration: BoxDecoration(
+                  color: isCompleted ? color.withOpacity(0.8) : const Color(0xFF2A2A2D),
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: isCompleted ? const Icon(Icons.check, color: Colors.white, size: 16) : null,
+              );
+            }),
           ),
         ],
       ),
-      body: ListenableBuilder(
-        listenable: contextManager,
-        builder: (context, _) {
-          return StreamBuilder<List<RoutineTemplate>>(
-            stream: effectiveService.routinesStream,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting &&
-                  !snapshot.hasData) {
-                return const Center(
-                  child: CircularProgressIndicator(color: Color(0xFFF59E0B)),
-                );
-              }
-              if (snapshot.hasError) {
-                return Center(
-                  child: Text(
-                    'Errore: ${snapshot.error}',
-                    style: const TextStyle(color: Colors.redAccent),
-                  ),
-                );
-              }
-
-              final routines = snapshot.data ?? [];
-              if (routines.isEmpty) {
-                return const Center(
-                  child: Text(
-                    'Non hai ancora creato nessuna routine.\nCreala dal tasto "+"',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.white54, fontSize: 16),
-                  ),
-                );
-              }
-
-              const palette = [
-                Color(0xFFF59E0B),
-                Color(0xFF10B981),
-                Color(0xFF6366F1),
-                Color(0xFF3B82F6),
-              ];
-
-              return ListView.builder(
-                padding: const EdgeInsets.all(16),
-                itemCount: routines.length,
-                itemBuilder: (context, index) {
-                  return _HabitCard(
-                    routine: routines[index],
-                    color: palette[index % palette.length],
-                    service: effectiveService,
-                    referenceDate: today,
-                  );
-                },
-              );
-            },
-          );
-        },
-      ),
-    );
-
-    if (heroTag != null) {
-      content = Hero(
-        tag: heroTag!,
-        child: Material(
-          type: MaterialType.transparency,
-          child: content,
-        ),
-      );
-    }
-
-    return content;
-  }
-}
-
-class _HabitCard extends StatelessWidget {
-  final RoutineTemplate routine;
-  final Color color;
-  final TimeManagementService service;
-  final DateTime referenceDate;
-
-  const _HabitCard({
-    required this.routine,
-    required this.color,
-    required this.service,
-    required this.referenceDate,
-  });
-
-  static const _weekdayInitials = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
-
-  @override
-  Widget build(BuildContext context) {
-    final days = RoutineCompletion.lastSevenDays(referenceDate);
-    final todayKey = TimeManagementService.formatDateOnly(referenceDate);
-
-    return StreamBuilder<List<RoutineCompletion>>(
-      stream: service.watchRoutineCompletions(routine.id),
-      builder: (context, snapshot) {
-        final completions = snapshot.data ?? const <RoutineCompletion>[];
-        final completedKeys = completions.map((c) => c.dateKey).toSet();
-        final streak = RoutineCompletion.calculateConsecutiveStreak(
-          completedKeys,
-          referenceDate,
-        );
-        final isDoneToday = completedKeys.contains(todayKey);
-
-        return Container(
-          margin: const EdgeInsets.only(bottom: 16),
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(
-            color: const Color(0xFF141417),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: isDoneToday ? color.withOpacity(0.55) : Colors.white10,
-              width: 1.2,
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: InkWell(
-                      onTap: () =>
-                          context.push('/space/time_management/routines/${routine.id}'),
-                      child: Row(
-                        children: [
-                          Flexible(
-                            child: Text(
-                              routine.name,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 18,
-                                fontWeight: FontWeight.bold,
-                              ),
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          const Icon(Icons.edit_outlined, size: 15, color: Colors.white38),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.local_fire_department,
-                        color: streak > 0 ? Colors.orange : Colors.white30,
-                        size: 20,
-                      ),
-                      const SizedBox(width: 4),
-                      Text(
-                        streak == 1 ? '1 giorno' : '$streak giorni',
-                        key: Key('habit_streak_${routine.id}'),
-                        style: TextStyle(
-                          color: streak > 0 ? Colors.orange : Colors.white38,
-                          fontWeight: FontWeight.bold,
-                          fontSize: 13,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-              ),
-              const SizedBox(height: 16),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: days.map((day) {
-                  final key = TimeManagementService.formatDateOnly(day);
-                  final isCompleted = completedKeys.contains(key);
-                  final isToday = key == todayKey;
-                  final initial = _weekdayInitials[day.weekday - 1];
-
-                  return Column(
-                    children: [
-                      Text(
-                        initial,
-                        style: TextStyle(
-                          color: isToday ? Colors.white : Colors.white38,
-                          fontSize: 11,
-                          fontWeight: isToday ? FontWeight.bold : FontWeight.normal,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      InkWell(
-                        key: Key('habit_day_${routine.id}_$key'),
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: () {
-                          HapticFeedback.lightImpact();
-                          service.toggleRoutineCompletionForDate(routine.id, day);
-                        },
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            color: isCompleted
-                                ? color.withOpacity(0.85)
-                                : const Color(0xFF222226),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(
-                              color: isToday
-                                  ? Colors.white60
-                                  : Colors.transparent,
-                              width: 1.2,
-                            ),
-                          ),
-                          child: isCompleted
-                              ? const Icon(Icons.check, color: Colors.white, size: 18)
-                              : Center(
-                                  child: Text(
-                                    '${day.day}',
-                                    style: const TextStyle(
-                                      color: Colors.white38,
-                                      fontSize: 11,
-                                    ),
-                                  ),
-                                ),
-                        ),
-                      ),
-                    ],
-                  );
-                }).toList(),
-              ),
-            ],
-          ),
-        );
-      },
     );
   }
 }

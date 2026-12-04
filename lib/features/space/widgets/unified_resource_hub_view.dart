@@ -2,9 +2,6 @@ import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:go_router/go_router.dart';
-import 'package:solducci/features/space/models/space_connection.dart';
-import 'package:solducci/features/space/widgets/space_ring_icon.dart';
 import 'package:solducci/models/document.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/document_service.dart';
@@ -591,12 +588,6 @@ class _UnifiedResourceHubViewState<TDoc extends Document> extends State<UnifiedR
                         onPressed: _showManagementBottomSheet,
                       ),
 
-                      if (SolducciSpaceType.fromDocumentType(widget.documentType) != null)
-                        SpaceRingIconButton(
-                          tooltip: 'Elementi collegati da altri Spazi',
-                          onPressed: () =>
-                              context.push('/space/parallel/${widget.documentType}'),
-                        ),
                       if (widget.appBarActions != null) ...widget.appBarActions!,
                     ],
                   ),

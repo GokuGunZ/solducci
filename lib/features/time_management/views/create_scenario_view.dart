@@ -4,9 +4,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solducci/blocs/time_management/time_management_bloc.dart';
 import 'package:solducci/blocs/time_management/time_management_event.dart';
-import 'package:solducci/features/time_management/utils/context_target_helper.dart';
 import 'package:solducci/models/time_scenario.dart';
-import 'package:solducci/service/time_management_service.dart';
 import 'package:uuid/uuid.dart';
 
 class CreateScenarioView extends StatefulWidget {
@@ -29,20 +27,13 @@ class _CreateScenarioViewState extends State<CreateScenarioView> {
     {'value': 'availability', 'label': 'Disponibilità (Radar)'},
   ];
 
-  Future<void> _submit() async {
+  void _submit() {
     if (_formKey.currentState!.validate()) {
       _formKey.currentState!.save();
-
-      final target = await resolveScenarioCreationTarget(
-        context,
-        title: 'Nuovo Scenario',
-        subtitle: 'Scegli in quale contesto creare questo scenario',
-      );
-      if (target == null || !mounted) return;
-
+      
       final newScenario = TimeScenario(
         id: const Uuid().v4(),
-        documentId: const Uuid().v4(),
+        documentId: const Uuid().v4(), // Simplified
         scenarioType: _scenarioType,
         startDate: _targetDate ?? DateTime.now(),
         metadata: {'title': _title},
@@ -50,23 +41,8 @@ class _CreateScenarioViewState extends State<CreateScenarioView> {
         updatedAt: DateTime.now(),
       );
 
-      final bloc = context.read<TimeManagementBloc?>();
-      if (bloc != null) {
-        bloc.add(
-          CreateTimeScenarioRequested(
-            newScenario,
-            targetUserId: target.userId,
-            targetGroupId: target.groupId,
-          ),
-        );
-      } else {
-        await TimeManagementService().createTimeScenario(
-          newScenario,
-          targetUserId: target.userId,
-          targetGroupId: target.groupId,
-        );
-      }
-      if (mounted) context.pop();
+      context.read<TimeManagementBloc>().add(CreateTimeScenarioRequested(newScenario));
+      context.pop();
     }
   }
 

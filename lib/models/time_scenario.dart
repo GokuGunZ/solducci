@@ -14,8 +14,6 @@ class TimeScenario {
 
   String get title => metadata['title'] as String? ?? 'Senza Titolo';
   DateTime? get targetDate => startDate;
-  String? get ghostPantryDocumentId => metadata['ghost_pantry_document_id'] as String?;
-  bool get ghostPantryEnabled => metadata['ghost_pantry_enabled'] as bool? ?? false;
 
   TimeScenario({
     required this.id,
@@ -30,34 +28,6 @@ class TimeScenario {
     required this.createdAt,
     required this.updatedAt,
   });
-
-  TimeScenario copyWith({
-    String? id,
-    String? documentId,
-    String? scenarioType,
-    DateTime? startDate,
-    DateTime? endDate,
-    String? location,
-    Map<String, dynamic>? visibilityScope,
-    bool? hasCountdown,
-    Map<String, dynamic>? metadata,
-    DateTime? createdAt,
-    DateTime? updatedAt,
-  }) {
-    return TimeScenario(
-      id: id ?? this.id,
-      documentId: documentId ?? this.documentId,
-      scenarioType: scenarioType ?? this.scenarioType,
-      startDate: startDate ?? this.startDate,
-      endDate: endDate ?? this.endDate,
-      location: location ?? this.location,
-      visibilityScope: visibilityScope ?? this.visibilityScope,
-      hasCountdown: hasCountdown ?? this.hasCountdown,
-      metadata: metadata ?? this.metadata,
-      createdAt: createdAt ?? this.createdAt,
-      updatedAt: updatedAt ?? this.updatedAt,
-    );
-  }
 
   factory TimeScenario.fromMap(Map<String, dynamic> map) {
     return TimeScenario(
@@ -142,24 +112,6 @@ class TimePoll {
     required this.updatedAt,
   });
 
-  TimePoll copyWith({
-    String? id,
-    String? documentId,
-    String? title,
-    bool? isClosed,
-    DateTime? createdAt,
-    DateTime? updatedAt,
-  }) {
-    return TimePoll(
-      id: id ?? this.id,
-      documentId: documentId ?? this.documentId,
-      title: title ?? this.title,
-      isClosed: isClosed ?? this.isClosed,
-      createdAt: createdAt ?? this.createdAt,
-      updatedAt: updatedAt ?? this.updatedAt,
-    );
-  }
-
   factory TimePoll.fromMap(Map<String, dynamic> map) {
     return TimePoll(
       id: map['id'] as String,
@@ -186,7 +138,6 @@ class TimePollOption {
   final String pollId;
   final DateTime proposedStartTime;
   final DateTime? proposedEndTime;
-  final String? label;
   final DateTime createdAt;
 
   TimePollOption({
@@ -194,7 +145,6 @@ class TimePollOption {
     required this.pollId,
     required this.proposedStartTime,
     this.proposedEndTime,
-    this.label,
     required this.createdAt,
   });
 
@@ -204,7 +154,6 @@ class TimePollOption {
       pollId: map['poll_id'] as String,
       proposedStartTime: DateTime.parse(map['proposed_start_time'] as String),
       proposedEndTime: map['proposed_end_time'] != null ? DateTime.parse(map['proposed_end_time'] as String) : null,
-      label: map['label'] as String?,
       createdAt: DateTime.parse(map['created_at'] as String),
     );
   }
@@ -214,7 +163,6 @@ class TimePollOption {
       'poll_id': pollId,
       'proposed_start_time': proposedStartTime.toIso8601String(),
       'proposed_end_time': proposedEndTime?.toIso8601String(),
-      if (label != null) 'label': label,
     };
   }
 }
@@ -243,71 +191,5 @@ class TimePollVote {
       'option_id': optionId,
       'user_id': userId,
     };
-  }
-}
-
-/// Composite read model for rendering a TimePoll with its options and votes
-class TimePollWithOptions {
-  final TimePoll poll;
-  final List<TimePollOption> options;
-  final Map<String, List<TimePollVote>> votesByOptionId;
-
-  const TimePollWithOptions({
-    required this.poll,
-    required this.options,
-    required this.votesByOptionId,
-  });
-
-  int voteCountFor(String optionId) => votesByOptionId[optionId]?.length ?? 0;
-
-  bool hasUserVoted(String optionId, String? userId) {
-    if (userId == null) return false;
-    return votesByOptionId[optionId]?.any((v) => v.userId == userId) ?? false;
-  }
-
-  int get totalVotes =>
-      votesByOptionId.values.fold(0, (sum, votes) => sum + votes.length);
-
-  TimePollOption? get leadingOption {
-    if (options.isEmpty) return null;
-    TimePollOption best = options.first;
-    int bestCount = voteCountFor(best.id);
-    for (final opt in options.skip(1)) {
-      final count = voteCountFor(opt.id);
-      if (count > bestCount) {
-        best = opt;
-        bestCount = count;
-      }
-    }
-    return bestCount > 0 ? best : null;
-  }
-}
-
-/// Lightweight expense item linked to a Trip scenario via expenses.time_scenario_id
-class LinkedScenarioExpense {
-  final String id;
-  final String description;
-  final double amount;
-  final DateTime date;
-  final String? category;
-
-  const LinkedScenarioExpense({
-    required this.id,
-    required this.description,
-    required this.amount,
-    required this.date,
-    this.category,
-  });
-
-  factory LinkedScenarioExpense.fromMap(Map<String, dynamic> map) {
-    final rawAmount = map['money_flow'] ?? map['amount'] ?? 0;
-    final rawDate = map['date'] ?? map['created_at'];
-    return LinkedScenarioExpense(
-      id: map['id'].toString(),
-      description: (map['description'] as String?) ?? 'Spesa',
-      amount: (rawAmount is num) ? rawAmount.toDouble() : double.tryParse(rawAmount.toString()) ?? 0.0,
-      date: rawDate != null ? DateTime.tryParse(rawDate.toString()) ?? DateTime.now() : DateTime.now(),
-      category: map['type'] as String?,
-    );
   }
 }

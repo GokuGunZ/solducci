@@ -5,10 +5,8 @@ import 'package:go_router/go_router.dart';
 import 'package:solducci/blocs/time_management/time_management_bloc.dart';
 import 'package:solducci/blocs/time_management/time_management_event.dart';
 import 'package:solducci/blocs/time_management/time_management_state.dart';
-import 'package:solducci/features/time_management/models/radar_availability.dart';
-import 'package:solducci/features/time_management/widgets/radar_availability_modal.dart';
-import 'package:solducci/features/time_management/widgets/radar_mosaic_tile.dart';
 import 'package:solducci/models/time_scenario.dart';
+import 'package:solducci/service/time_management_service.dart';
 
 class TimeManagementHub extends StatelessWidget {
   const TimeManagementHub({super.key});
@@ -169,7 +167,7 @@ class _TimeManagementHubView extends StatelessWidget {
 
   Widget _buildRadarRow(List<TimeScenario> radarScenarios) {
     return SizedBox(
-      height: 124,
+      height: 120, // Increased height for name text
       child: ListView.builder(
         scrollDirection: Axis.horizontal,
         itemCount: radarScenarios.length + 1,
@@ -181,38 +179,85 @@ class _TimeManagementHubView extends StatelessWidget {
                 context.push('/space/time_management/create/availability');
               },
               child: Container(
-                width: 76,
+                width: 70,
                 margin: const EdgeInsets.only(right: 12),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Container(
-                      width: 68,
-                      height: 68,
+                      width: 66,
+                      height: 66,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         border: Border.all(color: Colors.white30, width: 2),
                       ),
                       child: const Icon(Icons.add, color: Colors.white54),
                     ),
-                    const SizedBox(height: 6),
-                    const Text(
-                      'Nuovo',
-                      style: TextStyle(color: Colors.white54, fontSize: 11),
-                    ),
+                    const SizedBox(height: 4),
+                    const Text('Nuovo', style: TextStyle(color: Colors.white54, fontSize: 10)),
                   ],
                 ),
               ),
             );
           }
-
+          
           final scenario = radarScenarios[index - 1];
-          final radarData = RadarAvailabilityData.fromScenario(scenario);
-          return RadarMosaicTile(
-            data: radarData,
-            onTap: () => showRadarAvailabilityModal(
-              context,
-              data: radarData,
+          return GestureDetector(
+            onTap: () {
+              showDialog(
+                context: context,
+                builder: (context) => AlertDialog(
+                  backgroundColor: const Color(0xFF1E1E1E),
+                  title: Text(scenario.metadata['userName'] as String? ?? 'Utente', style: const TextStyle(color: Colors.white)),
+                  content: const Text('Questa persona è disponibile. Vuoi organizzare qualcosa con lei?', style: TextStyle(color: Colors.white70)),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(context), child: const Text('Annulla', style: TextStyle(color: Colors.white54))),
+                    TextButton(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        context.push('/space/time_management/create/outing');
+                      }, 
+                      child: const Text('Invita', style: TextStyle(color: Color(0xFF6366F1)))
+                    ),
+                  ]
+                ),
+              );
+            },
+            child: Container(
+              width: 70,
+              margin: const EdgeInsets.only(right: 12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                    Container(
+                      width: 66,
+                      height: 66,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: const LinearGradient(
+                          colors: [Color(0xFF8B5CF6), Color(0xFFEC4899)],
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                        ),
+                        border: Border.all(color: Colors.black, width: 3),
+                      ),
+                      child: const Center(
+                        child: CircleAvatar(
+                          radius: 30,
+                          backgroundColor: Colors.transparent,
+                          child: Icon(Icons.person, color: Colors.white), 
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 4),
+                  Text(
+                    scenario.metadata['userName'] as String? ?? 'Utente',
+                    style: const TextStyle(color: Colors.white70, fontSize: 10),
+                    overflow: TextOverflow.ellipsis,
+                    maxLines: 1,
+                  ),
+                ],
+              ),
             ),
           );
         },
@@ -268,34 +313,9 @@ class _TimeManagementHubView extends StatelessWidget {
                   ),
                 ),
                 IconButton(
-                  icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
-                  onPressed: () async {
-                    final confirmed = await showDialog<bool>(
-                      context: context,
-                      builder: (dialogCtx) => AlertDialog(
-                        backgroundColor: const Color(0xFF1E1E1E),
-                        title: const Text('Elimina scenario?', style: TextStyle(color: Colors.white)),
-                        content: Text(
-                          'Vuoi eliminare "${scenario.title}"? Verranno rimossi anche RSVP e sondaggi collegati.',
-                          style: const TextStyle(color: Colors.white70),
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(dialogCtx, false),
-                            child: const Text('Annulla', style: TextStyle(color: Colors.white54)),
-                          ),
-                          TextButton(
-                            onPressed: () => Navigator.pop(dialogCtx, true),
-                            child: const Text('Elimina', style: TextStyle(color: Colors.redAccent)),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (confirmed == true && context.mounted) {
-                      context.read<TimeManagementBloc>().add(
-                        DeleteTimeScenarioRequested(scenario.id),
-                      );
-                    }
+                  icon: const Icon(Icons.delete, color: Colors.redAccent),
+                  onPressed: () {
+                    TimeManagementService().deleteTimeScenario(scenario.id);
                   },
                 ),
               ],

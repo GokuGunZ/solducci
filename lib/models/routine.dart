@@ -37,28 +37,6 @@ class RoutineTemplate with DirectContextBound {
     );
   }
 
-  RoutineTemplate copyWith({
-    String? id,
-    String? userId,
-    String? groupId,
-    String? name,
-    String? description,
-    bool? isActive,
-    DateTime? createdAt,
-    DateTime? updatedAt,
-  }) {
-    return RoutineTemplate(
-      id: id ?? this.id,
-      userId: userId ?? this.userId,
-      groupId: groupId ?? this.groupId,
-      name: name ?? this.name,
-      description: description ?? this.description,
-      isActive: isActive ?? this.isActive,
-      createdAt: createdAt ?? this.createdAt,
-      updatedAt: updatedAt ?? this.updatedAt,
-    );
-  }
-
   Map<String, dynamic> toMap() {
     return {
       if (id.isNotEmpty) 'id': id,
@@ -180,76 +158,5 @@ class RoutineSchedule {
       'override_expiry': overrideExpiry?.toIso8601String().substring(0, 10),
       'updated_at': DateTime.now().toIso8601String(),
     };
-  }
-}
-
-/// Daily check-in record for a [RoutineTemplate] in `public.routine_completions`.
-class RoutineCompletion {
-  final String id;
-  final String routineTemplateId;
-  final String userId;
-  final DateTime completedDate;
-  final DateTime createdAt;
-
-  const RoutineCompletion({
-    required this.id,
-    required this.routineTemplateId,
-    required this.userId,
-    required this.completedDate,
-    required this.createdAt,
-  });
-
-  String get dateKey {
-    final y = completedDate.year.toString().padLeft(4, '0');
-    final m = completedDate.month.toString().padLeft(2, '0');
-    final d = completedDate.day.toString().padLeft(2, '0');
-    return '$y-$m-$d';
-  }
-
-  factory RoutineCompletion.fromMap(Map<String, dynamic> map) {
-    return RoutineCompletion(
-      id: map['id'] as String? ?? '',
-      routineTemplateId: map['routine_template_id'] as String,
-      userId: map['user_id'] as String,
-      completedDate: DateTime.parse(map['completed_date'] as String),
-      createdAt: map['created_at'] != null
-          ? DateTime.parse(map['created_at'] as String)
-          : DateTime.now(),
-    );
-  }
-
-  Map<String, dynamic> toMap() {
-    return {
-      'routine_template_id': routineTemplateId,
-      'user_id': userId,
-      'completed_date': dateKey,
-    };
-  }
-
-  /// Returns the 7 calendar dates ending on [referenceDate] (oldest -> today).
-  static List<DateTime> lastSevenDays(DateTime referenceDate) {
-    final today = DateTime(referenceDate.year, referenceDate.month, referenceDate.day);
-    return List.generate(7, (i) => today.subtract(Duration(days: 6 - i)));
-  }
-
-  /// Calculates consecutive-day streak ending today (or yesterday if today is not yet checked in).
-  static int calculateConsecutiveStreak(
-    Set<String> completedDateKeys,
-    DateTime referenceDate,
-  ) {
-    String keyFor(DateTime d) =>
-        '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
-
-    final today = DateTime(referenceDate.year, referenceDate.month, referenceDate.day);
-    DateTime cursor = completedDateKeys.contains(keyFor(today))
-        ? today
-        : today.subtract(const Duration(days: 1));
-
-    int streak = 0;
-    while (completedDateKeys.contains(keyFor(cursor))) {
-      streak++;
-      cursor = cursor.subtract(const Duration(days: 1));
-    }
-    return streak;
   }
 }

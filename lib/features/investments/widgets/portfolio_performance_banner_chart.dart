@@ -235,12 +235,6 @@ class _PortfolioPerformanceBannerChartState
         onSelectedIndexChanged: (idx) {
           setState(() => _selectedIndex = idx);
         },
-        isZeroCrossing: (prev, curr) {
-          if (prev >= _currentPoints.length || curr >= _currentPoints.length) {
-            return false;
-          }
-          return _currentPoints[prev].pnl * _currentPoints[curr].pnl < 0;
-        },
         onRangeChanged: (start, end) {
           setState(() {
             _rangeStartIndex = start;

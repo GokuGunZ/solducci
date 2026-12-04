@@ -1,12 +1,9 @@
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
-import 'package:go_router/go_router.dart';
-import 'package:solducci/features/time_management/models/radar_availability.dart';
-import 'package:solducci/features/time_management/utils/context_target_helper.dart';
-import 'package:solducci/models/time_scenario.dart';
-import 'package:solducci/service/time_management_service.dart';
 import 'package:solducci/widgets/solducci_app_bar.dart';
+import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
+import 'package:solducci/service/time_management_service.dart';
+import 'package:solducci/models/time_scenario.dart';
 
 class CreateAvailabilityView extends StatefulWidget {
   const CreateAvailabilityView({super.key});
@@ -16,143 +13,54 @@ class CreateAvailabilityView extends StatefulWidget {
 }
 
 class _CreateAvailabilityViewState extends State<CreateAvailabilityView> {
-  final Set<String> _selectedActivities = {'Caffè'};
+  String _selectedActivity = 'Caffè';
   String _selectedTimeframe = 'Ora';
-  TimeOfDay? _customTime;
   bool _isLoading = false;
 
-  static const List<String> _timeframes = [
-    'Ora',
-    'Tra 1 ora',
-    'Stasera',
-    'Domani',
+  final List<Map<String, dynamic>> _activities = [
+    {'label': 'Caffè', 'icon': Icons.local_cafe, 'color': Colors.brown},
+    {'label': 'Birretta', 'icon': Icons.sports_bar, 'color': Colors.amber},
+    {'label': 'Cena', 'icon': Icons.restaurant, 'color': Colors.deepOrange},
+    {'label': 'Gaming', 'icon': Icons.sports_esports, 'color': Colors.deepPurple},
+    {'label': 'Studio', 'icon': Icons.menu_book, 'color': Colors.blueGrey},
+    {'label': 'Passeggiata', 'icon': Icons.directions_walk, 'color': Colors.green},
   ];
 
-  void _toggleActivity(String label) {
-    HapticFeedback.selectionClick();
-    setState(() {
-      if (_selectedActivities.contains(label)) {
-        if (_selectedActivities.length > 1) {
-          _selectedActivities.remove(label);
-        }
-      } else {
-        _selectedActivities.add(label);
-      }
-    });
-  }
-
-  Future<void> _pickCustomTime() async {
-    final picked = await showTimePicker(
-      context: context,
-      initialTime: _customTime ?? TimeOfDay.now(),
-    );
-    if (picked == null || !mounted) return;
-    final formatted =
-        '${picked.hour.toString().padLeft(2, '0')}:${picked.minute.toString().padLeft(2, '0')}';
-    setState(() {
-      _customTime = picked;
-      _selectedTimeframe = formatted;
-    });
-  }
+  final List<String> _timeframes = ['Ora', 'Tra 1 ora', 'Stasera', 'Domani'];
 
   Future<void> _submit() async {
-    if (_selectedActivities.isEmpty) return;
-
-    final target = await resolveScenarioCreationTarget(
-      context,
-      title: 'Nuova Disponibilità',
-      subtitle: 'Scegli in quale contesto condividere il radar',
-    );
-    if (target == null || !mounted) return;
-
     setState(() => _isLoading = true);
 
-    final service = TimeManagementService();
-    final profile = await service.getCurrentUserProfileSummary();
-    final userId = profile?.userId;
-
     DateTime targetDate = DateTime.now();
-    if (_customTime != null) {
-      targetDate = DateTime(
-        targetDate.year,
-        targetDate.month,
-        targetDate.day,
-        _customTime!.hour,
-        _customTime!.minute,
-      );
-    } else if (_selectedTimeframe == 'Tra 1 ora') {
+    if (_selectedTimeframe == 'Tra 1 ora') {
       targetDate = targetDate.add(const Duration(hours: 1));
     } else if (_selectedTimeframe == 'Stasera') {
-      targetDate = DateTime(targetDate.year, targetDate.month, targetDate.day, 21, 0);
+      targetDate = DateTime(targetDate.year, targetDate.month, targetDate.day, 21, 0); // 21:00
     } else if (_selectedTimeframe == 'Domani') {
       targetDate = targetDate.add(const Duration(days: 1));
     }
-
-    final orderedActivities = RadarActivityOption.catalog
-        .map((a) => a.label)
-        .where(_selectedActivities.contains)
-        .toList();
-
-    final initialVotes = <String, List<String>>{
-      for (final act in orderedActivities) act: userId != null ? [userId] : <String>[],
-    };
 
     final scenario = TimeScenario(
       id: const Uuid().v4(),
       documentId: const Uuid().v4(),
       scenarioType: 'availability',
       startDate: targetDate,
-      metadata: {
-        'title': orderedActivities.join(' · '),
-        'activities': orderedActivities,
-        'timeframe_label': _selectedTimeframe,
-        if (userId != null) 'user_id': userId,
-        'userName': profile?.nickname ?? 'Tu',
-        if (profile?.avatarUrl != null) 'userAvatarUrl': profile!.avatarUrl,
-        'activity_votes': initialVotes,
-        'proposed_slots': [
-          {
-            'id': 'initial',
-            'label': _selectedTimeframe,
-            if (userId != null) 'proposed_by': userId,
-            'votes': userId != null ? [userId] : <String>[],
-          },
-        ],
-      },
+      metadata: {'title': _selectedActivity, 'timeframe_label': _selectedTimeframe},
       createdAt: DateTime.now(),
       updatedAt: DateTime.now(),
     );
 
-    try {
-      await service.createTimeScenario(
-        scenario,
-        targetUserId: target.userId,
-        targetGroupId: target.groupId,
-      );
-      if (mounted) context.pop();
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Errore creazione disponibilità: $e')),
-        );
-      }
-    }
+    await TimeManagementService().createTimeScenario(scenario);
+    if (mounted) context.pop();
   }
 
   @override
   Widget build(BuildContext context) {
-    final isCustomSelected = _customTime != null && !_timeframes.contains(_selectedTimeframe);
-
     return Scaffold(
-      backgroundColor: const Color(0xFF09090B),
+      backgroundColor: const Color(0xFF121212),
       appBar: SolducciAppBar(
         backgroundColor: Colors.transparent,
-        elevation: 0,
-        title: const Text(
-          'Disponibilità',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
-        ),
+        title: const Text('Disponibilità', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
         iconTheme: const IconThemeData(color: Colors.white),
       ),
       body: Padding(
@@ -160,41 +68,8 @@ class _CreateAvailabilityViewState extends State<CreateAvailabilityView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              children: [
-                const Expanded(
-                  child: Text(
-                    'A cosa sei aperto?',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF8B5CF6).withOpacity(0.18),
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                  child: Text(
-                    '${_selectedActivities.length} sel.',
-                    style: const TextStyle(
-                      color: Color(0xFFA78BFA),
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            const Text(
-              'Puoi selezionare più attività: verranno mostrate a mosaico nel Radar.',
-              style: TextStyle(color: Colors.white54, fontSize: 13),
-            ),
-            const SizedBox(height: 20),
+            const Text('Cosa ti va di fare?', style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 24),
             GridView.builder(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
@@ -204,121 +79,53 @@ class _CreateAvailabilityViewState extends State<CreateAvailabilityView> {
                 mainAxisSpacing: 12,
                 childAspectRatio: 1,
               ),
-              itemCount: RadarActivityOption.catalog.length,
+              itemCount: _activities.length,
               itemBuilder: (context, index) {
-                final activity = RadarActivityOption.catalog[index];
-                final isSelected = _selectedActivities.contains(activity.label);
-
+                final activity = _activities[index];
+                final isSelected = _selectedActivity == activity['label'];
+                
                 return GestureDetector(
-                  key: Key('radar_act_${activity.label}'),
-                  onTap: () => _toggleActivity(activity.label),
+                  onTap: () => setState(() => _selectedActivity = activity['label']),
                   child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 180),
+                    duration: const Duration(milliseconds: 200),
                     decoration: BoxDecoration(
-                      color: isSelected
-                          ? activity.color.withOpacity(0.24)
-                          : const Color(0xFF141417),
+                      color: isSelected ? activity['color'] : const Color(0xFF1E1E1E),
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
-                        color: isSelected ? activity.color : Colors.white12,
-                        width: isSelected ? 2 : 1,
+                        color: isSelected ? Colors.white : Colors.transparent,
+                        width: 2,
                       ),
                     ),
-                    child: Stack(
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Center(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                activity.icon,
-                                size: 30,
-                                color: isSelected ? activity.color : Colors.white54,
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                activity.label,
-                                style: TextStyle(
-                                  color: isSelected ? Colors.white : Colors.white70,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                        if (isSelected)
-                          Positioned(
-                            top: 6,
-                            right: 6,
-                            child: Icon(
-                              Icons.check_circle,
-                              size: 16,
-                              color: activity.color,
-                            ),
-                          ),
+                        Icon(activity['icon'], size: 32, color: isSelected ? Colors.white : activity['color']),
+                        const SizedBox(height: 8),
+                        Text(activity['label'], style: TextStyle(color: isSelected ? Colors.white : Colors.white70, fontSize: 12, fontWeight: FontWeight.bold)),
                       ],
                     ),
                   ),
                 );
               },
             ),
-            const SizedBox(height: 32),
-            const Text(
-              'Quando?',
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 40),
+            const Text('Quando?', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 16),
             Wrap(
-              spacing: 10,
-              runSpacing: 10,
-              children: [
-                ..._timeframes.map((t) {
-                  final isSelected = _selectedTimeframe == t;
-                  return ChoiceChip(
-                    label: Text(
-                      t,
-                      style: TextStyle(
-                        color: isSelected ? Colors.white : Colors.white70,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    selected: isSelected,
-                    selectedColor: const Color(0xFF8B5CF6),
-                    backgroundColor: const Color(0xFF141417),
-                    onSelected: (bool selected) {
-                      if (selected) {
-                        setState(() {
-                          _selectedTimeframe = t;
-                          _customTime = null;
-                        });
-                      }
-                    },
-                  );
-                }),
-                ActionChip(
-                  avatar: Icon(
-                    Icons.schedule_rounded,
-                    size: 16,
-                    color: isCustomSelected ? Colors.white : const Color(0xFFA78BFA),
-                  ),
-                  label: Text(
-                    isCustomSelected ? _selectedTimeframe : 'Orario preciso',
-                    style: TextStyle(
-                      color: isCustomSelected ? Colors.white : Colors.white70,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  backgroundColor: isCustomSelected
-                      ? const Color(0xFF8B5CF6)
-                      : const Color(0xFF141417),
-                  onPressed: _pickCustomTime,
-                ),
-              ],
+              spacing: 12,
+              runSpacing: 12,
+              children: _timeframes.map((t) {
+                final isSelected = _selectedTimeframe == t;
+                return ChoiceChip(
+                  label: Text(t, style: TextStyle(color: isSelected ? Colors.black : Colors.white, fontWeight: FontWeight.bold)),
+                  selected: isSelected,
+                  selectedColor: const Color(0xFF8B5CF6),
+                  backgroundColor: const Color(0xFF1E1E1E),
+                  onSelected: (bool selected) {
+                    if (selected) setState(() => _selectedTimeframe = t);
+                  },
+                );
+              }).toList(),
             ),
             const Spacer(),
             SizedBox(
@@ -327,28 +134,12 @@ class _CreateAvailabilityViewState extends State<CreateAvailabilityView> {
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF8B5CF6),
                   padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
+                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                 ),
                 onPressed: _isLoading ? null : _submit,
-                child: _isLoading
-                    ? const SizedBox(
-                        width: 20,
-                        height: 20,
-                        child: CircularProgressIndicator(
-                          color: Colors.white,
-                          strokeWidth: 2,
-                        ),
-                      )
-                    : const Text(
-                        'Lancia Segnale',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.bold,
-                          color: Colors.white,
-                        ),
-                      ),
+                child: _isLoading 
+                    ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                    : const Text('Lancia Segnale', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.white)),
               ),
             ),
           ],

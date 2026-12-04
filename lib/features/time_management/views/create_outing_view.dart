@@ -2,7 +2,6 @@ import 'package:solducci/widgets/solducci_app_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:uuid/uuid.dart';
-import 'package:solducci/features/time_management/utils/context_target_helper.dart';
 import 'package:solducci/service/time_management_service.dart';
 import 'package:solducci/models/time_scenario.dart';
 
@@ -33,21 +32,15 @@ class _CreateOutingViewState extends State<CreateOutingView> {
 
   Future<void> _submit() async {
     if (_titleController.text.isEmpty) return;
-
-    final target = await resolveScenarioCreationTarget(
-      context,
-      title: 'Nuova Uscita',
-      subtitle: 'Scegli in quale contesto proporre questa uscita',
-    );
-    if (target == null || !mounted) return;
-
     setState(() => _isLoading = true);
 
+    // In a real app we would create the TimePoll and TimePollOptions here too.
+    // For now we just create the Outing scenario.
     final scenario = TimeScenario(
       id: const Uuid().v4(),
       documentId: const Uuid().v4(),
       scenarioType: 'outing',
-      startDate: DateTime.now().add(const Duration(days: 2)),
+      startDate: DateTime.now().add(const Duration(days: 2)), // Approximation based on timeframe
       metadata: {
         'title': _titleController.text,
         'timeframe': _selectedTimeframe,
@@ -57,22 +50,8 @@ class _CreateOutingViewState extends State<CreateOutingView> {
       updatedAt: DateTime.now(),
     );
 
-    try {
-      await TimeManagementService().createTimeScenario(
-        scenario,
-        targetUserId: target.userId,
-        targetGroupId: target.groupId,
-        initialPollOptions: _pollOptions,
-      );
-      if (mounted) context.pop();
-    } catch (e) {
-      if (mounted) {
-        setState(() => _isLoading = false);
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Errore creazione uscita: $e')),
-        );
-      }
-    }
+    await TimeManagementService().createTimeScenario(scenario);
+    if (mounted) context.pop();
   }
 
   @override
