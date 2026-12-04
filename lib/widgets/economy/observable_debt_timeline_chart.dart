@@ -1,6 +1,5 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
 import 'package:solducci/models/expense.dart';
 import 'package:solducci/models/group.dart';
@@ -9,6 +8,7 @@ import 'package:solducci/service/expense_service.dart';
 import 'package:solducci/service/group_service_cached.dart';
 import 'package:solducci/service/profile_service_cached.dart';
 import 'package:solducci/utils/app_image_helper.dart';
+import 'package:solducci/widgets/charts/solducci_chart_scaffold.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Livelli di zoom discreti della timeline
@@ -80,8 +80,9 @@ class ObservableDebtTimelineChart extends StatefulWidget {
   State<ObservableDebtTimelineChart> createState() => _ObservableDebtTimelineChartState();
 }
 
-class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChart>
-    with SingleTickerProviderStateMixin {
+class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChart> {
+  static const int _maxVisiblePoints = 26;
+
   TimelineZoomLevel _zoomLevel = TimelineZoomLevel.days;
 
   // Cache dei punti per ciascun livello di zoom
@@ -92,28 +93,20 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
   List<GroupMember> _groupMembers = [];
   bool _isLoading = true;
   int? _selectedIndex;
+  int _windowStart = 0;
+  int? _rangeStartIndex;
+  int? _rangeEndIndex;
 
-  // Morphing animation
-  late AnimationController _morphController;
-  late Animation<double> _morphAnimation;
-
-  // Vertical Zoom Carousel
-  bool _isZoomCarouselOpen = false;
-  late FixedExtentScrollController _zoomWheelController;
-  bool _isAnimatingZoomWheel = false;
+  List<ObservableDebtTimelinePoint> get _visiblePoints {
+    if (_currentPoints.length <= _maxVisiblePoints) return _currentPoints;
+    final maxStart = _currentPoints.length - _maxVisiblePoints;
+    final start = _windowStart.clamp(0, maxStart);
+    return _currentPoints.sublist(start, start + _maxVisiblePoints);
+  }
 
   @override
   void initState() {
     super.initState();
-    _zoomWheelController = FixedExtentScrollController(initialItem: _zoomLevel.index);
-    _morphController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 320),
-    );
-    _morphAnimation = CurvedAnimation(
-      parent: _morphController,
-      curve: Curves.easeInOutCubic,
-    );
     _loadGroupAndCompute();
   }
 
@@ -123,13 +116,6 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
     if (oldWidget.expenses != widget.expenses || oldWidget.groupId != widget.groupId) {
       _loadGroupAndCompute();
     }
-  }
-
-  @override
-  void dispose() {
-    _zoomWheelController.dispose();
-    _morphController.dispose();
-    super.dispose();
   }
 
   Future<void> _loadGroupAndCompute() async {
@@ -172,7 +158,9 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
       if (mounted) {
         setState(() {
           _currentPoints = _zoomPoints[_zoomLevel] ?? [];
-          _selectedIndex = _currentPoints.isNotEmpty ? _currentPoints.length - 1 : null;
+          _windowStart = (_currentPoints.length - _maxVisiblePoints).clamp(0, 100000);
+          final vis = _visiblePoints;
+          _selectedIndex = vis.isNotEmpty ? vis.length - 1 : null;
           _isLoading = false;
         });
       }
@@ -374,81 +362,20 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
     return (creditors, debtors);
   }
 
-  void _switchZoom(TimelineZoomLevel newLevel, {bool animateWheel = true}) {
+  void _switchZoom(TimelineZoomLevel newLevel) {
     if (_zoomLevel == newLevel) return;
 
-    HapticFeedback.selectionClick();
     final nextPoints = _zoomPoints[newLevel] ?? [];
 
     setState(() {
       _zoomLevel = newLevel;
       _currentPoints = nextPoints;
-      _selectedIndex = nextPoints.isNotEmpty ? nextPoints.length - 1 : null;
+      _windowStart = (_currentPoints.length - _maxVisiblePoints).clamp(0, 100000);
+      final vis = _visiblePoints;
+      _selectedIndex = vis.isNotEmpty ? vis.length - 1 : null;
+      _rangeStartIndex = null;
+      _rangeEndIndex = null;
     });
-
-    _morphController.forward(from: 0.0);
-
-    if (animateWheel && _zoomWheelController.hasClients) {
-      _isAnimatingZoomWheel = true;
-      _zoomWheelController
-          .animateToItem(
-            newLevel.index,
-            duration: const Duration(milliseconds: 280),
-            curve: Curves.easeOutCubic,
-          )
-          .whenComplete(() {
-        if (mounted) {
-          _isAnimatingZoomWheel = false;
-        }
-      });
-    }
-  }
-
-  bool _zoomTriggeredInGesture = false;
-
-  void _handleScaleStart(ScaleStartDetails details) {
-    _zoomTriggeredInGesture = false;
-  }
-
-  void _handleScaleEnd(ScaleEndDetails details) {
-    _zoomTriggeredInGesture = false;
-  }
-
-  void _handleScaleUpdate(ScaleUpdateDetails details, double width) {
-    if (details.pointerCount >= 2) {
-      if (_zoomTriggeredInGesture) return;
-      final scale = details.scale;
-      if (scale > 1.25) {
-        _zoomTriggeredInGesture = true;
-        if (_zoomLevel == TimelineZoomLevel.months) {
-          _switchZoom(TimelineZoomLevel.weeks);
-        } else if (_zoomLevel == TimelineZoomLevel.weeks) {
-          _switchZoom(TimelineZoomLevel.days);
-        } else if (_zoomLevel == TimelineZoomLevel.days) {
-          _switchZoom(TimelineZoomLevel.transactions);
-        }
-      } else if (scale < 0.80) {
-        _zoomTriggeredInGesture = true;
-        if (_zoomLevel == TimelineZoomLevel.transactions) {
-          _switchZoom(TimelineZoomLevel.days);
-        } else if (_zoomLevel == TimelineZoomLevel.days) {
-          _switchZoom(TimelineZoomLevel.weeks);
-        } else if (_zoomLevel == TimelineZoomLevel.weeks) {
-          _switchZoom(TimelineZoomLevel.months);
-        }
-      }
-    } else {
-      // 1 dito: Pan o Scrubbing puntuale
-      if (_currentPoints.length < 2 || width <= 0) return;
-      final step = width / (_currentPoints.length - 1);
-      final index = (details.localFocalPoint.dx / step).round().clamp(0, _currentPoints.length - 1);
-      if (_selectedIndex != index) {
-        HapticFeedback.selectionClick();
-        setState(() {
-          _selectedIndex = index;
-        });
-      }
-    }
   }
 
   @override
@@ -461,7 +388,8 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
       );
     }
 
-    if (_currentPoints.isEmpty) {
+    final visiblePoints = _visiblePoints;
+    if (visiblePoints.isEmpty) {
       return Container(
         height: 180,
         margin: const EdgeInsets.symmetric(horizontal: 16),
@@ -479,9 +407,9 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
       );
     }
 
-    final selectedPoint = (_selectedIndex != null && _selectedIndex! < _currentPoints.length)
-        ? _currentPoints[_selectedIndex!]
-        : _currentPoints.last;
+    final selectedPoint = (_selectedIndex != null && _selectedIndex! < visiblePoints.length)
+        ? visiblePoints[_selectedIndex!]
+        : visiblePoints.last;
 
     final isCredit = selectedPoint.isCredit;
     final isDebt = selectedPoint.isDebt;
@@ -521,268 +449,213 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
           ),
         ),
 
-        // Banner a tutta ampiezza dello schermo (Full-Width Edge-to-Edge)
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final width = constraints.maxWidth;
-            final stepX = _currentPoints.length > 1 ? width / (_currentPoints.length - 1) : width;
-            final selectedX = (_selectedIndex ?? 0) * stepX;
-
-            return GestureDetector(
-              onTap: () {
-                if (_isZoomCarouselOpen) {
-                  setState(() => _isZoomCarouselOpen = false);
-                }
-              },
-              onScaleStart: _handleScaleStart,
-              onScaleUpdate: (d) => _handleScaleUpdate(d, width),
-              onScaleEnd: _handleScaleEnd,
-              child: Container(
-                width: width,
-                height: bannerHeight,
-                color: const Color(0xFF09090B),
-                child: Stack(
-                  children: [
-                    // 1. Canvas Speculare: Asse Y=0, fasce proporzionali membri e step curve
-                    AnimatedBuilder(
-                      animation: _morphAnimation,
-                      builder: (context, _) {
-                        return CustomPaint(
-                          size: Size(width, bannerHeight),
-                          painter: _SpecularTimelinePainter(
-                            points: _currentPoints,
-                            selectedIndex: _selectedIndex,
-                            selectedPoint: selectedPoint,
-                            morphProgress: _morphAnimation.value,
-                          ),
-                        );
-                      },
-                    ),
-
-                    // 2. Metà Superiore: Avatar Utente Loggato (se in Credito) & Badge Angolo Destro
-                    if (isCredit) ...[
-                      // Avatar Utente (Top-Left, Neon Verde)
-                      Positioned(
-                        top: 14,
-                        left: 14,
-                        child: _buildAvatarWithNeon(
-                          imageUrl: currentUserAvatar,
-                          name: currentUserName,
-                          neonColor: const Color(0xFF10B981),
-                          subtitle: 'In Credito',
-                          isPositive: true,
-                        ),
-                      ),
-                      // Badge Angolo Destro Superiore (FrecciaSu Credito)
-                      Positioned(
-                        top: 14,
-                        right: 14,
-                        child: _buildCornerBadge(
-                          icon: Icons.arrow_upward_rounded,
-                          title: 'CREDITO',
-                          amount: selectedPoint.netBalance,
-                          color: const Color(0xFF10B981),
-                        ),
-                      ),
-                    ],
-
-                    // 3. Metà Inferiore: Avatar Utente Loggato (se in Debito) & Badge Angolo Destro
-                    if (isDebt) ...[
-                      // Avatar Utente (Bottom-Left, Neon Rosso)
-                      Positioned(
-                        bottom: 14,
-                        left: 14,
-                        child: _buildAvatarWithNeon(
-                          imageUrl: currentUserAvatar,
-                          name: currentUserName,
-                          neonColor: const Color(0xFFEF4444),
-                          subtitle: 'In Debito',
-                          isPositive: false,
-                        ),
-                      ),
-                      // Badge Angolo Destro Inferiore (sopra al selettore zoom fisso)
-                      Positioned(
-                        bottom: 48,
-                        right: 14,
-                        child: _buildCornerBadge(
-                          icon: Icons.arrow_downward_rounded,
-                          title: 'DEBITO',
-                          amount: selectedPoint.netBalance.abs(),
-                          color: const Color(0xFFEF4444),
-                        ),
-                      ),
-                    ],
-
-                    // 4. Se in Pareggio esatto (Net balance = 0)
-                    if (selectedPoint.isSettled) ...[
-                      Positioned(
-                        top: 14,
-                        right: 14,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withOpacity(0.08),
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: Colors.white24),
-                          ),
-                          child: const Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Icon(Icons.balance_rounded, size: 14, color: Colors.white70),
-                              SizedBox(width: 5),
-                              Text(
-                                'In Pareggio (0.00 €)',
-                                style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ],
-
-                    // 5. Overlay Membri nella Metà Superiore (Creditori)
-                    _buildUpperHalfMembersOverlay(
-                      width: width,
-                      height: bannerHeight,
-                      selectedPoint: selectedPoint,
-                      isCredit: isCredit,
-                    ),
-
-                    // 6. Overlay Membri nella Metà Inferiore (Debitori)
-                    _buildLowerHalfMembersOverlay(
-                      width: width,
-                      height: bannerHeight,
-                      selectedPoint: selectedPoint,
-                      isDebt: isDebt,
-                    ),
-
-                    // 7. Chip fluttuante posizionata sul punto selezionato
-                    _buildSelectedPointFloatingChip(
-                      width: width,
-                      height: bannerHeight,
-                      selectedX: selectedX,
-                      selectedPoint: selectedPoint,
-                    ),
-
-                    // 8. Selettore Zoom Verticale in basso a destra (fisso, trasparente, merged)
-                    Positioned(
-                      bottom: 12,
-                      right: 14,
-                      child: _buildZoomCarouselOverlay(),
-                    ),
-                  ],
-                ),
+        // Banner a tutta ampiezza dello schermo con SolducciChartScaffold v2
+        SolducciChartScaffold(
+          height: bannerHeight,
+          pointCount: visiblePoints.length,
+          totalPointCount: _currentPoints.length,
+          windowStart: _windowStart,
+          selectedIndex: _selectedIndex,
+          accentColor: const Color(0xFF10B981),
+          zoomLabels: TimelineZoomLevel.values.map((e) => e.label).toList(),
+          zoomIndex: _zoomLevel.index,
+          onWindowStartChanged: (next) {
+            setState(() {
+              _windowStart = next;
+              _rangeStartIndex = null;
+              _rangeEndIndex = null;
+              final visLen = _visiblePoints.length;
+              if (visLen > 0) {
+                _selectedIndex = (_selectedIndex ?? visLen - 1).clamp(0, visLen - 1);
+              }
+            });
+          },
+          isZeroCrossing: (prev, curr) {
+            if (prev >= visiblePoints.length || curr >= visiblePoints.length) {
+              return false;
+            }
+            return visiblePoints[prev].netBalance * visiblePoints[curr].netBalance < 0;
+          },
+          onSelectedIndexChanged: (idx) {
+            setState(() => _selectedIndex = idx);
+          },
+          onRangeChanged: (start, end) {
+            setState(() {
+              _rangeStartIndex = start;
+              _rangeEndIndex = end;
+            });
+          },
+          onZoomIndexChanged: (idx) {
+            _switchZoom(TimelineZoomLevel.values[idx]);
+          },
+          canvasBuilder: (context, width, morphValue) {
+            return CustomPaint(
+              size: Size(width, bannerHeight),
+              painter: _SpecularTimelinePainter(
+                points: visiblePoints,
+                selectedIndex: _selectedIndex,
+                selectedPoint: selectedPoint,
+                rangeStartIndex: _rangeStartIndex,
+                rangeEndIndex: _rangeEndIndex,
+                morphProgress: morphValue,
               ),
             );
+          },
+          overlayBuilder: (context, width) {
+            final stepX = visiblePoints.length > 1
+                ? width / (visiblePoints.length - 1)
+                : width;
+            final selectedX = (_selectedIndex ?? 0) * stepX;
+
+            final hasRange = _rangeStartIndex != null &&
+                _rangeEndIndex != null &&
+                _rangeEndIndex! < visiblePoints.length;
+            final rangeDelta = hasRange
+                ? (visiblePoints[_rangeEndIndex!].netBalance -
+                    visiblePoints[_rangeStartIndex!].netBalance)
+                : 0.0;
+
+            return [
+              // Metà Superiore: Avatar Utente Loggato (se in Credito) & Badge Angolo Destro
+              if (isCredit) ...[
+                Positioned(
+                  top: 14,
+                  left: 14,
+                  child: _buildAvatarWithNeon(
+                    imageUrl: currentUserAvatar,
+                    name: currentUserName,
+                    neonColor: const Color(0xFF10B981),
+                    subtitle: 'In Credito',
+                    isPositive: true,
+                  ),
+                ),
+                Positioned(
+                  top: 14,
+                  right: 14,
+                  child: _buildCornerBadge(
+                    icon: Icons.arrow_upward_rounded,
+                    title: 'CREDITO',
+                    amount: selectedPoint.netBalance,
+                    color: const Color(0xFF10B981),
+                  ),
+                ),
+              ],
+
+              // Metà Inferiore: Avatar Utente Loggato (se in Debito) & Badge Angolo Destro
+              if (isDebt) ...[
+                Positioned(
+                  bottom: _currentPoints.length > visiblePoints.length ? 30 : 14,
+                  left: 14,
+                  child: _buildAvatarWithNeon(
+                    imageUrl: currentUserAvatar,
+                    name: currentUserName,
+                    neonColor: const Color(0xFFEF4444),
+                    subtitle: 'In Debito',
+                    isPositive: false,
+                  ),
+                ),
+                Positioned(
+                  bottom: 48,
+                  right: 14,
+                  child: _buildCornerBadge(
+                    icon: Icons.arrow_downward_rounded,
+                    title: 'DEBITO',
+                    amount: selectedPoint.netBalance.abs(),
+                    color: const Color(0xFFEF4444),
+                  ),
+                ),
+              ],
+
+              // Pareggio esatto (Net balance = 0)
+              if (selectedPoint.isSettled)
+                Positioned(
+                  top: 14,
+                  right: 14,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: Colors.white24),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.balance_rounded, size: 14, color: Colors.white70),
+                        SizedBox(width: 5),
+                        Text(
+                          'In Pareggio (0.00 €)',
+                          style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+              // Overlay Membri nella Metà Superiore (Creditori)
+              _buildUpperHalfMembersOverlay(
+                width: width,
+                height: bannerHeight,
+                selectedPoint: selectedPoint,
+                isCredit: isCredit,
+              ),
+
+              // Overlay Membri nella Metà Inferiore (Debitori)
+              _buildLowerHalfMembersOverlay(
+                width: width,
+                height: bannerHeight,
+                selectedPoint: selectedPoint,
+                isDebt: isDebt,
+              ),
+
+              // Chip fluttuante sul punto selezionato
+              _buildSelectedPointFloatingChip(
+                width: width,
+                height: bannerHeight,
+                selectedX: selectedX,
+                selectedPoint: selectedPoint,
+              ),
+
+              // Dual-Finger Range Compare Pill
+              if (hasRange)
+                Positioned(
+                  top: 54,
+                  left: 16,
+                  right: 16,
+                  child: Center(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1E1E24).withValues(alpha: 0.94),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: const Color(0xFF8B5CF6).withValues(alpha: 0.65),
+                        ),
+                        boxShadow: [
+                          BoxShadow(
+                            color: const Color(0xFF8B5CF6).withValues(alpha: 0.25),
+                            blurRadius: 12,
+                          ),
+                        ],
+                      ),
+                      child: Text(
+                        '${DateFormat('dd MMM').format(visiblePoints[_rangeStartIndex!].date)} → ${DateFormat('dd MMM').format(visiblePoints[_rangeEndIndex!].date)}: ${rangeDelta >= 0 ? '+' : ''}${rangeDelta.toStringAsFixed(2)} €',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.bold,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ];
           },
         ),
 
         // Dettaglio contestuale giorno / transazioni in basso
         _buildBottomContextPanel(selectedPoint),
       ],
-    );
-  }
-
-  /// Carosello verticale trasparente e fuso nella UI per lo zoom in basso a destra
-  Widget _buildZoomCarouselOverlay() {
-    const double itemExtent = 30.0;
-    final double targetHeight = _isZoomCarouselOpen ? 124.0 : itemExtent;
-
-    final wheel = ListWheelScrollView.useDelegate(
-      controller: _zoomWheelController,
-      itemExtent: itemExtent,
-      diameterRatio: 1.35,
-      perspective: 0.004,
-      physics: _isZoomCarouselOpen
-          ? const FixedExtentScrollPhysics()
-          : const NeverScrollableScrollPhysics(),
-      onSelectedItemChanged: (index) {
-        if (_isAnimatingZoomWheel) return;
-        final lvl = TimelineZoomLevel.values[index];
-        _switchZoom(lvl, animateWheel: false);
-      },
-      childDelegate: ListWheelChildBuilderDelegate(
-        childCount: TimelineZoomLevel.values.length,
-        builder: (context, index) {
-          final lvl = TimelineZoomLevel.values[index];
-          final isSel = lvl == _zoomLevel;
-
-          return GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onTap: () {
-              if (!_isZoomCarouselOpen) {
-                HapticFeedback.selectionClick();
-                setState(() => _isZoomCarouselOpen = true);
-              } else {
-                if (lvl != _zoomLevel) {
-                  _switchZoom(lvl);
-                }
-                setState(() => _isZoomCarouselOpen = false);
-              }
-            },
-            child: SizedBox(
-              height: itemExtent,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    lvl.label,
-                    style: TextStyle(
-                      color: isSel
-                          ? const Color(0xFF10B981)
-                          : Colors.white.withValues(alpha: 0.55),
-                      fontSize: isSel ? 12.5 : 11.5,
-                      fontWeight: isSel ? FontWeight.bold : FontWeight.w500,
-                      letterSpacing: 0.3,
-                      shadows: const [
-                        Shadow(color: Colors.black87, blurRadius: 6),
-                      ],
-                    ),
-                  ),
-                  if (isSel) ...[
-                    const SizedBox(width: 4),
-                    Icon(
-                      _isZoomCarouselOpen
-                          ? Icons.unfold_less_rounded
-                          : Icons.unfold_more_rounded,
-                      size: 14,
-                      color: const Color(0xFF10B981).withValues(alpha: 0.85),
-                    ),
-                  ] else
-                    const SizedBox(width: 18),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 240),
-      curve: Curves.easeOutCubic,
-      width: 142,
-      height: targetHeight,
-      clipBehavior: Clip.hardEdge,
-      decoration: const BoxDecoration(color: Colors.transparent),
-      child: _isZoomCarouselOpen
-          ? ShaderMask(
-              shaderCallback: (bounds) => const LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.transparent,
-                  Colors.white,
-                  Colors.white,
-                  Colors.transparent,
-                ],
-                stops: [0.0, 0.22, 0.78, 1.0],
-              ).createShader(bounds),
-              blendMode: BlendMode.dstIn,
-              child: wheel,
-            )
-          : wheel,
     );
   }
 
@@ -1051,7 +924,7 @@ class _ObservableDebtTimelineChartState extends State<ObservableDebtTimelineChar
 
   double _calculateMaxScale() {
     double maxVal = 1.0;
-    for (final p in _currentPoints) {
+    for (final p in _visiblePoints) {
       if (p.netBalance.abs() > maxVal) maxVal = p.netBalance.abs();
     }
     return maxVal * 1.15;
@@ -1130,12 +1003,16 @@ class _SpecularTimelinePainter extends CustomPainter {
   final List<ObservableDebtTimelinePoint> points;
   final int? selectedIndex;
   final ObservableDebtTimelinePoint selectedPoint;
+  final int? rangeStartIndex;
+  final int? rangeEndIndex;
   final double morphProgress;
 
   _SpecularTimelinePainter({
     required this.points,
     required this.selectedIndex,
     required this.selectedPoint,
+    this.rangeStartIndex,
+    this.rangeEndIndex,
     required this.morphProgress,
   });
 
@@ -1155,11 +1032,22 @@ class _SpecularTimelinePainter extends CustomPainter {
     final stepX = points.length > 1 ? size.width / (points.length - 1) : size.width;
 
     double getY(double balance) {
+      final scaleFactor = 0.25 + 0.75 * morphProgress;
       if (balance >= 0) {
-        return centerY - (balance / maxScale) * (centerY - 36);
+        return centerY - (balance / maxScale) * (centerY - 36) * scaleFactor;
       } else {
-        return centerY + (balance.abs() / maxScale) * (centerY - 36);
+        return centerY + (balance.abs() / maxScale) * (centerY - 36) * scaleFactor;
       }
+    }
+
+    // 1b. Highlight 2-finger Range Compare band
+    if (rangeStartIndex != null && rangeEndIndex != null) {
+      final x1 = rangeStartIndex! * stepX;
+      final x2 = rangeEndIndex! * stepX;
+      canvas.drawRect(
+        Rect.fromLTRB(x1, 0, x2, size.height),
+        Paint()..color = const Color(0xFF8B5CF6).withValues(alpha: 0.14),
+      );
     }
 
     // 2. Disegna le fasce proporzionali dello sfondo nella metà opposta
@@ -1362,6 +1250,8 @@ class _SpecularTimelinePainter extends CustomPainter {
     return oldDelegate.points != points ||
         oldDelegate.selectedIndex != selectedIndex ||
         oldDelegate.selectedPoint != selectedPoint ||
+        oldDelegate.rangeStartIndex != rangeStartIndex ||
+        oldDelegate.rangeEndIndex != rangeEndIndex ||
         oldDelegate.morphProgress != morphProgress;
   }
 }
