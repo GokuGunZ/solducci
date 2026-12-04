@@ -26,6 +26,18 @@ void main() {
     await initializeDateFormatting('it_IT', null);
     registerFallbackValue(const UpdateRsvpRequested('attending'));
     registerFallbackValue(const TogglePollVoteRequested('opt-1'));
+    registerFallbackValue(
+      UpdateScenarioRequested(
+        TimeScenario(
+          id: 'fallback',
+          documentId: 'doc-fallback',
+          scenarioType: 'event',
+          startDate: DateTime(2026, 12, 1),
+          createdAt: DateTime(2026, 12, 1),
+          updatedAt: DateTime(2026, 12, 1),
+        ),
+      ),
+    );
   });
 
   final now = DateTime.utc(2026, 12, 20, 19, 0);
@@ -86,6 +98,17 @@ void main() {
     await tester.tap(find.byKey(const Key('rsvp_btn_attending')));
     await tester.pump();
     verify(() => bloc.add(const UpdateRsvpRequested('attending'))).called(1);
+
+    // Open edit sheet via AppBar edit icon and save updated title
+    await tester.tap(find.byKey(const Key('edit_scenario_appbar_btn')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const Key('edit_scenario_title_field')),
+      'Capodanno a Firenze',
+    );
+    await tester.tap(find.byKey(const Key('edit_scenario_save_btn')));
+    await tester.pumpAndSettle();
+    verify(() => bloc.add(any(that: isA<UpdateScenarioRequested>()))).called(1);
   });
 
   testWidgets('EventDetailView renders graceful fallback when scenario is not found',

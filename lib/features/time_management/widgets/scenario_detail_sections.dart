@@ -9,6 +9,7 @@ class ScenarioHeaderCard extends StatelessWidget {
   final Color accentColor;
   final String typeLabel;
   final IconData icon;
+  final VoidCallback? onEditTap;
 
   const ScenarioHeaderCard({
     super.key,
@@ -16,6 +17,7 @@ class ScenarioHeaderCard extends StatelessWidget {
     required this.accentColor,
     required this.typeLabel,
     required this.icon,
+    this.onEditTap,
   });
 
   @override
@@ -29,13 +31,16 @@ class ScenarioHeaderCard extends StatelessWidget {
     final daysLeft = scenario.startDate.difference(DateTime.now()).inDays;
     final showCountdown = scenario.hasCountdown && daysLeft >= 0;
 
-    return Container(
-      padding: const EdgeInsets.all(20),
-      decoration: BoxDecoration(
-        color: const Color(0xFF141417),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: accentColor.withOpacity(0.35), width: 1.2),
-      ),
+    return InkWell(
+      onTap: onEditTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        padding: const EdgeInsets.all(20),
+        decoration: BoxDecoration(
+          color: const Color(0xFF141417),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: accentColor.withOpacity(0.35), width: 1.2),
+        ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -122,6 +127,7 @@ class ScenarioHeaderCard extends StatelessWidget {
             ),
           ],
         ],
+      ),
       ),
     );
   }

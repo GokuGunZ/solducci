@@ -93,6 +93,14 @@ class OpenOrCreateGhostPantryRequested extends ScenarioDetailEvent {
   const OpenOrCreateGhostPantryRequested();
 }
 
+class UpdateScenarioRequested extends ScenarioDetailEvent {
+  final TimeScenario scenario;
+  const UpdateScenarioRequested(this.scenario);
+
+  @override
+  List<Object?> get props => [scenario];
+}
+
 class DeleteCurrentScenarioRequested extends ScenarioDetailEvent {
   const DeleteCurrentScenarioRequested();
 }
@@ -227,6 +235,7 @@ class ScenarioDetailBloc extends Bloc<ScenarioDetailEvent, ScenarioDetailState> 
     on<TogglePollVoteRequested>(_onTogglePollVote);
     on<ClosePollRequested>(_onClosePoll);
     on<OpenOrCreateGhostPantryRequested>(_onOpenOrCreateGhostPantry);
+    on<UpdateScenarioRequested>(_onUpdateScenario);
     on<DeleteCurrentScenarioRequested>(_onDeleteScenario);
   }
 
@@ -413,6 +422,28 @@ class ScenarioDetailBloc extends Bloc<ScenarioDetailEvent, ScenarioDetailState> 
       final after = state;
       if (after is ScenarioDetailLoaded) {
         emit(after.copyWith(isActionBusy: false, openedGhostPantryDocId: pantryDocId));
+      }
+    } catch (e) {
+      final after = state;
+      if (after is ScenarioDetailLoaded) {
+        emit(after.copyWith(isActionBusy: false, actionError: e.toString()));
+      }
+    }
+  }
+
+  Future<void> _onUpdateScenario(
+    UpdateScenarioRequested event,
+    Emitter<ScenarioDetailState> emit,
+  ) async {
+    final current = state;
+    if (current is! ScenarioDetailLoaded) return;
+
+    emit(current.copyWith(isActionBusy: true, clearActionError: true));
+    try {
+      await _service.updateTimeScenario(event.scenario);
+      final after = state;
+      if (after is ScenarioDetailLoaded) {
+        emit(after.copyWith(scenario: event.scenario, isActionBusy: false));
       }
     } catch (e) {
       final after = state;

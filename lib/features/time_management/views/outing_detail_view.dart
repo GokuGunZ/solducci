@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:intl/intl.dart';
 import 'package:solducci/blocs/time_management/scenario_detail_bloc.dart';
+import 'package:solducci/features/time_management/widgets/edit_scenario_sheet.dart';
 import 'package:solducci/features/time_management/widgets/scenario_detail_sections.dart';
 import 'package:solducci/models/time_scenario.dart';
 import 'package:solducci/widgets/solducci_app_bar.dart';
@@ -64,6 +65,21 @@ class _OutingDetailBody extends StatelessWidget {
             actions: [
               if (loaded != null)
                 IconButton(
+                  key: const Key('edit_scenario_appbar_btn'),
+                  tooltip: 'Modifica uscita',
+                  icon: const Icon(Icons.edit_outlined, color: Colors.white70),
+                  onPressed: loaded.isActionBusy
+                      ? null
+                      : () => showEditScenarioSheet(
+                            context,
+                            scenario: loaded.scenario,
+                            onSave: (updated) => context
+                                .read<ScenarioDetailBloc>()
+                                .add(UpdateScenarioRequested(updated)),
+                          ),
+                ),
+              if (loaded != null)
+                IconButton(
                   icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
                   onPressed: loaded.isActionBusy
                       ? null
@@ -114,6 +130,13 @@ class _OutingDetailBody extends StatelessWidget {
           accentColor: const Color(0xFFF43F5E),
           typeLabel: 'Uscita',
           icon: Icons.local_bar_rounded,
+          onEditTap: () => showEditScenarioSheet(
+            context,
+            scenario: loaded.scenario,
+            onSave: (updated) => context
+                .read<ScenarioDetailBloc>()
+                .add(UpdateScenarioRequested(updated)),
+          ),
         ),
         const SizedBox(height: 16),
         _buildPollsSection(context, loaded),

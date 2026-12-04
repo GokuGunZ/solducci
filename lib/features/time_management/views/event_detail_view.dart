@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:solducci/blocs/time_management/scenario_detail_bloc.dart';
+import 'package:solducci/features/time_management/widgets/edit_scenario_sheet.dart';
 import 'package:solducci/features/time_management/widgets/scenario_detail_sections.dart';
 import 'package:solducci/widgets/solducci_app_bar.dart';
 
@@ -61,6 +62,21 @@ class _EventDetailBody extends StatelessWidget {
             actions: [
               if (loaded != null)
                 IconButton(
+                  key: const Key('edit_scenario_appbar_btn'),
+                  tooltip: 'Modifica evento',
+                  icon: const Icon(Icons.edit_outlined, color: Colors.white70),
+                  onPressed: loaded.isActionBusy
+                      ? null
+                      : () => showEditScenarioSheet(
+                            context,
+                            scenario: loaded.scenario,
+                            onSave: (updated) => context
+                                .read<ScenarioDetailBloc>()
+                                .add(UpdateScenarioRequested(updated)),
+                          ),
+                ),
+              if (loaded != null)
+                IconButton(
                   icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
                   onPressed: loaded.isActionBusy
                       ? null
@@ -111,6 +127,13 @@ class _EventDetailBody extends StatelessWidget {
           accentColor: const Color(0xFF10B981),
           typeLabel: 'Evento',
           icon: Icons.event_rounded,
+          onEditTap: () => showEditScenarioSheet(
+            context,
+            scenario: loaded.scenario,
+            onSave: (updated) => context
+                .read<ScenarioDetailBloc>()
+                .add(UpdateScenarioRequested(updated)),
+          ),
         ),
         const SizedBox(height: 16),
         ScenarioRsvpSection(
