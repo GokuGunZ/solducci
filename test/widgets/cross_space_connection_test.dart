@@ -22,16 +22,27 @@ void main() {
   });
 
   group('Cross-Space data contracts (Track C)', () {
-    test('SpaceOrigin.forTimeScenario builds canonical virtual path', () {
-      final origin = SpaceOrigin.forTimeScenario(
+    test('SpaceOrigin.forTimeScenario builds Unix nested folder paths for Viaggi, Serate, Evento', () {
+      final tripOrigin = SpaceOrigin.forTimeScenario(
         sourceDocumentId: 'doc-trip-1',
         scenarioType: 'trip',
         scenarioTitle: 'Lisbona',
       );
+      final outingOrigin = SpaceOrigin.forTimeScenario(
+        sourceDocumentId: 'doc-out-1',
+        scenarioType: 'outing',
+        scenarioTitle: 'Aperitivo Navigli',
+      );
+      final eventOrigin = SpaceOrigin.forTimeScenario(
+        sourceDocumentId: 'doc-evt-1',
+        scenarioType: 'event',
+        scenarioTitle: 'Festa',
+      );
 
-      expect(origin.virtualPath, 'Time Management > Viaggi > Lisbona');
-      expect(origin.sourceCategory, 'Viaggi');
-      expect(origin.toMap()['source_document_id'], 'doc-trip-1');
+      expect(tripOrigin.folderPath, 'Time Management/Viaggi/Lisbona');
+      expect(outingOrigin.folderPath, 'Time Management/Serate/Aperitivo Navigli');
+      expect(eventOrigin.folderPath, 'Time Management/Evento/Festa');
+      expect(tripOrigin.pathSegments, ['Time Management', 'Viaggi', 'Lisbona']);
     });
 
     test('LinkedSpaceDocument.fromDocumentRow parses space_origin and detailRoute', () {
@@ -55,7 +66,8 @@ void main() {
       expect(doc, isNotNull);
       expect(doc!.spaceType, SolducciSpaceType.notes);
       expect(doc.detailRoute, '/space/notes/detail/note-42');
-      expect(doc.origin.virtualPath, 'Time Management > Viaggi > Lisbona');
+      // Legacy `>` paths normalize cleanly to Unix `/` folder paths
+      expect(doc.origin.folderPath, 'Time Management/Viaggi/Lisbona');
     });
 
     test('CrossSpaceLinkService groups by virtualPath and SpaceType', () {
@@ -81,7 +93,10 @@ void main() {
       );
 
       final byPath = CrossSpaceLinkService.groupByVirtualPath([note, task]);
-      expect(byPath['Time Management > Viaggi > Lisbona']?.length, 2);
+      expect(byPath['Time Management/Viaggi/Lisbona']?.length, 2);
+
+      final tree = CrossSpaceLinkService.buildNestedFolderTree([note, task]);
+      expect(tree['Time Management']?['Viaggi']?['Lisbona']?.length, 2);
 
       final bySpace = CrossSpaceLinkService.groupBySpaceType([note, task]);
       expect(bySpace[SolducciSpaceType.notes]?.length, 1);
@@ -171,7 +186,9 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(SpaceRingIcon), findsOneWidget);
-      expect(find.text('Time Management > Viaggi > Lisbona'), findsOneWidget);
+      expect(find.text('Time Management'), findsOneWidget);
+      expect(find.text('Viaggi'), findsOneWidget);
+      expect(find.text('Lisbona'), findsOneWidget);
       expect(find.text('Check-in volo'), findsOneWidget);
     });
   });

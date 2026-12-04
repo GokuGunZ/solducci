@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:async/async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:solducci/core/context/context_query_specification.dart';
+import 'package:solducci/features/time_management/models/radar_availability.dart';
 import 'package:solducci/models/focus_session.dart';
 import 'package:solducci/models/routine.dart';
 import 'package:solducci/models/time_scenario.dart';
@@ -266,6 +267,59 @@ class TimeManagementService {
 
     _triggerRefresh();
     return created;
+  }
+
+  /// Fetches the current authenticated user's profile nickname and avatar_url.
+  Future<({String userId, String nickname, String? avatarUrl})?>
+      getCurrentUserProfileSummary() async {
+    final user = _supabase.auth.currentUser;
+    if (user == null) return null;
+    try {
+      final profile = await _supabase
+          .from('profiles')
+          .select('nickname, email, avatar_url')
+          .eq('id', user.id)
+          .maybeSingle();
+      final nick = (profile?['nickname'] as String?)?.trim();
+      final email = (profile?['email'] as String?)?.trim() ?? user.email;
+      final displayName = (nick != null && nick.isNotEmpty)
+          ? nick
+          : ((email != null && email.contains('@'))
+              ? email.split('@').first
+              : 'Tu');
+      return (
+        userId: user.id,
+        nickname: displayName,
+        avatarUrl: profile?['avatar_url'] as String?,
+      );
+    } catch (_) {
+      return (userId: user.id, nickname: 'Tu', avatarUrl: null);
+    }
+  }
+
+  /// Persists a user's activity votes and selected/proposed time slot on a Radar scenario.
+  Future<TimeScenario> submitRadarResponse({
+    required TimeScenario scenario,
+    required Set<String> selectedActivities,
+    String? selectedSlotId,
+    String? newProposedSlotLabel,
+  }) async {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null) {
+      throw StateError('User must be authenticated to respond to a Radar slot.');
+    }
+
+    final radar = RadarAvailabilityData.fromScenario(scenario);
+    final updatedMetadata = radar.applyUserResponse(
+      userId: userId,
+      selectedActivities: selectedActivities,
+      selectedSlotId: selectedSlotId,
+      newProposedSlotLabel: newProposedSlotLabel,
+    );
+
+    final updatedScenario = scenario.copyWith(metadata: updatedMetadata);
+    await updateTimeScenario(updatedScenario);
+    return updatedScenario;
   }
 
   /// Update Time Scenario and touch parent Document so streams re-emit.

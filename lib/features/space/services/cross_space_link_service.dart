@@ -59,8 +59,9 @@ class CrossSpaceLinkService {
     final nowIso = DateTime.now().toIso8601String();
     final metadata = <String, dynamic>{
       'space_origin': origin.toMap(),
-      // Sets folder path so Notes/folders reflect "Time Management > Viaggi > Nome"
-      'folder': origin.virtualPath,
+      // Uses native Unix `/` path so NoteFolderService nests:
+      // Time Management -> Viaggi / Serate / Evento -> <Nome>
+      'folder': origin.folderPath,
     };
 
     final inserted = await _supabase
@@ -114,15 +115,35 @@ class CrossSpaceLinkService {
     }
   }
 
-  /// Pure helper grouping linked documents by their hierarchical `virtualPath`.
+  /// Pure helper grouping linked documents by their normalized `folderPath`.
   static Map<String, List<LinkedSpaceDocument>> groupByVirtualPath(
     List<LinkedSpaceDocument> items,
   ) {
     final grouped = <String, List<LinkedSpaceDocument>>{};
     for (final item in items) {
-      grouped.putIfAbsent(item.origin.virtualPath, () => []).add(item);
+      grouped.putIfAbsent(item.origin.folderPath, () => []).add(item);
     }
     return grouped;
+  }
+
+  /// Pure helper building a 3-level nested folder tree:
+  /// `sourceSpace` -> `sourceCategory` (`Viaggi` / `Serate` / `Evento`) -> `sourceTitle` -> docs.
+  static Map<String, Map<String, Map<String, List<LinkedSpaceDocument>>>>
+      buildNestedFolderTree(List<LinkedSpaceDocument> items) {
+    final tree = <String, Map<String, Map<String, List<LinkedSpaceDocument>>>>{};
+    for (final item in items) {
+      final segs = item.origin.pathSegments;
+      final root = segs.isNotEmpty ? segs[0] : item.origin.sourceSpace;
+      final category = segs.length > 1 ? segs[1] : item.origin.sourceCategory;
+      final leaf = segs.length > 2 ? segs.sublist(2).join(' / ') : item.origin.sourceTitle;
+
+      tree
+          .putIfAbsent(root, () => {})
+          .putIfAbsent(category, () => {})
+          .putIfAbsent(leaf, () => [])
+          .add(item);
+    }
+    return tree;
   }
 
   /// Pure helper grouping linked documents by [SolducciSpaceType].

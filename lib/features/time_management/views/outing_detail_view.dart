@@ -283,6 +283,7 @@ class _OutingDetailBody extends StatelessWidget {
     final List<({DateTime startTime, DateTime? endTime, String? label})> draftOptions = [];
     DateTime pickedDate = scenario.startDate;
     TimeOfDay pickedTime = TimeOfDay.fromDateTime(scenario.startDate);
+    bool hasPickedSlotDateTime = false;
     final bloc = context.read<ScenarioDetailBloc>();
 
     showModalBottomSheet<void>(
@@ -351,28 +352,89 @@ class _OutingDetailBody extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        IconButton(
-                          tooltip: 'Data/Ora opzione',
-                          icon: const Icon(Icons.schedule, color: Color(0xFFF43F5E)),
-                          onPressed: () async {
-                            final d = await showDatePicker(
-                              context: ctx,
-                              initialDate: pickedDate,
-                              firstDate: DateTime.now().subtract(const Duration(days: 1)),
-                              lastDate: DateTime.now().add(const Duration(days: 365)),
-                            );
-                            if (d == null || !ctx.mounted) return;
-                            final t = await showTimePicker(
-                              context: ctx,
-                              initialTime: pickedTime,
-                            );
-                            if (t == null) return;
-                            setSheetState(() {
-                              pickedDate = d;
-                              pickedTime = t;
-                            });
-                          },
-                        ),
+                        if (!hasPickedSlotDateTime)
+                          IconButton(
+                            key: const Key('poll_slot_time_icon_btn'),
+                            tooltip: 'Data/Ora opzione',
+                            icon: const Icon(Icons.schedule, color: Color(0xFFF43F5E)),
+                            onPressed: () async {
+                              final d = await showDatePicker(
+                                context: ctx,
+                                initialDate: pickedDate,
+                                firstDate: DateTime.now().subtract(const Duration(days: 1)),
+                                lastDate: DateTime.now().add(const Duration(days: 365)),
+                              );
+                              if (d == null || !ctx.mounted) return;
+                              final t = await showTimePicker(
+                                context: ctx,
+                                initialTime: pickedTime,
+                              );
+                              if (!ctx.mounted) return;
+                              setSheetState(() {
+                                pickedDate = d;
+                                if (t != null) pickedTime = t;
+                                hasPickedSlotDateTime = true;
+                              });
+                            },
+                          )
+                        else
+                          InkWell(
+                            key: const Key('poll_slot_two_line_btn'),
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: () async {
+                              final d = await showDatePicker(
+                                context: ctx,
+                                initialDate: pickedDate,
+                                firstDate: DateTime.now().subtract(const Duration(days: 1)),
+                                lastDate: DateTime.now().add(const Duration(days: 365)),
+                              );
+                              if (d == null || !ctx.mounted) return;
+                              final t = await showTimePicker(
+                                context: ctx,
+                                initialTime: pickedTime,
+                              );
+                              if (!ctx.mounted) return;
+                              setSheetState(() {
+                                pickedDate = d;
+                                if (t != null) pickedTime = t;
+                              });
+                            },
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFF43F5E).withOpacity(0.16),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: const Color(0xFFF43F5E),
+                                  width: 1.2,
+                                ),
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    DateFormat('dd MMM', 'it_IT').format(pickedDate),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 11,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  Text(
+                                    '${pickedTime.hour.toString().padLeft(2, '0')}:${pickedTime.minute.toString().padLeft(2, '0')}',
+                                    style: const TextStyle(
+                                      color: Color(0xFFF43F5E),
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
                         IconButton(
                           tooltip: 'Aggiungi opzione',
                           icon: const Icon(Icons.add_circle, color: Color(0xFF10B981)),
@@ -392,6 +454,7 @@ class _OutingDetailBody extends StatelessWidget {
                                 label: label.isEmpty ? null : label,
                               ));
                               optionLabelController.clear();
+                              hasPickedSlotDateTime = false;
                             });
                           },
                         ),

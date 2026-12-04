@@ -121,24 +121,44 @@ class SpaceOrigin {
     required String scenarioTitle,
   }) {
     final category = categoryLabelForScenarioType(scenarioType);
-    final cleanTitle = scenarioTitle.trim().isEmpty ? 'Senza Titolo' : scenarioTitle.trim();
+    final rawTitle = scenarioTitle.trim().isEmpty ? 'Senza Titolo' : scenarioTitle.trim();
+    // Sanitize '/' inside title so it never splits into unintended subfolders
+    final safeTitle = rawTitle.replaceAll('/', '-');
+    final folderPath = 'Time Management/$category/$safeTitle';
     return SpaceOrigin(
       sourceDocumentId: sourceDocumentId,
       sourceSpace: 'Time Management',
       sourceCategory: category,
-      sourceTitle: cleanTitle,
-      virtualPath: 'Time Management > $category > $cleanTitle',
+      sourceTitle: safeTitle,
+      virtualPath: folderPath,
     );
+  }
+
+  /// Hierarchical folder path using `/` (native `NoteFolderService` delimiter).
+  String get folderPath => pathSegments.join('/');
+
+  /// Human-readable breadcrumb representation (`Time Management › Viaggi › Lisbona`).
+  String get displayPath => pathSegments.join(' › ');
+
+  /// Normalized segments supporting both `/` and legacy ` > ` paths.
+  List<String> get pathSegments {
+    final normalized = virtualPath.contains('/')
+        ? virtualPath.split('/')
+        : virtualPath.split('>');
+    return normalized
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
   }
 
   static String categoryLabelForScenarioType(String scenarioType) {
     switch (scenarioType) {
       case 'trip':
         return 'Viaggi';
-      case 'event':
-        return 'Eventi';
       case 'outing':
-        return 'Uscite';
+        return 'Serate';
+      case 'event':
+        return 'Evento';
       case 'availability':
         return 'Radar';
       default:
