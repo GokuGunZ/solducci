@@ -102,19 +102,39 @@ class _CashflowWaterfallChartState extends State<CashflowWaterfallChart> {
   @override
   void initState() {
     super.initState();
-    _computeSeries(notifyParent: true);
+    _computeSeries(notifyParent: true, resetSelection: true);
   }
 
   @override
   void didUpdateWidget(covariant CashflowWaterfallChart oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.expenses != widget.expenses ||
-        oldWidget.incomes != widget.incomes) {
-      _computeSeries(notifyParent: true);
+    if (_listChanged(oldWidget.expenses, widget.expenses) ||
+        _listChanged(oldWidget.incomes, widget.incomes)) {
+      _computeSeries(notifyParent: true, resetSelection: false);
     }
   }
 
-  void _computeSeries({bool notifyParent = false}) {
+  bool _listChanged<T>(List<T> a, List<T> b) {
+    if (identical(a, b)) return false;
+    if (a.length != b.length) return true;
+    for (int i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) return true;
+    }
+    return false;
+  }
+
+  void _computeSeries({
+    bool notifyParent = false,
+    bool resetSelection = false,
+  }) {
+    final prevVis = _visiblePoints;
+    final DateTime? prevSelectedStart =
+        (_selectedIndex != null &&
+                _selectedIndex! >= 0 &&
+                _selectedIndex! < prevVis.length)
+            ? prevVis[_selectedIndex!].start
+            : null;
+
     _seriesByZoom.clear();
 
     // 1. Aggregazione Mensile
@@ -223,19 +243,49 @@ class _CashflowWaterfallChartState extends State<CashflowWaterfallChart> {
     _seriesByZoom[WaterfallZoomLevel.months] = monthPoints;
     _seriesByZoom[WaterfallZoomLevel.weeks] = weekPoints;
 
-    _applyZoomPoints(_zoomLevel, notifyInPostFrame: notifyParent);
+    _applyZoomPoints(
+      _zoomLevel,
+      notifyInPostFrame: notifyParent,
+      preserveStart: resetSelection ? null : prevSelectedStart,
+    );
   }
 
   void _applyZoomPoints(
     WaterfallZoomLevel level, {
     bool notifyInPostFrame = false,
+    DateTime? preserveStart,
   }) {
     _zoomLevel = level;
     _allPoints = _seriesByZoom[level] ?? [];
     final maxVis = _maxVisibleForZoom;
-    _windowStart = (_allPoints.length - maxVis).clamp(0, 100000);
-    final vis = _visiblePoints;
-    _selectedIndex = vis.isNotEmpty ? vis.length - 1 : null;
+    final maxStart = (_allPoints.length - maxVis).clamp(0, 100000);
+
+    if (preserveStart != null && _allPoints.isNotEmpty) {
+      _windowStart = _windowStart.clamp(0, maxStart);
+      final vis = _visiblePoints;
+      final matchInVis = vis.indexWhere((p) => p.start == preserveStart);
+      if (matchInVis >= 0) {
+        _selectedIndex = matchInVis;
+      } else {
+        final matchAll = _allPoints.indexWhere((p) => p.start == preserveStart);
+        if (matchAll >= 0) {
+          _windowStart = matchAll.clamp(0, maxStart);
+          final updatedVis = _visiblePoints;
+          final reMatch =
+              updatedVis.indexWhere((p) => p.start == preserveStart);
+          _selectedIndex =
+              reMatch >= 0 ? reMatch : (updatedVis.length - 1).clamp(0, 100000);
+        } else {
+          _windowStart = maxStart;
+          _selectedIndex = vis.isNotEmpty ? vis.length - 1 : null;
+        }
+      }
+    } else {
+      _windowStart = maxStart;
+      final vis = _visiblePoints;
+      _selectedIndex = vis.isNotEmpty ? vis.length - 1 : null;
+    }
+
     _rangeStartIndex = null;
     _rangeEndIndex = null;
 
