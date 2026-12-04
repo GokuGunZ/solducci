@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:equatable/equatable.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:solducci/features/space/models/space_connection.dart';
+import 'package:solducci/features/space/services/cross_space_link_service.dart';
 import 'package:solducci/models/time_scenario.dart';
 import 'package:solducci/service/time_management_service.dart';
 
@@ -101,6 +103,10 @@ class UpdateScenarioRequested extends ScenarioDetailEvent {
   List<Object?> get props => [scenario];
 }
 
+class RefreshLinkedDocumentsRequested extends ScenarioDetailEvent {
+  const RefreshLinkedDocumentsRequested();
+}
+
 class DeleteCurrentScenarioRequested extends ScenarioDetailEvent {
   const DeleteCurrentScenarioRequested();
 }
@@ -127,6 +133,7 @@ class ScenarioDetailLoaded extends ScenarioDetailState {
   final List<TimeScenarioParticipant> participants;
   final List<TimePollWithOptions> polls;
   final List<LinkedScenarioExpense> linkedExpenses;
+  final List<LinkedSpaceDocument> linkedDocuments;
   final String? currentUserId;
   final bool isActionBusy;
   final String? openedGhostPantryDocId;
@@ -138,6 +145,7 @@ class ScenarioDetailLoaded extends ScenarioDetailState {
     this.participants = const [],
     this.polls = const [],
     this.linkedExpenses = const [],
+    this.linkedDocuments = const [],
     this.currentUserId,
     this.isActionBusy = false,
     this.openedGhostPantryDocId,
@@ -168,6 +176,7 @@ class ScenarioDetailLoaded extends ScenarioDetailState {
     List<TimeScenarioParticipant>? participants,
     List<TimePollWithOptions>? polls,
     List<LinkedScenarioExpense>? linkedExpenses,
+    List<LinkedSpaceDocument>? linkedDocuments,
     String? currentUserId,
     bool? isActionBusy,
     String? openedGhostPantryDocId,
@@ -181,6 +190,7 @@ class ScenarioDetailLoaded extends ScenarioDetailState {
       participants: participants ?? this.participants,
       polls: polls ?? this.polls,
       linkedExpenses: linkedExpenses ?? this.linkedExpenses,
+      linkedDocuments: linkedDocuments ?? this.linkedDocuments,
       currentUserId: currentUserId ?? this.currentUserId,
       isActionBusy: isActionBusy ?? this.isActionBusy,
       openedGhostPantryDocId: clearGhostPantryNav
@@ -197,6 +207,7 @@ class ScenarioDetailLoaded extends ScenarioDetailState {
         participants,
         polls,
         linkedExpenses,
+        linkedDocuments,
         currentUserId,
         isActionBusy,
         openedGhostPantryDocId,
@@ -219,12 +230,16 @@ class ScenarioDetailError extends ScenarioDetailState {
 
 class ScenarioDetailBloc extends Bloc<ScenarioDetailEvent, ScenarioDetailState> {
   final TimeManagementService _service;
+  final CrossSpaceLinkService _crossSpaceService;
   StreamSubscription<TimeScenario?>? _scenarioSub;
   StreamSubscription<List<TimeScenarioParticipant>>? _participantsSub;
   StreamSubscription<List<TimePollWithOptions>>? _pollsSub;
 
-  ScenarioDetailBloc({TimeManagementService? service})
-      : _service = service ?? TimeManagementService(),
+  ScenarioDetailBloc({
+    TimeManagementService? service,
+    CrossSpaceLinkService? crossSpaceService,
+  })  : _service = service ?? TimeManagementService(),
+        _crossSpaceService = crossSpaceService ?? CrossSpaceLinkService(),
         super(ScenarioDetailInitial()) {
     on<LoadScenarioDetail>(_onLoad);
     on<_ScenarioStreamUpdated>(_onScenarioUpdated);
@@ -236,6 +251,7 @@ class ScenarioDetailBloc extends Bloc<ScenarioDetailEvent, ScenarioDetailState> 
     on<ClosePollRequested>(_onClosePoll);
     on<OpenOrCreateGhostPantryRequested>(_onOpenOrCreateGhostPantry);
     on<UpdateScenarioRequested>(_onUpdateScenario);
+    on<RefreshLinkedDocumentsRequested>(_onRefreshLinkedDocuments);
     on<DeleteCurrentScenarioRequested>(_onDeleteScenario);
   }
 
@@ -256,11 +272,14 @@ class ScenarioDetailBloc extends Bloc<ScenarioDetailEvent, ScenarioDetailState> 
       final expenses = scenario.scenarioType == 'trip'
           ? await _service.getLinkedExpenses(scenario.id)
           : const <LinkedScenarioExpense>[];
+      final linkedDocs = await _crossSpaceService
+          .getLinkedDocumentsForSource(scenario.documentId);
 
       emit(
         ScenarioDetailLoaded(
           scenario: scenario,
           linkedExpenses: expenses,
+          linkedDocuments: linkedDocs,
           currentUserId: _service.currentUserId,
         ),
       );
@@ -450,6 +469,20 @@ class ScenarioDetailBloc extends Bloc<ScenarioDetailEvent, ScenarioDetailState> 
       if (after is ScenarioDetailLoaded) {
         emit(after.copyWith(isActionBusy: false, actionError: e.toString()));
       }
+    }
+  }
+
+  Future<void> _onRefreshLinkedDocuments(
+    RefreshLinkedDocumentsRequested event,
+    Emitter<ScenarioDetailState> emit,
+  ) async {
+    final current = state;
+    if (current is! ScenarioDetailLoaded) return;
+    final linkedDocs = await _crossSpaceService
+        .getLinkedDocumentsForSource(current.scenario.documentId);
+    final after = state;
+    if (after is ScenarioDetailLoaded) {
+      emit(after.copyWith(linkedDocuments: linkedDocs));
     }
   }
 

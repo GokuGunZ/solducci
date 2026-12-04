@@ -1,6 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:go_router/go_router.dart';
 import 'package:solducci/blocs/time_management/scenario_detail_bloc.dart';
+import 'package:solducci/features/space/models/space_connection.dart';
+import 'package:solducci/features/space/widgets/cross_space_create_overlay.dart';
+import 'package:solducci/features/space/widgets/linked_space_summary_cards.dart';
+import 'package:solducci/features/space/widgets/space_ring_icon.dart';
 import 'package:solducci/features/time_management/widgets/edit_scenario_sheet.dart';
 import 'package:solducci/features/time_management/widgets/scenario_detail_sections.dart';
 import 'package:solducci/widgets/solducci_app_bar.dart';
@@ -60,6 +65,26 @@ class _EventDetailBody extends StatelessWidget {
             ),
             iconTheme: const IconThemeData(color: Colors.white),
             actions: [
+              if (loaded != null)
+                SpaceRingIconButton(
+                  buttonKey: const Key('space_ring_header_btn'),
+                  tooltip: 'Collega uno Spazio a questo evento',
+                  onPressed: () async {
+                    final created = await showCrossSpaceCreateOverlay(
+                      context,
+                      origin: SpaceOrigin.forTimeScenario(
+                        sourceDocumentId: loaded.scenario.documentId,
+                        scenarioType: loaded.scenario.scenarioType,
+                        scenarioTitle: loaded.scenario.title,
+                      ),
+                    );
+                    if (created != null && context.mounted) {
+                      context
+                          .read<ScenarioDetailBloc>()
+                          .add(const RefreshLinkedDocumentsRequested());
+                    }
+                  },
+                ),
               if (loaded != null)
                 IconButton(
                   key: const Key('edit_scenario_appbar_btn'),
@@ -145,6 +170,26 @@ class _EventDetailBody extends StatelessWidget {
           onSelectStatus: (status) {
             context.read<ScenarioDetailBloc>().add(UpdateRsvpRequested(status));
           },
+        ),
+        LinkedSpaceSummaryCards(
+          linkedDocuments: loaded.linkedDocuments,
+          onAddForSpace: (space) async {
+            final created = await showCrossSpaceCreateOverlay(
+              context,
+              origin: SpaceOrigin.forTimeScenario(
+                sourceDocumentId: loaded.scenario.documentId,
+                scenarioType: loaded.scenario.scenarioType,
+                scenarioTitle: loaded.scenario.title,
+              ),
+              preselectedSpace: space,
+            );
+            if (created != null && context.mounted) {
+              context
+                  .read<ScenarioDetailBloc>()
+                  .add(const RefreshLinkedDocumentsRequested());
+            }
+          },
+          onOpenDocument: (doc) => context.push(doc.detailRoute),
         ),
       ],
     );

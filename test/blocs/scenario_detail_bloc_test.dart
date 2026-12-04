@@ -2,13 +2,16 @@ import 'package:bloc_test/bloc_test.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
 import 'package:solducci/blocs/time_management/scenario_detail_bloc.dart';
+import 'package:solducci/features/space/services/cross_space_link_service.dart';
 import 'package:solducci/models/time_scenario.dart';
 import 'package:solducci/service/time_management_service.dart';
 
 class MockTimeManagementService extends Mock implements TimeManagementService {}
+class MockCrossSpaceLinkService extends Mock implements CrossSpaceLinkService {}
 
 void main() {
   late MockTimeManagementService mockService;
+  late MockCrossSpaceLinkService mockCrossSpace;
   final now = DateTime.utc(2026, 12, 10, 18, 0);
 
   TimeScenario sampleTrip() => TimeScenario(
@@ -36,7 +39,10 @@ void main() {
 
   setUp(() {
     mockService = MockTimeManagementService();
+    mockCrossSpace = MockCrossSpaceLinkService();
     when(() => mockService.currentUserId).thenReturn('u1');
+    when(() => mockCrossSpace.getLinkedDocumentsForSource(any()))
+        .thenAnswer((_) async => const []);
   });
 
   group('ScenarioDetailBloc (M1)', () {
@@ -45,7 +51,10 @@ void main() {
       build: () {
         when(() => mockService.getScenarioById('missing'))
             .thenAnswer((_) async => null);
-        return ScenarioDetailBloc(service: mockService);
+        return ScenarioDetailBloc(
+          service: mockService,
+          crossSpaceService: mockCrossSpace,
+        );
       },
       act: (bloc) => bloc.add(const LoadScenarioDetail('missing')),
       expect: () => [
@@ -85,7 +94,10 @@ void main() {
         when(() => mockService.updateRsvp(trip.id, 'maybe'))
             .thenAnswer((_) async {});
 
-        return ScenarioDetailBloc(service: mockService);
+        return ScenarioDetailBloc(
+          service: mockService,
+          crossSpaceService: mockCrossSpace,
+        );
       },
       act: (bloc) async {
         bloc.add(const LoadScenarioDetail('trip-1'));
@@ -142,7 +154,10 @@ void main() {
           ),
         ).thenAnswer((_) async {});
 
-        return ScenarioDetailBloc(service: mockService);
+        return ScenarioDetailBloc(
+          service: mockService,
+          crossSpaceService: mockCrossSpace,
+        );
       },
       act: (bloc) async {
         bloc.add(const LoadScenarioDetail('out-1'));
@@ -184,7 +199,10 @@ void main() {
         when(() => mockService.ensureGhostPantryDocument(trip))
             .thenAnswer((_) async => 'pantry-doc-99');
 
-        return ScenarioDetailBloc(service: mockService);
+        return ScenarioDetailBloc(
+          service: mockService,
+          crossSpaceService: mockCrossSpace,
+        );
       },
       act: (bloc) async {
         bloc.add(const LoadScenarioDetail('trip-1'));
@@ -212,7 +230,10 @@ void main() {
         when(() => mockService.deleteTimeScenario(trip.id))
             .thenAnswer((_) async {});
 
-        return ScenarioDetailBloc(service: mockService);
+        return ScenarioDetailBloc(
+          service: mockService,
+          crossSpaceService: mockCrossSpace,
+        );
       },
       act: (bloc) async {
         bloc.add(const LoadScenarioDetail('trip-1'));

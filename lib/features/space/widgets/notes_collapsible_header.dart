@@ -1,6 +1,8 @@
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
+import 'package:solducci/features/space/widgets/space_ring_icon.dart';
 import 'package:solducci/models/document.dart';
 import 'package:solducci/features/space/services/note_folder_service.dart';
 import 'package:solducci/features/space/widgets/notes_miller_columns_explorer.dart';
@@ -322,6 +324,13 @@ class _NotesCollapsibleHeaderState extends State<NotesCollapsibleHeader>
                 ],
               ),
             ),
+          ),
+
+          // Action: Parallel Space World (Circular Ring)
+          SpaceRingIconButton(
+            buttonKey: const Key('notes_parallel_space_btn'),
+            tooltip: 'Note da altri Spazi',
+            onPressed: () => context.push('/space/parallel/note'),
           ),
 
           // Action: New Note

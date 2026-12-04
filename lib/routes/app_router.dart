@@ -27,6 +27,8 @@ import 'package:solducci/features/space/views/shopping_hub_view.dart';
 import 'package:solducci/features/space/views/notes_hub_view.dart';
 import 'package:solducci/features/space/views/asterisks_hub_view.dart';
 import 'package:solducci/features/space/views/resources_hub_view.dart';
+import 'package:solducci/features/space/models/space_connection.dart';
+import 'package:solducci/features/space/views/parallel_space_world_view.dart';
 import 'package:solducci/features/space/views/pantry_hub_view.dart';
 import 'package:solducci/views/documents/documents_home_view.dart';
 import 'package:solducci/features/time_management/views/time_management_hub.dart';
@@ -326,6 +328,16 @@ class AppRouter {
       GoRoute(
         path: '/space/pantry/:pantryId/shopping/:id',
         builder: (context, state) => ShoppingListDetailView(documentId: state.pathParameters['id']!),
+      ),
+
+      GoRoute(
+        path: '/space/parallel/:docType',
+        builder: (context, state) {
+          final docType = state.pathParameters['docType'] ?? 'note';
+          final space = SolducciSpaceType.fromDocumentType(docType) ??
+              SolducciSpaceType.notes;
+          return ParallelSpaceWorldView(spaceType: space);
+        },
       ),
 
       // Time Management
