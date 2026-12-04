@@ -123,5 +123,67 @@ void main() {
       expect(find.text('300 €'), findsOneWidget);
       expect(find.text('30.0%'), findsOneWidget);
     });
+
+    testWidgets(
+        'Selecting past bucket persists across parent rebuilds and updates CategorySunburstChart',
+        (tester) async {
+      WaterfallPeriodSelection? selectedPeriod;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            backgroundColor: const Color(0xFF09090B),
+            body: StatefulBuilder(
+              builder: (context, setState) {
+                return ListView(
+                  children: [
+                    CashflowWaterfallChart(
+                      expenses: List.from(sampleExpenses),
+                      incomes: List.from(sampleIncomes),
+                      onPeriodChanged: (p) {
+                        setState(() => selectedPeriod = p);
+                      },
+                    ),
+                    CategorySunburstChart(
+                      expenses: List.from(sampleExpenses),
+                      periodStart: selectedPeriod?.start,
+                      periodEnd: selectedPeriod?.end,
+                      periodLabel: selectedPeriod?.label,
+                    ),
+                  ],
+                );
+              },
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Initially current month is selected (+1000.00 €)
+      expect(find.text('+1000.00 €'), findsOneWidget);
+
+      // Tap left slot (previous month) above baseline inside SolducciChartScaffold
+      final scaffoldBox =
+          tester.getRect(find.byType(CashflowWaterfallChart));
+      await tester.tapAt(Offset(scaffoldBox.left + 60, scaffoldBox.top + 160));
+      await tester.pumpAndSettle();
+
+      // Previous month had 0 income and 200 expense -> -200.00 € and Ristorante
+      expect(find.text('-200.00 €'), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byType(CategorySunburstChart),
+          matching: find.text('Ristorante'),
+        ),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: find.byType(CategorySunburstChart),
+          matching: find.text('200 €'),
+        ),
+        findsOneWidget,
+      );
+    });
   });
 }

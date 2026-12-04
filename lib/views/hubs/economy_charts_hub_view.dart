@@ -17,7 +17,6 @@ class EconomyChartsHubView extends StatefulWidget {
 
 class _EconomyChartsHubViewState extends State<EconomyChartsHubView> {
   final _incomeService = IncomeService();
-  WaterfallPeriodSelection? _selectedPeriod;
 
   @override
   void initState() {
@@ -57,28 +56,9 @@ class _EconomyChartsHubViewState extends State<EconomyChartsHubView> {
                   ),
                 );
               } else {
-                bodyContent = ListView(
-                  padding: const EdgeInsets.only(top: 8, bottom: 40),
-                  children: [
-                    CashflowWaterfallChart(
-                      expenses: expenses,
-                      incomes: incomes,
-                      onPeriodChanged: (period) {
-                        if (!mounted) return;
-                        setState(() => _selectedPeriod = period);
-                      },
-                    ),
-                    const SizedBox(height: 24),
-                    CategorySunburstChart(
-                      expenses: expenses,
-                      periodStart: _selectedPeriod?.start,
-                      periodEnd: _selectedPeriod?.end,
-                      periodLabel: _selectedPeriod?.label,
-                      onClearPeriod: () {
-                        setState(() => _selectedPeriod = null);
-                      },
-                    ),
-                  ],
+                bodyContent = _AnalyticsStudioBody(
+                  expenses: expenses,
+                  incomes: incomes,
                 );
               }
             }
@@ -106,6 +86,53 @@ class _EconomyChartsHubViewState extends State<EconomyChartsHubView> {
           },
         );
       },
+    );
+  }
+}
+
+/// Corpo isolato di Analytics Studio: mantiene [_selectedPeriod] senza
+/// ricostruire gli `StreamBuilder` esterni (evitando re-subscribe allo stream
+/// delle spese che azzererebbe finestra e selezione del grafico Cashflow).
+class _AnalyticsStudioBody extends StatefulWidget {
+  final List<Expense> expenses;
+  final List<Income> incomes;
+
+  const _AnalyticsStudioBody({
+    required this.expenses,
+    required this.incomes,
+  });
+
+  @override
+  State<_AnalyticsStudioBody> createState() => _AnalyticsStudioBodyState();
+}
+
+class _AnalyticsStudioBodyState extends State<_AnalyticsStudioBody> {
+  WaterfallPeriodSelection? _selectedPeriod;
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.only(top: 8, bottom: 40),
+      children: [
+        CashflowWaterfallChart(
+          expenses: widget.expenses,
+          incomes: widget.incomes,
+          onPeriodChanged: (period) {
+            if (!mounted) return;
+            setState(() => _selectedPeriod = period);
+          },
+        ),
+        const SizedBox(height: 24),
+        CategorySunburstChart(
+          expenses: widget.expenses,
+          periodStart: _selectedPeriod?.start,
+          periodEnd: _selectedPeriod?.end,
+          periodLabel: _selectedPeriod?.label,
+          onClearPeriod: () {
+            setState(() => _selectedPeriod = null);
+          },
+        ),
+      ],
     );
   }
 }
