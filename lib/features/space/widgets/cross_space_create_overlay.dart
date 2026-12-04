@@ -129,7 +129,7 @@ class _CrossSpaceOverlayBodyState extends State<_CrossSpaceOverlayBody> {
                         ),
                       ),
                       Text(
-                        widget.origin.virtualPath,
+                        widget.origin.displayPath,
                         style: const TextStyle(
                           color: Colors.white54,
                           fontSize: 12,

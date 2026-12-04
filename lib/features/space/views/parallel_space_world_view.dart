@@ -6,9 +6,9 @@ import 'package:solducci/features/space/widgets/space_ring_icon.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/widgets/solducci_app_bar.dart';
 
-/// Parallel Space World browser: displays all documents of [spaceType] that were
-/// created from other Spaces, organized by hierarchical virtual folder path
-/// (e.g. `Time Management > Viaggi > Weekend a Lisbona`).
+/// Parallel Space World browser: displays all documents of [spaceType] created
+/// from other Spaces as a real 3-level nested folder tree:
+/// `Time Management` -> `Viaggi` / `Serate` / `Evento` -> `<Nome>` -> items.
 class ParallelSpaceWorldView extends StatefulWidget {
   final SolducciSpaceType spaceType;
   final CrossSpaceLinkService? service;
@@ -91,7 +91,8 @@ class _ParallelSpaceWorldViewState extends State<ParallelSpaceWorldView> {
       return Center(child: CircularProgressIndicator(color: space.color));
     }
 
-    if (_foldersByPath.isEmpty) {
+    final allDocs = _foldersByPath.values.expand((list) => list).toList();
+    if (allDocs.isEmpty) {
       return Center(
         child: Padding(
           padding: const EdgeInsets.all(28),
@@ -111,7 +112,7 @@ class _ParallelSpaceWorldViewState extends State<ParallelSpaceWorldView> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'Apri un Viaggio o un Evento e tocca la corona circolare nell\'header per creare elementi collegati.',
+                'Apri un Viaggio, una Serata o un Evento e tocca la corona circolare nell\'header per creare elementi collegati.',
                 textAlign: TextAlign.center,
                 style: TextStyle(color: Colors.white54, fontSize: 13),
               ),
@@ -121,83 +122,161 @@ class _ParallelSpaceWorldViewState extends State<ParallelSpaceWorldView> {
       );
     }
 
-    final paths = _foldersByPath.keys.toList()..sort();
+    final tree = CrossSpaceLinkService.buildNestedFolderTree(allDocs);
+    final rootNames = tree.keys.toList()..sort();
 
     return RefreshIndicator(
       color: space.color,
       onRefresh: _load,
-      child: ListView.builder(
+      child: ListView(
         padding: const EdgeInsets.all(16),
-        itemCount: paths.length,
-        itemBuilder: (context, index) {
-          final path = paths[index];
-          final docs = _foldersByPath[path]!;
+        children: rootNames.map((rootName) {
+          final categories = tree[rootName]!;
+          final catNames = categories.keys.toList()..sort();
 
           return Container(
             margin: const EdgeInsets.only(bottom: 14),
-            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: const Color(0xFF141417),
               borderRadius: BorderRadius.circular(18),
               border: Border.all(color: space.color.withOpacity(0.28)),
             ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(Icons.folder_special_rounded, color: space.color, size: 18),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        path,
+            child: Theme(
+              data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+              child: ExpansionTile(
+                initiallyExpanded: true,
+                leading: Icon(Icons.folder_special_rounded, color: space.color, size: 22),
+                title: Text(
+                  rootName,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                iconColor: Colors.white54,
+                collapsedIconColor: Colors.white38,
+                childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+                children: catNames.map((catName) {
+                  final itemsByEvent = categories[catName]!;
+                  final eventNames = itemsByEvent.keys.toList()..sort();
+
+                  return Container(
+                    margin: const EdgeInsets.only(bottom: 8),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF1B1B20),
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: ExpansionTile(
+                      initiallyExpanded: true,
+                      leading: Icon(
+                        _iconForCategory(catName),
+                        color: space.color.withOpacity(0.9),
+                        size: 18,
+                      ),
+                      title: Text(
+                        catName,
                         style: TextStyle(
                           color: space.color,
-                          fontSize: 13,
+                          fontSize: 14,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
+                      iconColor: Colors.white54,
+                      collapsedIconColor: Colors.white38,
+                      childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                      children: eventNames.map((eventName) {
+                        final docs = itemsByEvent[eventName]!;
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 6),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF141417),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: Colors.white10),
+                          ),
+                          child: ExpansionTile(
+                            initiallyExpanded: true,
+                            leading: const Icon(
+                              Icons.subdirectory_arrow_right_rounded,
+                              color: Colors.white54,
+                              size: 16,
+                            ),
+                            title: Text(
+                              eventName,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            trailing: Text(
+                              '${docs.length}',
+                              style: const TextStyle(
+                                color: Colors.white54,
+                                fontSize: 12,
+                              ),
+                            ),
+                            childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 8),
+                            children: docs
+                                .map(
+                                  (doc) => ListTile(
+                                    dense: true,
+                                    contentPadding: EdgeInsets.zero,
+                                    leading: Icon(space.icon, color: space.color, size: 17),
+                                    title: Text(
+                                      doc.title,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontWeight: FontWeight.w500,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                    subtitle: (doc.description != null &&
+                                            doc.description!.isNotEmpty)
+                                        ? Text(
+                                            doc.description!,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: const TextStyle(
+                                              color: Colors.white54,
+                                              fontSize: 11,
+                                            ),
+                                          )
+                                        : null,
+                                    trailing: const Icon(
+                                      Icons.chevron_right_rounded,
+                                      color: Colors.white38,
+                                      size: 18,
+                                    ),
+                                    onTap: () => context.push(doc.detailRoute),
+                                  ),
+                                )
+                                .toList(),
+                          ),
+                        );
+                      }).toList(),
                     ),
-                    Text(
-                      '${docs.length}',
-                      style: const TextStyle(color: Colors.white54, fontSize: 12),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                ...docs.map(
-                  (doc) => ListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    leading: Icon(space.icon, color: space.color, size: 18),
-                    title: Text(
-                      doc.title,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                    subtitle: (doc.description != null && doc.description!.isNotEmpty)
-                        ? Text(
-                            doc.description!,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(color: Colors.white54, fontSize: 12),
-                          )
-                        : null,
-                    trailing: const Icon(
-                      Icons.chevron_right_rounded,
-                      color: Colors.white38,
-                      size: 18,
-                    ),
-                    onTap: () => context.push(doc.detailRoute),
-                  ),
-                ),
-              ],
+                  );
+                }).toList(),
+              ),
             ),
           );
-        },
+        }).toList(),
       ),
     );
+  }
+
+  IconData _iconForCategory(String category) {
+    switch (category) {
+      case 'Viaggi':
+        return Icons.flight_takeoff_rounded;
+      case 'Serate':
+        return Icons.local_bar_rounded;
+      case 'Evento':
+      case 'Eventi':
+        return Icons.event_rounded;
+      default:
+        return Icons.folder_rounded;
+    }
   }
 }
