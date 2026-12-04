@@ -30,6 +30,13 @@ void main() {
         date: now,
         type: Tipologia.affitto,
       ),
+      Expense(
+        id: 3,
+        description: 'Spesa mese scorso',
+        amount: 200.0,
+        date: DateTime(now.year, now.month - 1, 15),
+        type: Tipologia.ristorante,
+      ),
     ];
 
     final sampleIncomes = [
@@ -43,8 +50,11 @@ void main() {
       ),
     ];
 
-    testWidgets('CashflowWaterfallChart renders net savings and top categories',
+    testWidgets(
+        'CashflowWaterfallChart renders net savings, emits period, and opens Mesi/Settimane carousel',
         (tester) async {
+      WaterfallPeriodSelection? emittedPeriod;
+
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -53,6 +63,7 @@ void main() {
               child: CashflowWaterfallChart(
                 expenses: sampleExpenses,
                 incomes: sampleIncomes,
+                onPeriodChanged: (p) => emittedPeriod = p,
               ),
             ),
           ),
@@ -65,24 +76,44 @@ void main() {
       expect(find.text('Risparmio 50%'), findsOneWidget);
       expect(find.text('Entrate +2000 €'), findsOneWidget);
       expect(find.text('Uscite -1000 €'), findsOneWidget);
-      expect(find.text('6 Mesi'), findsOneWidget);
+      expect(find.text('Mesi'), findsOneWidget);
+      expect(emittedPeriod, isNotNull);
+
+      // Tap zoom carousel -> Settimane & Tutto visible
+      await tester.tap(find.text('Mesi'));
+      await tester.pumpAndSettle();
+      expect(find.text('Settimane'), findsOneWidget);
+      expect(find.text('Tutto'), findsOneWidget);
     });
 
-    testWidgets('CategorySunburstChart renders ring, switches category and scope',
+    testWidgets(
+        'CategorySunburstChart filters by active period from top chart and allows category switch',
         (tester) async {
+      final currMonthStart = DateTime(now.year, now.month, 1);
+      final currMonthEnd = DateTime(now.year, now.month + 1, 0, 23, 59, 59);
+
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
             backgroundColor: const Color(0xFF09090B),
             body: SingleChildScrollView(
-              child: CategorySunburstChart(expenses: sampleExpenses),
+              child: CategorySunburstChart(
+                expenses: sampleExpenses,
+                periodStart: currMonthStart,
+                periodEnd: currMonthEnd,
+                periodLabel: 'Mese Corrente',
+              ),
             ),
           ),
         ),
       );
       await tester.pumpAndSettle();
 
-      // Affitto (700) is top category by default -> 70.0%
+      // Period label visible and Ristorante (from last month) excluded
+      expect(find.text('Mese Corrente'), findsOneWidget);
+      expect(find.text('Ristorante'), findsNothing);
+
+      // Affitto (700 / 1000) = 70.0%
       expect(find.text('700 €'), findsOneWidget);
       expect(find.text('70.0%'), findsOneWidget);
 

@@ -9,23 +9,37 @@ import 'package:solducci/widgets/charts/solducci_chart_scaffold.dart';
 
 enum WaterfallZoomLevel {
   all('Tutto'),
-  twelveMonths('12 Mesi'),
-  sixMonths('6 Mesi');
+  months('Mesi'),
+  weeks('Settimane');
 
   final String label;
   const WaterfallZoomLevel(this.label);
 }
 
-class _MonthlyWaterfallPoint {
-  final DateTime month;
+class WaterfallPeriodSelection {
+  final DateTime start;
+  final DateTime end;
+  final String label;
+
+  const WaterfallPeriodSelection({
+    required this.start,
+    required this.end,
+    required this.label,
+  });
+}
+
+class _WaterfallBucketPoint {
+  final DateTime start;
+  final DateTime end;
   final String label;
   final String shortLabel;
   final double income;
   final double expense;
   final Map<Tipologia, double> categoryTotals;
 
-  const _MonthlyWaterfallPoint({
-    required this.month,
+  const _WaterfallBucketPoint({
+    required this.start,
+    required this.end,
     required this.label,
     required this.shortLabel,
     required this.income,
@@ -41,11 +55,13 @@ class _MonthlyWaterfallPoint {
 class CashflowWaterfallChart extends StatefulWidget {
   final List<Expense> expenses;
   final List<Income> incomes;
+  final ValueChanged<WaterfallPeriodSelection?>? onPeriodChanged;
 
   const CashflowWaterfallChart({
     super.key,
     required this.expenses,
     required this.incomes,
+    this.onPeriodChanged,
   });
 
   @override
@@ -53,18 +69,40 @@ class CashflowWaterfallChart extends StatefulWidget {
 }
 
 class _CashflowWaterfallChartState extends State<CashflowWaterfallChart> {
-  WaterfallZoomLevel _zoomLevel = WaterfallZoomLevel.sixMonths;
-  final Map<WaterfallZoomLevel, List<_MonthlyWaterfallPoint>> _seriesByZoom =
-      {};
-  List<_MonthlyWaterfallPoint> _currentPoints = [];
+  static const int _maxVisibleMonths = 6;
+  static const int _maxVisibleWeeks = 8;
+
+  WaterfallZoomLevel _zoomLevel = WaterfallZoomLevel.months;
+  final Map<WaterfallZoomLevel, List<_WaterfallBucketPoint>> _seriesByZoom = {};
+  List<_WaterfallBucketPoint> _allPoints = [];
+  int _windowStart = 0;
   int? _selectedIndex;
   int? _rangeStartIndex;
   int? _rangeEndIndex;
 
+  int get _maxVisibleForZoom {
+    switch (_zoomLevel) {
+      case WaterfallZoomLevel.weeks:
+        return _maxVisibleWeeks;
+      case WaterfallZoomLevel.months:
+        return _maxVisibleMonths;
+      case WaterfallZoomLevel.all:
+        return math.max(1, _allPoints.length);
+    }
+  }
+
+  List<_WaterfallBucketPoint> get _visiblePoints {
+    final maxVis = _maxVisibleForZoom;
+    if (_allPoints.length <= maxVis) return _allPoints;
+    final maxStart = _allPoints.length - maxVis;
+    final start = _windowStart.clamp(0, maxStart);
+    return _allPoints.sublist(start, start + maxVis);
+  }
+
   @override
   void initState() {
     super.initState();
-    _computeSeries();
+    _computeSeries(notifyParent: true);
   }
 
   @override
@@ -72,12 +110,14 @@ class _CashflowWaterfallChartState extends State<CashflowWaterfallChart> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.expenses != widget.expenses ||
         oldWidget.incomes != widget.incomes) {
-      _computeSeries();
+      _computeSeries(notifyParent: true);
     }
   }
 
-  void _computeSeries() {
+  void _computeSeries({bool notifyParent = false}) {
     _seriesByZoom.clear();
+
+    // 1. Aggregazione Mensile
     final monthKeys = <String>{};
     final expByMonth = <String, List<Expense>>{};
     final incByMonth = <String, List<Income>>{};
@@ -94,61 +134,165 @@ class _CashflowWaterfallChartState extends State<CashflowWaterfallChart> {
     }
 
     if (monthKeys.isEmpty) {
-      _currentPoints = [];
+      _allPoints = [];
       _selectedIndex = null;
+      if (notifyParent) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) widget.onPeriodChanged?.call(null);
+        });
+      }
       return;
     }
 
-    final sortedKeys = monthKeys.toList()..sort();
-    final allPoints = <_MonthlyWaterfallPoint>[];
+    final sortedMonthKeys = monthKeys.toList()..sort();
+    final monthPoints = <_WaterfallBucketPoint>[];
 
-    for (final key in sortedKeys) {
+    for (final key in sortedMonthKeys) {
       final parts = key.split('-');
-      final mDate = DateTime(int.parse(parts[0]), int.parse(parts[1]), 1);
+      final y = int.parse(parts[0]);
+      final m = int.parse(parts[1]);
+      final mStart = DateTime(y, m, 1);
+      final mEnd = DateTime(y, m + 1, 0, 23, 59, 59);
       final exps = expByMonth[key] ?? [];
       final incs = incByMonth[key] ?? [];
-
-      final totalExp = exps.fold(0.0, (s, e) => s + e.amount);
-      final totalInc = incs.fold(0.0, (s, i) => s + i.amount);
 
       final catTotals = <Tipologia, double>{};
       for (final e in exps) {
         catTotals[e.type] = (catTotals[e.type] ?? 0.0) + e.amount;
       }
 
-      allPoints.add(_MonthlyWaterfallPoint(
-        month: mDate,
-        label: DateFormat('MMMM yyyy', 'it_IT').format(mDate),
-        shortLabel: DateFormat('MMM', 'it_IT').format(mDate).toUpperCase(),
-        income: totalInc,
-        expense: totalExp,
+      monthPoints.add(_WaterfallBucketPoint(
+        start: mStart,
+        end: mEnd,
+        label: DateFormat('MMMM yyyy', 'it_IT').format(mStart),
+        shortLabel: DateFormat('MMM', 'it_IT').format(mStart).toUpperCase(),
+        income: incs.fold(0.0, (s, i) => s + i.amount),
+        expense: exps.fold(0.0, (s, e) => s + e.amount),
         categoryTotals: catTotals,
       ));
     }
 
-    _seriesByZoom[WaterfallZoomLevel.all] = allPoints;
-    _seriesByZoom[WaterfallZoomLevel.twelveMonths] = allPoints.length > 12
-        ? allPoints.sublist(allPoints.length - 12)
-        : allPoints;
-    _seriesByZoom[WaterfallZoomLevel.sixMonths] = allPoints.length > 6
-        ? allPoints.sublist(allPoints.length - 6)
-        : allPoints;
+    // 2. Aggregazione Settimanale (Lunedì - Domenica)
+    DateTime weekStartOf(DateTime d) {
+      final day = DateTime(d.year, d.month, d.day);
+      return day.subtract(Duration(days: day.weekday - 1));
+    }
 
-    _currentPoints = _seriesByZoom[_zoomLevel] ?? allPoints;
-    _selectedIndex =
-        _currentPoints.isNotEmpty ? _currentPoints.length - 1 : null;
+    final weekStarts = <DateTime>{};
+    final expByWeek = <DateTime, List<Expense>>{};
+    final incByWeek = <DateTime, List<Income>>{};
+
+    for (final e in widget.expenses) {
+      final ws = weekStartOf(e.date);
+      weekStarts.add(ws);
+      expByWeek.putIfAbsent(ws, () => []).add(e);
+    }
+    for (final i in widget.incomes) {
+      final ws = weekStartOf(i.date);
+      weekStarts.add(ws);
+      incByWeek.putIfAbsent(ws, () => []).add(i);
+    }
+
+    final sortedWeeks = weekStarts.toList()..sort();
+    final weekPoints = <_WaterfallBucketPoint>[];
+    for (final ws in sortedWeeks) {
+      final we = DateTime(ws.year, ws.month, ws.day + 6, 23, 59, 59);
+      final exps = expByWeek[ws] ?? [];
+      final incs = incByWeek[ws] ?? [];
+
+      final catTotals = <Tipologia, double>{};
+      for (final e in exps) {
+        catTotals[e.type] = (catTotals[e.type] ?? 0.0) + e.amount;
+      }
+
+      final startStr = DateFormat('dd MMM', 'it_IT').format(ws);
+      final endStr = DateFormat('dd MMM', 'it_IT').format(we);
+
+      weekPoints.add(_WaterfallBucketPoint(
+        start: ws,
+        end: we,
+        label: '$startStr - $endStr',
+        shortLabel: DateFormat('dd/MM').format(ws),
+        income: incs.fold(0.0, (s, i) => s + i.amount),
+        expense: exps.fold(0.0, (s, e) => s + e.amount),
+        categoryTotals: catTotals,
+      ));
+    }
+
+    _seriesByZoom[WaterfallZoomLevel.all] = monthPoints;
+    _seriesByZoom[WaterfallZoomLevel.months] = monthPoints;
+    _seriesByZoom[WaterfallZoomLevel.weeks] = weekPoints;
+
+    _applyZoomPoints(_zoomLevel, notifyInPostFrame: notifyParent);
+  }
+
+  void _applyZoomPoints(
+    WaterfallZoomLevel level, {
+    bool notifyInPostFrame = false,
+  }) {
+    _zoomLevel = level;
+    _allPoints = _seriesByZoom[level] ?? [];
+    final maxVis = _maxVisibleForZoom;
+    _windowStart = (_allPoints.length - maxVis).clamp(0, 100000);
+    final vis = _visiblePoints;
+    _selectedIndex = vis.isNotEmpty ? vis.length - 1 : null;
+    _rangeStartIndex = null;
+    _rangeEndIndex = null;
+
+    if (notifyInPostFrame) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _emitPeriodSelection();
+      });
+    } else {
+      _emitPeriodSelection();
+    }
+  }
+
+  void _emitPeriodSelection() {
+    if (widget.onPeriodChanged == null) return;
+    final vis = _visiblePoints;
+    if (vis.isEmpty) {
+      widget.onPeriodChanged!(null);
+      return;
+    }
+
+    if (_rangeStartIndex != null &&
+        _rangeEndIndex != null &&
+        _rangeEndIndex! < vis.length) {
+      final first = vis[_rangeStartIndex!];
+      final last = vis[_rangeEndIndex!];
+      widget.onPeriodChanged!(
+        WaterfallPeriodSelection(
+          start: first.start,
+          end: last.end,
+          label: '${first.shortLabel} → ${last.shortLabel}',
+        ),
+      );
+      return;
+    }
+
+    final idx = (_selectedIndex ?? vis.length - 1).clamp(0, vis.length - 1);
+    final pt = vis[idx];
+    widget.onPeriodChanged!(
+      WaterfallPeriodSelection(
+        start: pt.start,
+        end: pt.end,
+        label: pt.label,
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    if (_currentPoints.isEmpty) {
+    final visiblePoints = _visiblePoints;
+    if (visiblePoints.isEmpty) {
       return const SizedBox.shrink();
     }
 
     final selected =
-        (_selectedIndex != null && _selectedIndex! < _currentPoints.length)
-            ? _currentPoints[_selectedIndex!]
-            : _currentPoints.last;
+        (_selectedIndex != null && _selectedIndex! < visiblePoints.length)
+            ? visiblePoints[_selectedIndex!]
+            : visiblePoints.last;
 
     final netColor = selected.isPositive
         ? const Color(0xFF10B981)
@@ -157,56 +301,83 @@ class _CashflowWaterfallChartState extends State<CashflowWaterfallChart> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(20, 8, 20, 10),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
           child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Icon(Icons.waterfall_chart_rounded,
-                  size: 18, color: Color(0xFF8B5CF6)),
-              SizedBox(width: 8),
-              Text(
-                'Cashflow Mensile & Risparmio Netto',
-                style: TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.bold,
-                  color: Colors.white,
-                ),
+              const Row(
+                children: [
+                  Icon(Icons.waterfall_chart_rounded,
+                      size: 18, color: Color(0xFF8B5CF6)),
+                  SizedBox(width: 8),
+                  Text(
+                    'Cashflow & Risparmio Netto',
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.bold,
+                      color: Colors.white,
+                    ),
+                  ),
+                ],
               ),
+              if (_allPoints.length > visiblePoints.length)
+                Text(
+                  'Scorri asse in basso',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.35),
+                    fontSize: 10.5,
+                  ),
+                ),
             ],
           ),
         ),
 
         SolducciChartScaffold(
           height: 295,
-          pointCount: _currentPoints.length,
+          pointCount: visiblePoints.length,
+          totalPointCount: _allPoints.length,
+          windowStart: _windowStart,
           selectedIndex: _selectedIndex,
           accentColor: const Color(0xFF8B5CF6),
+          panZoneBottomHeight: 44.0,
+          slotHitTesting: true,
           zoomLabels: WaterfallZoomLevel.values.map((e) => e.label).toList(),
           zoomIndex: _zoomLevel.index,
+          onWindowStartChanged: (next) {
+            setState(() {
+              _windowStart = next;
+              _rangeStartIndex = null;
+              _rangeEndIndex = null;
+              final visLen = _visiblePoints.length;
+              if (visLen > 0) {
+                _selectedIndex =
+                    (_selectedIndex ?? visLen - 1).clamp(0, visLen - 1);
+              }
+            });
+            _emitPeriodSelection();
+          },
           onSelectedIndexChanged: (idx) {
             setState(() => _selectedIndex = idx);
+            _emitPeriodSelection();
           },
           onRangeChanged: (start, end) {
             setState(() {
               _rangeStartIndex = start;
               _rangeEndIndex = end;
             });
+            _emitPeriodSelection();
           },
           onZoomIndexChanged: (idx) {
             setState(() {
-              _zoomLevel = WaterfallZoomLevel.values[idx];
-              _currentPoints = _seriesByZoom[_zoomLevel] ?? [];
-              _selectedIndex =
-                  _currentPoints.isNotEmpty ? _currentPoints.length - 1 : null;
-              _rangeStartIndex = null;
-              _rangeEndIndex = null;
+              _applyZoomPoints(WaterfallZoomLevel.values[idx]);
             });
           },
           canvasBuilder: (context, width, morphValue) {
             return CustomPaint(
               size: Size(width, 295),
               painter: _WaterfallPainter(
-                points: _currentPoints,
+                points: visiblePoints,
                 selectedIndex: _selectedIndex,
                 rangeStartIndex: _rangeStartIndex,
                 rangeEndIndex: _rangeEndIndex,
@@ -215,16 +386,18 @@ class _CashflowWaterfallChartState extends State<CashflowWaterfallChart> {
             );
           },
           overlayBuilder: (context, width) {
-            final hasRange = _rangeStartIndex != null && _rangeEndIndex != null;
+            final hasRange = _rangeStartIndex != null &&
+                _rangeEndIndex != null &&
+                _rangeEndIndex! < visiblePoints.length;
             double rangeNet = 0.0;
             if (hasRange) {
               for (int i = _rangeStartIndex!; i <= _rangeEndIndex!; i++) {
-                rangeNet += _currentPoints[i].net;
+                rangeNet += visiblePoints[i].net;
               }
             }
 
             return [
-              // Top-Left: Mese + Netto + Savings Rate
+              // Top-Left: Fascia selezionata + Netto + Savings Rate
               Positioned(
                 top: 14,
                 left: 16,
@@ -279,7 +452,7 @@ class _CashflowWaterfallChartState extends State<CashflowWaterfallChart> {
                 ),
               ),
 
-              // Top-Right: Entrate & Uscite del mese selezionato
+              // Top-Right: Entrate & Uscite della fascia selezionata
               Positioned(
                 top: 14,
                 right: 14,
@@ -325,7 +498,7 @@ class _CashflowWaterfallChartState extends State<CashflowWaterfallChart> {
                         ),
                       ),
                       child: Text(
-                        '${_currentPoints[_rangeStartIndex!].shortLabel} → ${_currentPoints[_rangeEndIndex!].shortLabel}: Netto ${rangeNet >= 0 ? '+' : ''}${rangeNet.toStringAsFixed(2)} €',
+                        '${visiblePoints[_rangeStartIndex!].shortLabel} → ${visiblePoints[_rangeEndIndex!].shortLabel}: Netto ${rangeNet >= 0 ? '+' : ''}${rangeNet.toStringAsFixed(2)} €',
                         style: const TextStyle(
                           color: Colors.white,
                           fontSize: 11,
@@ -339,13 +512,13 @@ class _CashflowWaterfallChartState extends State<CashflowWaterfallChart> {
           },
         ),
 
-        // Top 3 categorie impattanti del mese selezionato
+        // Top 3 categorie impattanti della fascia selezionata
         _buildTopCategoriesStrip(selected),
       ],
     );
   }
 
-  Widget _buildTopCategoriesStrip(_MonthlyWaterfallPoint point) {
+  Widget _buildTopCategoriesStrip(_WaterfallBucketPoint point) {
     if (point.categoryTotals.isEmpty) {
       return const SizedBox.shrink();
     }
@@ -429,7 +602,7 @@ class _CashflowWaterfallChartState extends State<CashflowWaterfallChart> {
 }
 
 class _WaterfallPainter extends CustomPainter {
-  final List<_MonthlyWaterfallPoint> points;
+  final List<_WaterfallBucketPoint> points;
   final int? selectedIndex;
   final int? rangeStartIndex;
   final int? rangeEndIndex;
@@ -448,7 +621,7 @@ class _WaterfallPainter extends CustomPainter {
     if (points.isEmpty) return;
 
     const double topPad = 76.0;
-    const double bottomPad = 42.0;
+    const double bottomPad = 44.0;
     final double usableHeight =
         math.max(40.0, size.height - topPad - bottomPad);
     final double baselineY = size.height - bottomPad;
@@ -474,7 +647,16 @@ class _WaterfallPainter extends CustomPainter {
       );
     }
 
-    // 2. Baseline
+    // 2. Highlight vertical slot of selected bar
+    if (selectedIndex != null && selectedIndex! < points.length) {
+      final sx = selectedIndex! * slotWidth;
+      canvas.drawRect(
+        Rect.fromLTRB(sx + 2, topPad - 4, sx + slotWidth - 2, baselineY),
+        Paint()..color = Colors.white.withValues(alpha: 0.04),
+      );
+    }
+
+    // 3. Baseline
     canvas.drawLine(
       Offset(0, baselineY),
       Offset(size.width, baselineY),
@@ -496,7 +678,6 @@ class _WaterfallPainter extends CustomPainter {
       final expH =
           (p.expense / maxVal).clamp(0.0, 1.0) * usableHeight * morphProgress;
 
-      // Income bar (left of centerX)
       if (incH > 1) {
         final incRect = RRect.fromRectAndCorners(
           Rect.fromLTWH(
@@ -516,7 +697,6 @@ class _WaterfallPainter extends CustomPainter {
         );
       }
 
-      // Expense bar (right of centerX)
       if (expH > 1) {
         final expRect = RRect.fromRectAndCorners(
           Rect.fromLTWH(
@@ -536,7 +716,6 @@ class _WaterfallPainter extends CustomPainter {
         );
       }
 
-      // Net savings line point (clamped above baseline for clarity)
       final netH = (p.net.clamp(0.0, maxVal) / maxVal) *
           usableHeight *
           morphProgress;
@@ -551,7 +730,6 @@ class _WaterfallPainter extends CustomPainter {
         netPath.cubicTo(midX, prev.dy, midX, netPt.dy, netPt.dx, netPt.dy);
       }
 
-      // Month label below baseline
       final tp = TextPainter(
         text: TextSpan(
           text: p.shortLabel,
@@ -566,7 +744,6 @@ class _WaterfallPainter extends CustomPainter {
       tp.paint(canvas, Offset(centerX - tp.width / 2, baselineY + 8));
     }
 
-    // 3. Purple Net Savings Curve
     canvas.drawPath(
       netPath,
       Paint()
@@ -576,7 +753,6 @@ class _WaterfallPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round,
     );
 
-    // 4. Selected Highlight
     if (selectedIndex != null && selectedIndex! < netOffsets.length) {
       final sel = netOffsets[selectedIndex!];
       canvas.drawCircle(
