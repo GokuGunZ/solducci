@@ -449,12 +449,12 @@ class _RoutineDetailViewState extends State<RoutineDetailView> {
           ),
           child: const Row(
             children: [
-              Icon(Icons.info_outline_rounded, color: Colors.white54, size: 16),
+              Icon(Icons.notifications_active_outlined, color: Color(0xFF10B981), size: 16),
               SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Gli allarmi vengono salvati nella programmazione; il suono/notifica locale su dispositivo arriverà nella milestone dedicata.',
-                  style: TextStyle(color: Colors.white54, fontSize: 12),
+                  'Notifiche e sveglie locali attive sul dispositivo: vengono sincronizzate automaticamente al salvataggio.',
+                  style: TextStyle(color: Colors.white60, fontSize: 12),
                 ),
               ),
             ],
