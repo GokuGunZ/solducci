@@ -3,6 +3,7 @@ import 'package:async/async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:solducci/core/context/context_query_specification.dart';
 import 'package:solducci/features/time_management/models/radar_availability.dart';
+import 'package:solducci/features/time_management/services/routine_alarm_scheduler.dart';
 import 'package:solducci/models/focus_session.dart';
 import 'package:solducci/models/routine.dart';
 import 'package:solducci/models/time_scenario.dart';
@@ -381,7 +382,7 @@ class TimeManagementService {
     try {
       final data = await _supabase
           .from('expenses')
-          .select('id, description, money_flow, date, type, created_at')
+          .select('id, description, amount, date, type, created_at')
           .eq('time_scenario_id', scenarioId)
           .order('date', ascending: false);
 
@@ -392,6 +393,48 @@ class TimeManagementService {
       debugPrint('TimeManagementService.getLinkedExpenses error: $e');
       return <LinkedScenarioExpense>[];
     }
+  }
+
+  /// Creates an expense directly linked to [scenario] via `expenses.time_scenario_id`,
+  /// inheriting the scenario's parent document ownership (`user_id` / `group_id`).
+  Future<LinkedScenarioExpense> addLinkedExpense({
+    required TimeScenario scenario,
+    required String description,
+    required double amount,
+    String type = 'altro',
+    DateTime? date,
+  }) async {
+    final currentUid = _supabase.auth.currentUser?.id;
+    if (currentUid == null) {
+      throw StateError('User must be authenticated to add a linked expense.');
+    }
+
+    final parentDoc = await _supabase
+        .from('documents')
+        .select('user_id, group_id')
+        .eq('id', scenario.documentId)
+        .single();
+
+    final groupId = parentDoc['group_id'] as String?;
+    final ownerUserId = groupId != null ? null : (parentDoc['user_id'] as String? ?? currentUid);
+
+    final row = await _supabase
+        .from('expenses')
+        .insert({
+          'description': description.trim(),
+          'amount': amount.abs(),
+          'date': (date ?? DateTime.now()).toIso8601String(),
+          'type': type,
+          'user_id': ownerUserId,
+          'group_id': groupId,
+          if (groupId != null) 'paid_by': currentUid,
+          'time_scenario_id': scenario.id,
+        })
+        .select('id, description, amount, date, type, created_at')
+        .single();
+
+    _triggerRefresh();
+    return LinkedScenarioExpense.fromMap(row);
   }
 
   /// Ensures a Trip scenario has a dedicated Ghost Pantry (`dispensa`) document
@@ -731,7 +774,24 @@ class TimeManagementService {
     await _supabase.from('routine_schedules').update({
       'is_paused_for_today': isCurrentlyPaused ? null : formatDateOnly(now),
     }).eq('id', schedule.id);
+    await _syncAlarmsForTemplateId(schedule.routineTemplateId);
     _triggerRefresh();
+  }
+
+  Future<void> _syncAlarmsForTemplateId(String templateId) async {
+    try {
+      final template = await getRoutineById(templateId);
+      if (template == null) return;
+      final schedules = await getSchedulesForTemplate(templateId);
+      final alarms = await getAlarmsForTemplate(templateId);
+      await RoutineAlarmScheduler().syncRoutineAlarms(
+        template: template,
+        schedules: schedules,
+        alarms: alarms,
+      );
+    } catch (e) {
+      debugPrint('TimeManagementService._syncAlarmsForTemplateId warning: $e');
+    }
   }
 
   Future<void> createRoutineTemplate(
@@ -757,6 +817,7 @@ class TimeManagementService {
       alarmMap['routine_template_id'] = generatedId;
       await _supabase.from('routine_alarms').insert(alarmMap);
     }
+    await _syncAlarmsForTemplateId(generatedId);
     _triggerRefresh();
   }
 
@@ -766,6 +827,7 @@ class TimeManagementService {
         .from('routine_templates')
         .update({'is_active': isActive})
         .eq('id', id);
+    await _syncAlarmsForTemplateId(id);
     _triggerRefresh();
   }
 
@@ -843,6 +905,7 @@ class TimeManagementService {
       await _supabase.from('routine_alarms').insert(map);
     }
 
+    await _syncAlarmsForTemplateId(templateId);
     _triggerRefresh();
   }
 
@@ -979,6 +1042,7 @@ class TimeManagementService {
 
   /// Delete Routine Template (cascades manually to avoid FK constraint errors)
   Future<void> deleteRoutine(String id) async {
+    await RoutineAlarmScheduler().cancelRoutineAlarms(id);
     await _supabase.from('routine_completions').delete().eq('routine_template_id', id);
     await _supabase.from('routine_schedules').delete().eq('routine_template_id', id);
     await _supabase.from('routine_alarms').delete().eq('routine_template_id', id);

@@ -73,6 +73,11 @@ void main() {
       ),
     ).thenAnswer((_) async {});
 
+    tester.view.physicalSize = const Size(800, 1400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
     await tester.pumpWidget(
       MaterialApp(
         home: RoutineDetailView(routineId: 'r1', service: mockService),
@@ -87,11 +92,7 @@ void main() {
       find.byKey(const Key('routine_name_field')),
       'Palestra Mattutina',
     );
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('save_routine_btn')),
-      200,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('save_routine_btn')));
     await tester.pumpAndSettle();
 

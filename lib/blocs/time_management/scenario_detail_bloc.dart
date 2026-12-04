@@ -107,6 +107,19 @@ class RefreshLinkedDocumentsRequested extends ScenarioDetailEvent {
   const RefreshLinkedDocumentsRequested();
 }
 
+class AddLinkedExpenseRequested extends ScenarioDetailEvent {
+  final String description;
+  final double amount;
+
+  const AddLinkedExpenseRequested({
+    required this.description,
+    required this.amount,
+  });
+
+  @override
+  List<Object?> get props => [description, amount];
+}
+
 class DeleteCurrentScenarioRequested extends ScenarioDetailEvent {
   const DeleteCurrentScenarioRequested();
 }
@@ -252,6 +265,7 @@ class ScenarioDetailBloc extends Bloc<ScenarioDetailEvent, ScenarioDetailState> 
     on<OpenOrCreateGhostPantryRequested>(_onOpenOrCreateGhostPantry);
     on<UpdateScenarioRequested>(_onUpdateScenario);
     on<RefreshLinkedDocumentsRequested>(_onRefreshLinkedDocuments);
+    on<AddLinkedExpenseRequested>(_onAddLinkedExpense);
     on<DeleteCurrentScenarioRequested>(_onDeleteScenario);
   }
 
@@ -483,6 +497,37 @@ class ScenarioDetailBloc extends Bloc<ScenarioDetailEvent, ScenarioDetailState> 
     final after = state;
     if (after is ScenarioDetailLoaded) {
       emit(after.copyWith(linkedDocuments: linkedDocs));
+    }
+  }
+
+  Future<void> _onAddLinkedExpense(
+    AddLinkedExpenseRequested event,
+    Emitter<ScenarioDetailState> emit,
+  ) async {
+    final current = state;
+    if (current is! ScenarioDetailLoaded) return;
+
+    emit(current.copyWith(isActionBusy: true, clearActionError: true));
+    try {
+      final created = await _service.addLinkedExpense(
+        scenario: current.scenario,
+        description: event.description,
+        amount: event.amount,
+      );
+      final after = state;
+      if (after is ScenarioDetailLoaded) {
+        emit(
+          after.copyWith(
+            isActionBusy: false,
+            linkedExpenses: [created, ...after.linkedExpenses],
+          ),
+        );
+      }
+    } catch (e) {
+      final after = state;
+      if (after is ScenarioDetailLoaded) {
+        emit(after.copyWith(isActionBusy: false, actionError: e.toString()));
+      }
     }
   }
 

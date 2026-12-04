@@ -175,7 +175,7 @@ class _TripDetailBody extends StatelessWidget {
           },
         ),
         const SizedBox(height: 16),
-        _buildTripExpensesSection(loaded),
+        _buildTripExpensesSection(context, loaded),
         const SizedBox(height: 16),
         _buildGhostPantrySection(context, loaded),
         LinkedSpaceSummaryCards(
@@ -202,7 +202,7 @@ class _TripDetailBody extends StatelessWidget {
     );
   }
 
-  Widget _buildTripExpensesSection(ScenarioDetailLoaded loaded) {
+  Widget _buildTripExpensesSection(BuildContext context, ScenarioDetailLoaded loaded) {
     final currencyFmt = NumberFormat.currency(locale: 'it_IT', symbol: '€');
     final dateFmt = DateFormat('dd MMM', 'it_IT');
 
@@ -237,6 +237,14 @@ class _TripDetailBody extends StatelessWidget {
                   fontSize: 16,
                   fontWeight: FontWeight.w800,
                 ),
+              ),
+              IconButton(
+                key: const Key('trip_add_expense_btn'),
+                tooltip: 'Aggiungi spesa al viaggio',
+                icon: const Icon(Icons.add_circle_outline, color: Color(0xFF6366F1), size: 20),
+                onPressed: loaded.isActionBusy
+                    ? null
+                    : () => _showAddTripExpenseSheet(context),
               ),
             ],
           ),
@@ -283,6 +291,107 @@ class _TripDetailBody extends StatelessWidget {
             ),
         ],
       ),
+    );
+  }
+
+  void _showAddTripExpenseSheet(BuildContext context) {
+    final descController = TextEditingController();
+    final amountController = TextEditingController();
+    final bloc = context.read<ScenarioDetailBloc>();
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: const Color(0xFF141417),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) {
+        return Padding(
+          padding: EdgeInsets.only(
+            left: 20,
+            right: 20,
+            top: 20,
+            bottom: MediaQuery.of(sheetCtx).viewInsets.bottom + 24,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Aggiungi spesa al viaggio',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 18,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 14),
+              TextField(
+                key: const Key('trip_expense_desc_field'),
+                controller: descController,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(
+                  labelText: 'Descrizione (es. Volo A/R, Hotel)',
+                  labelStyle: TextStyle(color: Colors.white54),
+                  filled: true,
+                  fillColor: Color(0xFF1E1E22),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(12)),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('trip_expense_amount_field'),
+                controller: amountController,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(
+                  labelText: 'Importo (€)',
+                  labelStyle: TextStyle(color: Colors.white54),
+                  prefixText: '€ ',
+                  prefixStyle: TextStyle(color: Color(0xFF6366F1), fontWeight: FontWeight.bold),
+                  filled: true,
+                  fillColor: Color(0xFF1E1E22),
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.all(Radius.circular(12)),
+                    borderSide: BorderSide.none,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton(
+                  key: const Key('trip_expense_save_btn'),
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: const Color(0xFF6366F1),
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onPressed: () {
+                    final desc = descController.text.trim();
+                    final parsed = double.tryParse(
+                      amountController.text.trim().replaceAll(',', '.'),
+                    );
+                    if (desc.isEmpty || parsed == null || parsed <= 0) return;
+                    bloc.add(
+                      AddLinkedExpenseRequested(description: desc, amount: parsed),
+                    );
+                    Navigator.pop(sheetCtx);
+                  },
+                  child: const Text(
+                    'Salva Spesa',
+                    style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 
