@@ -26,6 +26,14 @@ class SolducciChartScaffold extends StatefulWidget {
   final int windowStart;
   final ValueChanged<int>? onWindowStartChanged;
 
+  /// Altezza della fascia inferiore (sotto la linea orizzontale) dove il drag
+  /// muove la timeline indietro/avanti nel tempo invece di fare scrub.
+  final double panZoneBottomHeight;
+
+  /// Se true (es. grafici a barre), mappa `dx` per slot (`width / pointCount`)
+  /// anziché per vertici (`width / (pointCount - 1)`).
+  final bool slotHitTesting;
+
   final double height;
   final Color accentColor;
   final Widget Function(BuildContext context, double width, double morphValue)
@@ -46,6 +54,8 @@ class SolducciChartScaffold extends StatefulWidget {
     this.totalPointCount,
     this.windowStart = 0,
     this.onWindowStartChanged,
+    this.panZoneBottomHeight = 44.0,
+    this.slotHitTesting = false,
     this.height = 320.0,
     this.accentColor = const Color(0xFF10B981),
     required this.canvasBuilder,
@@ -69,6 +79,37 @@ class _SolducciChartScaffoldState extends State<SolducciChartScaffold>
 
   int? _rangeAnchorIndex;
   double _panStartWindow = 0.0;
+  bool _isPanningBottomZone = false;
+  double _lastPanDx = 0.0;
+
+  bool get _hasPanWindow =>
+      widget.totalPointCount != null &&
+      widget.totalPointCount! > widget.pointCount &&
+      widget.onWindowStartChanged != null;
+
+  int _indexForDx(double dx, double width) {
+    if (widget.pointCount <= 1 || width <= 0) return 0;
+    if (widget.slotHitTesting) {
+      final slotW = width / widget.pointCount;
+      return (dx / slotW).floor().clamp(0, widget.pointCount - 1);
+    }
+    final step = width / (widget.pointCount - 1);
+    return (dx / step).round().clamp(0, widget.pointCount - 1);
+  }
+
+  void _selectIndexWithHaptic(int index) {
+    if (widget.selectedIndex != index) {
+      final crossed = widget.selectedIndex != null &&
+          widget.isZeroCrossing != null &&
+          widget.isZeroCrossing!(widget.selectedIndex!, index);
+      if (crossed) {
+        HapticFeedback.mediumImpact();
+      } else {
+        HapticFeedback.selectionClick();
+      }
+      widget.onSelectedIndexChanged(index);
+    }
+  }
 
   @override
   void initState() {
@@ -136,22 +177,44 @@ class _SolducciChartScaffoldState extends State<SolducciChartScaffold>
     widget.onZoomIndexChanged(newIndex);
   }
 
+  void _handleTapUp(TapUpDetails details, double width) {
+    if (_isZoomCarouselOpen) {
+      setState(() => _isZoomCarouselOpen = false);
+      return;
+    }
+    if (widget.pointCount < 1 || width <= 0) return;
+    if (details.localPosition.dy < widget.height - widget.panZoneBottomHeight) {
+      final idx = _indexForDx(details.localPosition.dx, width);
+      _selectIndexWithHaptic(idx);
+    }
+  }
+
   void _handleScaleStart(ScaleStartDetails details, double width) {
     _zoomTriggeredInGesture = false;
+    _isPanningBottomZone = false;
+
     if (details.pointerCount >= 2 && widget.pointCount >= 2 && width > 0) {
-      final step = width / (widget.pointCount - 1);
-      _rangeAnchorIndex = (details.localFocalPoint.dx / step)
-          .round()
-          .clamp(0, widget.pointCount - 1);
+      _rangeAnchorIndex = _indexForDx(details.localFocalPoint.dx, width);
     } else {
       _rangeAnchorIndex = null;
+      if (details.pointerCount == 1 &&
+          _hasPanWindow &&
+          details.localFocalPoint.dy >=
+              widget.height - widget.panZoneBottomHeight) {
+        _isPanningBottomZone = true;
+        _flingController.stop();
+        _panStartWindow = widget.windowStart.toDouble();
+        _lastPanDx = details.localFocalPoint.dx;
+      }
     }
   }
 
   void _handleScaleUpdate(ScaleUpdateDetails details, double width) {
-    if (widget.pointCount < 2 || width <= 0) return;
+    if (widget.pointCount < 1 || width <= 0) return;
 
     if (details.pointerCount >= 2) {
+      _isPanningBottomZone = false;
+      if (widget.pointCount < 2) return;
       if (!_zoomTriggeredInGesture) {
         final scale = details.scale;
         if (scale > 1.25 && widget.zoomIndex < widget.zoomLabels.length - 1) {
@@ -169,10 +232,7 @@ class _SolducciChartScaffoldState extends State<SolducciChartScaffold>
       if (widget.onRangeChanged != null &&
           (details.scale - 1.0).abs() < 0.18 &&
           _rangeAnchorIndex != null) {
-        final step = width / (widget.pointCount - 1);
-        final currentIdx = (details.localFocalPoint.dx / step)
-            .round()
-            .clamp(0, widget.pointCount - 1);
+        final currentIdx = _indexForDx(details.localFocalPoint.dx, width);
         if (currentIdx != _rangeAnchorIndex) {
           final start =
               currentIdx < _rangeAnchorIndex! ? currentIdx : _rangeAnchorIndex!;
@@ -187,26 +247,40 @@ class _SolducciChartScaffoldState extends State<SolducciChartScaffold>
         widget.onRangeChanged!(null, null);
       }
 
-      final step = width / (widget.pointCount - 1);
-      final index = (details.localFocalPoint.dx / step)
-          .round()
-          .clamp(0, widget.pointCount - 1);
-      if (widget.selectedIndex != index) {
-        final crossed = widget.selectedIndex != null &&
-            widget.isZeroCrossing != null &&
-            widget.isZeroCrossing!(widget.selectedIndex!, index);
-        if (crossed) {
-          HapticFeedback.mediumImpact();
-        } else {
-          HapticFeedback.selectionClick();
+      if (_isPanningBottomZone && _hasPanWindow) {
+        final deltaDx = details.localFocalPoint.dx - _lastPanDx;
+        _lastPanDx = details.localFocalPoint.dx;
+        final maxStart =
+            (widget.totalPointCount! - widget.pointCount).clamp(1, 100000);
+        final pointsPerPx = widget.pointCount / width;
+        _panStartWindow =
+            (_panStartWindow - deltaDx * pointsPerPx).clamp(0.0, maxStart.toDouble());
+        final next = _panStartWindow.round().clamp(0, maxStart);
+        if (next != widget.windowStart) {
+          widget.onWindowStartChanged!(next);
         }
-        widget.onSelectedIndexChanged(index);
+        return;
       }
+
+      if (widget.pointCount < 2) return;
+      final index = _indexForDx(details.localFocalPoint.dx, width);
+      _selectIndexWithHaptic(index);
     }
   }
 
   void _handleScaleEnd(ScaleEndDetails details) {
     _zoomTriggeredInGesture = false;
+    if (_isPanningBottomZone && _hasPanWindow) {
+      _isPanningBottomZone = false;
+      final velocityPoints =
+          -(details.velocity.pixelsPerSecond.dx / 300.0) * widget.pointCount;
+      if (velocityPoints.abs() > 1.0) {
+        _flingController.value = widget.windowStart.toDouble();
+        _flingController.animateWith(
+          FrictionSimulation(0.08, widget.windowStart.toDouble(), velocityPoints),
+        );
+      }
+    }
     if (_rangeAnchorIndex != null) {
       _rangeAnchorIndex = null;
       widget.onRangeChanged?.call(null, null);
@@ -220,11 +294,7 @@ class _SolducciChartScaffoldState extends State<SolducciChartScaffold>
         final width = constraints.maxWidth;
 
         return GestureDetector(
-          onTap: () {
-            if (_isZoomCarouselOpen) {
-              setState(() => _isZoomCarouselOpen = false);
-            }
-          },
+          onTapUp: (d) => _handleTapUp(d, width),
           onScaleStart: (d) => _handleScaleStart(d, width),
           onScaleUpdate: (d) => _handleScaleUpdate(d, width),
           onScaleEnd: _handleScaleEnd,

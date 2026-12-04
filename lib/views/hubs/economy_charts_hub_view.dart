@@ -17,6 +17,7 @@ class EconomyChartsHubView extends StatefulWidget {
 
 class _EconomyChartsHubViewState extends State<EconomyChartsHubView> {
   final _incomeService = IncomeService();
+  WaterfallPeriodSelection? _selectedPeriod;
 
   @override
   void initState() {
@@ -62,9 +63,21 @@ class _EconomyChartsHubViewState extends State<EconomyChartsHubView> {
                     CashflowWaterfallChart(
                       expenses: expenses,
                       incomes: incomes,
+                      onPeriodChanged: (period) {
+                        if (!mounted) return;
+                        setState(() => _selectedPeriod = period);
+                      },
                     ),
                     const SizedBox(height: 24),
-                    CategorySunburstChart(expenses: expenses),
+                    CategorySunburstChart(
+                      expenses: expenses,
+                      periodStart: _selectedPeriod?.start,
+                      periodEnd: _selectedPeriod?.end,
+                      periodLabel: _selectedPeriod?.label,
+                      onClearPeriod: () {
+                        setState(() => _selectedPeriod = null);
+                      },
+                    ),
                   ],
                 );
               }

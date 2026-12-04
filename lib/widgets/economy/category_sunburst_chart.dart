@@ -25,10 +25,18 @@ class _CategorySlice {
 
 class CategorySunburstChart extends StatefulWidget {
   final List<Expense> expenses;
+  final DateTime? periodStart;
+  final DateTime? periodEnd;
+  final String? periodLabel;
+  final VoidCallback? onClearPeriod;
 
   const CategorySunburstChart({
     super.key,
     required this.expenses,
+    this.periodStart,
+    this.periodEnd,
+    this.periodLabel,
+    this.onClearPeriod,
   });
 
   @override
@@ -41,11 +49,20 @@ class _CategorySunburstChartState extends State<CategorySunburstChart> {
 
   List<_CategorySlice> _buildSlices() {
     final now = DateTime.now();
-    final filtered = _allTime
-        ? widget.expenses
-        : widget.expenses
-            .where((e) => e.date.year == now.year && e.date.month == now.month)
-            .toList();
+    final List<Expense> filtered;
+    if (widget.periodStart != null && widget.periodEnd != null) {
+      filtered = widget.expenses
+          .where((e) =>
+              !e.date.isBefore(widget.periodStart!) &&
+              !e.date.isAfter(widget.periodEnd!))
+          .toList();
+    } else if (_allTime) {
+      filtered = widget.expenses;
+    } else {
+      filtered = widget.expenses
+          .where((e) => e.date.year == now.year && e.date.month == now.month)
+          .toList();
+    }
 
     if (filtered.isEmpty) return [];
 
@@ -135,25 +152,61 @@ class _CategorySunburstChartState extends State<CategorySunburstChart> {
                   ),
                 ],
               ),
-              Container(
-                padding: const EdgeInsets.all(2),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.06),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: Colors.white10),
+              if (widget.periodStart != null &&
+                  widget.periodEnd != null &&
+                  widget.periodLabel != null)
+                GestureDetector(
+                  onTap: widget.onClearPeriod,
+                  child: Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF8B5CF6).withValues(alpha: 0.16),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: const Color(0xFF8B5CF6).withValues(alpha: 0.45),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          widget.periodLabel!,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        if (widget.onClearPeriod != null) ...[
+                          const SizedBox(width: 5),
+                          const Icon(Icons.close_rounded,
+                              size: 13, color: Colors.white70),
+                        ],
+                      ],
+                    ),
+                  ),
+                )
+              else
+                Container(
+                  padding: const EdgeInsets.all(2),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: Colors.white10),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildScopePill('Mese', !_allTime, () {
+                        setState(() => _allTime = false);
+                      }),
+                      _buildScopePill('Storico', _allTime, () {
+                        setState(() => _allTime = true);
+                      }),
+                    ],
+                  ),
                 ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _buildScopePill('Mese', !_allTime, () {
-                      setState(() => _allTime = false);
-                    }),
-                    _buildScopePill('Storico', _allTime, () {
-                      setState(() => _allTime = true);
-                    }),
-                  ],
-                ),
-              ),
             ],
           ),
         ),
