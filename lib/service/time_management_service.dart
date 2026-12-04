@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:async/async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:solducci/core/context/context_query_specification.dart';
+import 'package:solducci/models/focus_session.dart';
 import 'package:solducci/models/routine.dart';
 import 'package:solducci/models/time_scenario.dart';
 import 'package:solducci/service/context_manager.dart';
@@ -714,8 +715,217 @@ class TimeManagementService {
     _triggerRefresh();
   }
 
+  /// Fetch a single [RoutineTemplate] by ID.
+  Future<RoutineTemplate?> getRoutineById(String templateId) async {
+    try {
+      final response = await _supabase
+          .from('routine_templates')
+          .select()
+          .eq('id', templateId)
+          .maybeSingle();
+      if (response == null) return null;
+      return RoutineTemplate.fromMap(response);
+    } catch (e) {
+      debugPrint('TimeManagementService.getRoutineById error: $e');
+      return null;
+    }
+  }
+
+  /// Fetch schedules for a routine template once.
+  Future<List<RoutineSchedule>> getSchedulesForTemplate(String templateId) async {
+    final data = await _supabase
+        .from('routine_schedules')
+        .select()
+        .eq('routine_template_id', templateId)
+        .order('day_of_week', ascending: true);
+    return (data as List)
+        .map((m) => RoutineSchedule.fromMap(m as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Fetch alarms for a routine template once.
+  Future<List<RoutineAlarm>> getAlarmsForTemplate(String templateId) async {
+    final data = await _supabase
+        .from('routine_alarms')
+        .select()
+        .eq('routine_template_id', templateId)
+        .order('offset_minutes', ascending: true);
+    return (data as List)
+        .map((m) => RoutineAlarm.fromMap(m as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Updates an existing routine template, replacing its schedules and alarms.
+  Future<void> updateRoutineTemplate({
+    required String templateId,
+    required String name,
+    String? description,
+    required bool isActive,
+    required List<RoutineSchedule> schedules,
+    required List<RoutineAlarm> alarms,
+  }) async {
+    await _supabase.from('routine_templates').update({
+      'name': name,
+      'description': description,
+      'is_active': isActive,
+      'updated_at': DateTime.now().toIso8601String(),
+    }).eq('id', templateId);
+
+    await _supabase
+        .from('routine_schedules')
+        .delete()
+        .eq('routine_template_id', templateId);
+    for (final schedule in schedules) {
+      final map = schedule.toMap()..['routine_template_id'] = templateId;
+      await _supabase.from('routine_schedules').insert(map);
+    }
+
+    await _supabase
+        .from('routine_alarms')
+        .delete()
+        .eq('routine_template_id', templateId);
+    for (final alarm in alarms) {
+      final map = alarm.toMap()..['routine_template_id'] = templateId;
+      await _supabase.from('routine_alarms').insert(map);
+    }
+
+    _triggerRefresh();
+  }
+
+  // ========================================
+  // HABIT COMPLETIONS (M2)
+  // ========================================
+
+  /// Streams the current user's [RoutineCompletion] history for [templateId].
+  Stream<List<RoutineCompletion>> watchRoutineCompletions(String templateId) {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null) return Stream.value(const []);
+
+    final supabaseStream = _supabase
+        .from('routine_completions')
+        .stream(primaryKey: ['id'])
+        .eq('routine_template_id', templateId)
+        .map(
+          (rows) => rows
+              .map((m) => RoutineCompletion.fromMap(m))
+              .where((c) => c.userId == userId)
+              .toList(),
+        );
+
+    final refreshStream = _refreshTrigger.stream.asyncMap((_) async {
+      final data = await _supabase
+          .from('routine_completions')
+          .select()
+          .eq('routine_template_id', templateId)
+          .eq('user_id', userId)
+          .order('completed_date', ascending: false);
+      return (data as List)
+          .map((m) => RoutineCompletion.fromMap(m as Map<String, dynamic>))
+          .toList();
+    });
+
+    return StreamGroup.merge([supabaseStream, refreshStream]);
+  }
+
+  /// Toggles a daily check-in for [templateId] on [date] for the current user.
+  /// Returns `true` if the date is now marked completed, `false` if unmarked.
+  Future<bool> toggleRoutineCompletionForDate(
+    String templateId,
+    DateTime date,
+  ) async {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null) return false;
+
+    final dateKey = formatDateOnly(date);
+    final existing = await _supabase
+        .from('routine_completions')
+        .select('id')
+        .eq('routine_template_id', templateId)
+        .eq('user_id', userId)
+        .eq('completed_date', dateKey)
+        .maybeSingle();
+
+    if (existing != null) {
+      await _supabase
+          .from('routine_completions')
+          .delete()
+          .eq('id', existing['id'] as String);
+      _triggerRefresh();
+      return false;
+    }
+
+    await _supabase.from('routine_completions').insert({
+      'routine_template_id': templateId,
+      'user_id': userId,
+      'completed_date': dateKey,
+    });
+    _triggerRefresh();
+    return true;
+  }
+
+  // ========================================
+  // FOCUS SESSIONS (M3)
+  // ========================================
+
+  /// Persists a completed or abandoned Focus Mode session for the current user.
+  Future<FocusSession?> recordFocusSession({
+    required String label,
+    required int plannedMinutes,
+    required int actualSeconds,
+    required DateTime startedAt,
+    DateTime? completedAt,
+    String status = 'completed',
+  }) async {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null) return null;
+
+    final ctx = _contextManager.currentContext;
+    final now = completedAt ?? DateTime.now();
+    final draft = FocusSession(
+      id: '',
+      userId: userId,
+      groupId: ctx.isGroup ? ctx.groupId : null,
+      label: label,
+      plannedMinutes: plannedMinutes,
+      actualSeconds: actualSeconds,
+      status: status,
+      startedAt: startedAt,
+      completedAt: now,
+      createdAt: now,
+    );
+
+    final row = await _supabase
+        .from('focus_sessions')
+        .insert(draft.toInsertMap())
+        .select()
+        .single();
+    return FocusSession.fromMap(row);
+  }
+
+  /// Fetches the current user's recent Focus Mode sessions.
+  Future<List<FocusSession>> getRecentFocusSessions({int limit = 15}) async {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null) return const <FocusSession>[];
+
+    try {
+      final data = await _supabase
+          .from('focus_sessions')
+          .select()
+          .eq('user_id', userId)
+          .order('completed_at', ascending: false)
+          .limit(limit);
+      return (data as List)
+          .map((m) => FocusSession.fromMap(m as Map<String, dynamic>))
+          .toList();
+    } catch (e) {
+      debugPrint('TimeManagementService.getRecentFocusSessions error: $e');
+      return const <FocusSession>[];
+    }
+  }
+
   /// Delete Routine Template (cascades manually to avoid FK constraint errors)
   Future<void> deleteRoutine(String id) async {
+    await _supabase.from('routine_completions').delete().eq('routine_template_id', id);
     await _supabase.from('routine_schedules').delete().eq('routine_template_id', id);
     await _supabase.from('routine_alarms').delete().eq('routine_template_id', id);
     await _supabase.from('routine_templates').delete().eq('id', id);
