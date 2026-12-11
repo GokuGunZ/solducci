@@ -9,6 +9,7 @@ import 'package:solducci/features/space/widgets/linked_space_summary_cards.dart'
 import 'package:solducci/features/space/widgets/space_ring_icon.dart';
 import 'package:solducci/features/time_management/widgets/edit_scenario_sheet.dart';
 import 'package:solducci/features/time_management/widgets/scenario_detail_sections.dart';
+import 'package:solducci/features/time_management/widgets/trip_pantry_card.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/time_management_service.dart';
 import 'package:solducci/widgets/quick_add/unified_transaction_modal.dart';
@@ -334,67 +335,12 @@ class _TripDetailBody extends StatelessWidget {
   }
 
   Widget _buildGhostPantrySection(BuildContext context, ScenarioDetailLoaded loaded) {
-    final hasPantryDoc = loaded.scenario.ghostPantryDocumentId != null &&
-        loaded.scenario.ghostPantryDocumentId!.isNotEmpty;
-
-    return Container(
-      padding: const EdgeInsets.all(18),
-      decoration: BoxDecoration(
-        color: const Color(0xFF141417),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: const Color(0xFF10B981).withOpacity(0.28)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(
-            children: [
-              Icon(Icons.kitchen_outlined, color: Color(0xFF10B981), size: 20),
-              SizedBox(width: 8),
-              Text(
-                'Dispensa Viaggio (Ghost Pantry)',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 16,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            hasPantryDoc
-                ? 'Dispensa dedicata pronta per gestire scorte e cosa portare.'
-                : 'Crea una dispensa isolata dedicata a questo viaggio senza mischiarla con quella di casa.',
-            style: const TextStyle(color: Colors.white60, fontSize: 13),
-          ),
-          const SizedBox(height: 14),
-          SizedBox(
-            width: double.infinity,
-            child: ElevatedButton.icon(
-              key: const Key('ghost_pantry_action_btn'),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: const Color(0xFF10B981),
-                foregroundColor: Colors.white,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              ),
-              onPressed: loaded.isActionBusy
-                  ? null
-                  : () {
-                      context
-                          .read<ScenarioDetailBloc>()
-                          .add(const OpenOrCreateGhostPantryRequested());
-                    },
-              icon: Icon(hasPantryDoc ? Icons.open_in_new_rounded : Icons.add_rounded, size: 18),
-              label: Text(
-                hasPantryDoc ? 'Apri Dispensa Viaggio' : 'Attiva Dispensa Viaggio',
-                style: const TextStyle(fontWeight: FontWeight.bold),
-              ),
-            ),
-          ),
-        ],
-      ),
+    return TripPantryCard(
+      pantryDocumentId: loaded.scenario.ghostPantryDocumentId,
+      isBusy: loaded.isActionBusy,
+      onOpenOrCreate: () => context
+          .read<ScenarioDetailBloc>()
+          .add(const OpenOrCreateGhostPantryRequested()),
     );
   }
 }
