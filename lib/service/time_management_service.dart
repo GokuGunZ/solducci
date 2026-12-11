@@ -395,6 +395,27 @@ class TimeManagementService {
     }
   }
 
+  /// Links an existing expense (created through the standard add-expense flow)
+  /// to a scenario via `expenses.time_scenario_id`.
+  Future<void> linkExpenseToScenario(int expenseId, String scenarioId) async {
+    await _supabase
+        .from('expenses')
+        .update({'time_scenario_id': scenarioId})
+        .eq('id', expenseId);
+    _triggerRefresh();
+  }
+
+  /// Returns the group that owns [scenario]'s parent document, or `null` when
+  /// the scenario is personal.
+  Future<String?> getScenarioGroupId(TimeScenario scenario) async {
+    final parentDoc = await _supabase
+        .from('documents')
+        .select('group_id')
+        .eq('id', scenario.documentId)
+        .single();
+    return parentDoc['group_id'] as String?;
+  }
+
   /// Creates an expense directly linked to [scenario] via `expenses.time_scenario_id`,
   /// inheriting the scenario's parent document ownership (`user_id` / `group_id`).
   Future<LinkedScenarioExpense> addLinkedExpense({
@@ -776,6 +797,27 @@ class TimeManagementService {
     }).eq('id', schedule.id);
     await _syncAlarmsForTemplateId(schedule.routineTemplateId);
     _triggerRefresh();
+  }
+
+  /// Re-registers native alarms for every routine owned by the current user.
+  ///
+  /// Native alarms live only on the device that scheduled them, so this runs
+  /// at startup/login to cover routines created before M4, on another device,
+  /// or before a reinstall.
+  Future<void> resyncAllRoutineAlarms() async {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null) return;
+    try {
+      final data = await _supabase
+          .from('routine_templates')
+          .select('id')
+          .eq('user_id', userId);
+      for (final row in (data as List)) {
+        await _syncAlarmsForTemplateId(row['id'] as String);
+      }
+    } catch (e) {
+      debugPrint('TimeManagementService.resyncAllRoutineAlarms warning: $e');
+    }
   }
 
   Future<void> _syncAlarmsForTemplateId(String templateId) async {

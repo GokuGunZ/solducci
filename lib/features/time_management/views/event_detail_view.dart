@@ -167,6 +167,7 @@ class _EventDetailBody extends StatelessWidget {
           maybeCount: loaded.maybeCount,
           declinedCount: loaded.declinedCount,
           isBusy: loaded.isActionBusy,
+          participants: loaded.participants,
           onSelectStatus: (status) {
             context.read<ScenarioDetailBloc>().add(UpdateRsvpRequested(status));
           },

@@ -1,5 +1,6 @@
 import 'package:solducci/widgets/solducci_app_bar.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solducci/service/time_management_service.dart';
 import 'package:solducci/models/routine.dart';
@@ -23,6 +24,11 @@ class RoutineHub extends StatelessWidget {
           ),
         ),
         actions: [
+          IconButton(
+            tooltip: 'Abitudini',
+            onPressed: () => context.push('/habits'),
+            icon: const Icon(Icons.check_circle_outline),
+          ),
           IconButton(
             onPressed: () => context.push('/space/time_management/create_routine'),
             icon: const Icon(Icons.add),
@@ -164,6 +170,8 @@ class RoutineCard extends StatelessWidget {
                                   ],
                                 ),
                                 if (template.isActive && todaySchedule != null)
+                                  _TodayCheckButton(templateId: template.id),
+                                if (template.isActive && todaySchedule != null)
                                   TextButton.icon(
                                     onPressed: () {
                                       TimeManagementService().toggleRoutinePauseForToday(todaySchedule);
@@ -229,6 +237,49 @@ class RoutineCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Quick "done today" check-in for a routine, shown on its card so habits can
+/// be ticked without opening the dedicated Habits hub.
+class _TodayCheckButton extends StatelessWidget {
+  final String templateId;
+
+  const _TodayCheckButton({required this.templateId});
+
+  @override
+  Widget build(BuildContext context) {
+    final service = TimeManagementService();
+    final today = DateTime.now();
+    final todayKey = TimeManagementService.formatDateOnly(today);
+
+    return StreamBuilder<List<RoutineCompletion>>(
+      stream: service.watchRoutineCompletions(templateId),
+      builder: (context, snapshot) {
+        final isDone = (snapshot.data ?? const <RoutineCompletion>[])
+            .any((c) => c.dateKey == todayKey);
+        return TextButton.icon(
+          key: Key('routine_today_check_$templateId'),
+          onPressed: () {
+            HapticFeedback.lightImpact();
+            service.toggleRoutineCompletionForDate(templateId, today);
+          },
+          icon: Icon(
+            isDone ? Icons.check_circle : Icons.radio_button_unchecked,
+            size: 16,
+          ),
+          label: Text(
+            isDone ? 'Fatto oggi' : 'Segna come fatto',
+            style: const TextStyle(fontSize: 12),
+          ),
+          style: TextButton.styleFrom(
+            foregroundColor:
+                isDone ? const Color(0xFF10B981) : Colors.white70,
+            padding: EdgeInsets.zero,
+          ),
+        );
+      },
     );
   }
 }

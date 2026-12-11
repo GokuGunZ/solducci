@@ -22,6 +22,7 @@ import 'package:solducci/service/auth_service.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/group_service.dart';
 import 'package:solducci/theme/app_theme.dart';
+import 'package:solducci/service/time_management_service.dart';
 import 'package:solducci/utils/currency_input_helper.dart';
 import 'package:solducci/widgets/common/view_group_picker_sheet.dart';
 import 'package:solducci/widgets/economy/recurring_form_sheet.dart';
@@ -33,11 +34,16 @@ class UnifiedTransactionModal extends StatefulWidget {
   final ExpenseGroup? targetGroup;
   final bool forcePersonal;
 
+  /// When set, the modal only records an expense and links it to this
+  /// Time Management scenario (e.g. a Trip) via `expenses.time_scenario_id`.
+  final String? timeScenarioId;
+
   const UnifiedTransactionModal({
     super.key,
     this.initialMode = TransactionMode.expense,
     this.targetGroup,
     this.forcePersonal = false,
+    this.timeScenarioId,
   });
 
   static Future<void> show(
@@ -45,6 +51,7 @@ class UnifiedTransactionModal extends StatefulWidget {
     TransactionMode mode = TransactionMode.expense,
     ExpenseGroup? destinationGroup,
     bool? isPersonalOverride,
+    String? timeScenarioId,
   }) async {
     final ctxMgr = ContextManager();
     ExpenseGroup? targetGroup = destinationGroup;
@@ -71,9 +78,10 @@ class UnifiedTransactionModal extends StatefulWidget {
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (ctx) => UnifiedTransactionModal(
-        initialMode: mode,
+        initialMode: timeScenarioId != null ? TransactionMode.expense : mode,
         targetGroup: targetGroup,
         forcePersonal: forcePersonal,
+        timeScenarioId: timeScenarioId,
       ),
     );
   }
@@ -373,6 +381,10 @@ class _UnifiedTransactionModalState extends State<UnifiedTransactionModal> {
           splitData: splitData,
         );
         final created = await ExpenseServiceCached().createExpense(newExp);
+        if (widget.timeScenarioId != null) {
+          await TimeManagementService()
+              .linkExpenseToScenario(created.id, widget.timeScenarioId!);
+        }
 
         // Se è un investimento e sono stati selezionati asset, registriamo le allocazioni
         if (_expenseCategory == Tipologia.investimento && _allocationEntries.isNotEmpty) {
@@ -513,8 +525,10 @@ class _UnifiedTransactionModalState extends State<UnifiedTransactionModal> {
                 child: Row(
                   children: [
                     _buildPillTab('🔴 Spesa', TransactionMode.expense),
-                    _buildPillTab('🟢 Entrata', TransactionMode.income),
-                    _buildPillTab('🔄 Giro', TransactionMode.transfer),
+                    if (widget.timeScenarioId == null) ...[
+                      _buildPillTab('🟢 Entrata', TransactionMode.income),
+                      _buildPillTab('🔄 Giro', TransactionMode.transfer),
+                    ],
                   ],
                 ),
               ),

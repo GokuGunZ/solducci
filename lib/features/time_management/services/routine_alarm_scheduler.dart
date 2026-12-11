@@ -59,21 +59,54 @@ class RoutineAlarmScheduler {
 
   void _configureLocalTimezone() {
     try {
-      final offset = DateTime.now().timeZoneOffset;
-      final locations = tz.timeZoneDatabase.locations.values;
-      for (final loc in locations) {
-        if (loc.currentTimeZone.offset == offset.inMilliseconds) {
-          tz.setLocalLocation(loc);
-          return;
-        }
-      }
+      final now = DateTime.now();
+      final later = now.add(const Duration(days: 182));
+      final loc = pickLocalLocation(
+        tz.timeZoneDatabase.locations.values,
+        nowUtc: now.toUtc(),
+        laterUtc: later.toUtc(),
+        offsetNow: now.timeZoneOffset,
+        offsetLater: later.timeZoneOffset,
+      );
+      if (loc != null) tz.setLocalLocation(loc);
     } catch (_) {
       // Fallback to UTC if timezone database lookup fails
     }
   }
 
+  /// Picks the tz location matching the device offset both now and in ~6
+  /// months, so DST transitions are honoured (a plain "same offset today"
+  /// match can select a zone without DST and shift alarms by one hour).
+  /// Prefers `Europe/Rome` when it matches.
+  @visibleForTesting
+  static tz.Location? pickLocalLocation(
+    Iterable<tz.Location> locations, {
+    required DateTime nowUtc,
+    required DateTime laterUtc,
+    required Duration offsetNow,
+    required Duration offsetLater,
+  }) {
+    bool matches(tz.Location loc) =>
+        loc.timeZone(nowUtc.millisecondsSinceEpoch).offset ==
+            offsetNow.inMilliseconds &&
+        loc.timeZone(laterUtc.millisecondsSinceEpoch).offset ==
+            offsetLater.inMilliseconds;
+
+    tz.Location? fallback;
+    for (final loc in locations) {
+      if (!matches(loc)) continue;
+      if (loc.name == 'Europe/Rome') return loc;
+      fallback ??= loc;
+    }
+    return fallback;
+  }
+
   /// Requests OS notification (and Android exact-alarm) permissions.
-  Future<bool> requestPermissions() async {
+  ///
+  /// The exact-alarm and full-screen settings pages are only opened when the
+  /// permission is actually missing, so saving a routine does not bounce the
+  /// user to system settings every time.
+  Future<bool> requestPermissions({bool needsFullScreen = false}) async {
     if (!_isSupportedPlatform) return false;
     await initialize();
 
@@ -81,8 +114,17 @@ class RoutineAlarmScheduler {
       if (defaultTargetPlatform == TargetPlatform.android) {
         final androidImpl = _plugin.resolvePlatformSpecificImplementation<
             AndroidFlutterLocalNotificationsPlugin>();
-        final notifGranted = await androidImpl?.requestNotificationsPermission() ?? true;
-        await androidImpl?.requestExactAlarmsPermission();
+        if (androidImpl == null) return false;
+        final notifGranted =
+            await androidImpl.requestNotificationsPermission() ?? true;
+        final canExact =
+            await androidImpl.canScheduleExactNotifications() ?? true;
+        if (!canExact) {
+          await androidImpl.requestExactAlarmsPermission();
+        }
+        if (needsFullScreen) {
+          await androidImpl.requestFullScreenIntentPermission();
+        }
         return notifGranted;
       }
 
@@ -196,7 +238,9 @@ class RoutineAlarmScheduler {
     await cancelRoutineAlarms(template.id);
     if (!template.isActive || schedules.isEmpty || alarms.isEmpty) return;
 
-    await requestPermissions();
+    await requestPermissions(
+      needsFullScreen: alarms.any((a) => a.alarmType == 'native_aggressive'),
+    );
     final now = DateTime.now();
 
     for (final schedule in schedules) {
@@ -232,6 +276,8 @@ class RoutineAlarmScheduler {
           category: isAggressive
               ? AndroidNotificationCategory.alarm
               : AndroidNotificationCategory.reminder,
+          // FLAG_INSISTENT (4): an alarm keeps ringing until dismissed.
+          additionalFlags: isAggressive ? Int32List.fromList([4]) : null,
         );
 
         const darwinDetails = DarwinNotificationDetails(

@@ -246,5 +246,46 @@ void main() {
         expect(state.isDeleted, isTrue);
       },
     );
+
+    blocTest<ScenarioDetailBloc, ScenarioDetailState>(
+      'reloads linked expenses after the standard add-expense modal',
+      build: () {
+        final trip = sampleTrip();
+        var calls = 0;
+        when(() => mockService.getScenarioById(trip.id))
+            .thenAnswer((_) async => trip);
+        when(() => mockService.getLinkedExpenses(trip.id)).thenAnswer((_) async {
+          calls++;
+          return calls == 1
+              ? const []
+              : [
+                  LinkedScenarioExpense(
+                    id: 'e9',
+                    description: 'Benzina',
+                    amount: 60,
+                    date: now,
+                  ),
+                ];
+        });
+        when(() => mockService.watchScenarioById(trip.id))
+            .thenAnswer((_) => const Stream.empty());
+        when(() => mockService.getParticipantsStream(trip.id))
+            .thenAnswer((_) => const Stream.empty());
+
+        return ScenarioDetailBloc(
+          service: mockService,
+          crossSpaceService: mockCrossSpace,
+        );
+      },
+      act: (bloc) async {
+        bloc.add(const LoadScenarioDetail('trip-1'));
+        await Future<void>.delayed(Duration.zero);
+        bloc.add(const RefreshLinkedExpensesRequested());
+      },
+      verify: (bloc) {
+        final state = bloc.state as ScenarioDetailLoaded;
+        expect(state.linkedExpenses.map((e) => e.id), ['e9']);
+      },
+    );
   });
 }

@@ -47,6 +47,12 @@ class _TimeManagementHubView extends StatelessWidget {
             onPressed: () => _showCreationBottomSheet(context),
           ),
           IconButton(
+            tooltip: 'Abitudini',
+            icon: const Icon(Icons.check_circle_outline, color: Colors.white70),
+            onPressed: () => context.push('/habits'),
+          ),
+          IconButton(
+            tooltip: 'Sveglie',
             icon: const Icon(Icons.alarm, color: Colors.white70),
             onPressed: () {
               context.push('/space/time_management/routines');
