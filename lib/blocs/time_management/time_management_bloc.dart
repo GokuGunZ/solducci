@@ -1,23 +1,26 @@
 import 'dart:async';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:solducci/service/time_management_service.dart';
 import 'package:solducci/service/context_manager.dart';
+import 'package:solducci/service/time_management_service.dart';
 import 'time_management_event.dart';
 import 'time_management_state.dart';
 
 class TimeManagementBloc extends Bloc<TimeManagementEvent, TimeManagementState> {
   final TimeManagementService _service;
+  final ContextManager _contextManager;
   StreamSubscription? _scenariosSubscription;
-  final _contextManager = ContextManager();
 
-  TimeManagementBloc({TimeManagementService? service})
-      : _service = service ?? TimeManagementService(),
+  TimeManagementBloc({
+    TimeManagementService? service,
+    ContextManager? contextManager,
+  })  : _service = service ?? TimeManagementService(),
+        _contextManager = contextManager ?? ContextManager(),
         super(TimeManagementInitial()) {
-    
     on<SubscribeToTimeScenarios>(_onSubscribeToTimeScenarios);
     on<TimeScenariosUpdated>(_onTimeScenariosUpdated);
     on<CreateTimeScenarioRequested>(_onCreateTimeScenarioRequested);
-    
+    on<DeleteTimeScenarioRequested>(_onDeleteTimeScenarioRequested);
+
     _contextManager.addListener(_onContextChanged);
   }
 
@@ -30,7 +33,7 @@ class TimeManagementBloc extends Bloc<TimeManagementEvent, TimeManagementState> 
     Emitter<TimeManagementState> emit,
   ) {
     emit(TimeManagementLoading());
-    
+
     _scenariosSubscription?.cancel();
     _scenariosSubscription = _service.timeScenariosStream.listen(
       (scenarios) {
@@ -54,8 +57,22 @@ class TimeManagementBloc extends Bloc<TimeManagementEvent, TimeManagementState> 
     Emitter<TimeManagementState> emit,
   ) async {
     try {
-      await _service.createTimeScenario(event.scenario);
-      // Stream will auto-update the list
+      await _service.createTimeScenario(
+        event.scenario,
+        targetUserId: event.targetUserId,
+        targetGroupId: event.targetGroupId,
+      );
+    } catch (e) {
+      emit(TimeManagementError(e.toString()));
+    }
+  }
+
+  Future<void> _onDeleteTimeScenarioRequested(
+    DeleteTimeScenarioRequested event,
+    Emitter<TimeManagementState> emit,
+  ) async {
+    try {
+      await _service.deleteTimeScenario(event.scenarioId);
     } catch (e) {
       emit(TimeManagementError(e.toString()));
     }

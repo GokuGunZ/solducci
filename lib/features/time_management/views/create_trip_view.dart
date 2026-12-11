@@ -1,7 +1,9 @@
 import 'package:solducci/widgets/solducci_app_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import 'package:uuid/uuid.dart';
+import 'package:solducci/features/time_management/utils/context_target_helper.dart';
 import 'package:solducci/service/time_management_service.dart';
 import 'package:solducci/models/time_scenario.dart';
 
@@ -23,6 +25,14 @@ class _CreateTripViewState extends State<CreateTripView> {
 
   Future<void> _submit() async {
     if (_titleController.text.isEmpty) return;
+
+    final target = await resolveScenarioCreationTarget(
+      context,
+      title: 'Nuovo Viaggio',
+      subtitle: 'Scegli in quale contesto creare questo viaggio',
+    );
+    if (target == null || !mounted) return;
+
     setState(() => _isLoading = true);
 
     final scenario = TimeScenario(
@@ -32,6 +42,7 @@ class _CreateTripViewState extends State<CreateTripView> {
       startDate: _startDate,
       endDate: _endDate,
       location: _destinationController.text,
+      hasCountdown: true,
       metadata: {
         'title': _titleController.text,
         'ghost_pantry_enabled': _createGhostPantry,
@@ -40,8 +51,21 @@ class _CreateTripViewState extends State<CreateTripView> {
       updatedAt: DateTime.now(),
     );
 
-    await TimeManagementService().createTimeScenario(scenario);
-    if (mounted) context.pop();
+    try {
+      await TimeManagementService().createTimeScenario(
+        scenario,
+        targetUserId: target.userId,
+        targetGroupId: target.groupId,
+      );
+      if (mounted) context.pop();
+    } catch (e) {
+      if (mounted) {
+        setState(() => _isLoading = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Errore creazione viaggio: $e')),
+        );
+      }
+    }
   }
 
   @override
@@ -125,19 +149,53 @@ class _CreateTripViewState extends State<CreateTripView> {
                     children: [
                       Expanded(
                         child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
                           onTap: () async {
-                            final date = await showDatePicker(context: context, initialDate: _startDate, firstDate: DateTime.now(), lastDate: DateTime.now().add(const Duration(days: 1000)));
-                            if (date != null) setState(() => _startDate = date);
+                            final date = await showDatePicker(
+                              context: context,
+                              initialDate: _startDate,
+                              firstDate: DateTime.now().subtract(const Duration(days: 1)),
+                              lastDate: DateTime.now().add(const Duration(days: 1000)),
+                            );
+                            if (date == null || !context.mounted) return;
+                            final time = await showTimePicker(
+                              context: context,
+                              initialTime: TimeOfDay.fromDateTime(_startDate),
+                            );
+                            if (!context.mounted) return;
+                            setState(() {
+                              _startDate = DateTime(
+                                date.year,
+                                date.month,
+                                date.day,
+                                time?.hour ?? _startDate.hour,
+                                time?.minute ?? _startDate.minute,
+                              );
+                              if (_endDate.isBefore(_startDate)) {
+                                _endDate = _startDate.add(const Duration(days: 1));
+                              }
+                            });
                           },
                           child: Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(color: const Color(0xFF1E1E1E), borderRadius: BorderRadius.circular(8)),
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF1E1E22),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0xFF6366F1).withOpacity(0.45)),
+                            ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text('Partenza', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                                const Text('Partenza', style: TextStyle(color: Colors.white54, fontSize: 11)),
                                 const SizedBox(height: 4),
-                                Text("${_startDate.day}/${_startDate.month}/${_startDate.year}", style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                                Text(
+                                  DateFormat('dd MMM yyyy', 'it_IT').format(_startDate),
+                                  style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
+                                ),
+                                Text(
+                                  DateFormat('HH:mm', 'it_IT').format(_startDate),
+                                  style: const TextStyle(color: Color(0xFF6366F1), fontSize: 14, fontWeight: FontWeight.w800),
+                                ),
                               ],
                             ),
                           ),
@@ -146,19 +204,50 @@ class _CreateTripViewState extends State<CreateTripView> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: InkWell(
+                          borderRadius: BorderRadius.circular(12),
                           onTap: () async {
-                            final date = await showDatePicker(context: context, initialDate: _endDate, firstDate: _startDate, lastDate: DateTime.now().add(const Duration(days: 1000)));
-                            if (date != null) setState(() => _endDate = date);
+                            final date = await showDatePicker(
+                              context: context,
+                              initialDate: _endDate,
+                              firstDate: _startDate,
+                              lastDate: DateTime.now().add(const Duration(days: 1000)),
+                            );
+                            if (date == null || !context.mounted) return;
+                            final time = await showTimePicker(
+                              context: context,
+                              initialTime: TimeOfDay.fromDateTime(_endDate),
+                            );
+                            if (!context.mounted) return;
+                            setState(() {
+                              _endDate = DateTime(
+                                date.year,
+                                date.month,
+                                date.day,
+                                time?.hour ?? _endDate.hour,
+                                time?.minute ?? _endDate.minute,
+                              );
+                            });
                           },
                           child: Container(
-                            padding: const EdgeInsets.all(16),
-                            decoration: BoxDecoration(color: const Color(0xFF1E1E1E), borderRadius: BorderRadius.circular(8)),
+                            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF1E1E22),
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(color: const Color(0xFF6366F1).withOpacity(0.45)),
+                            ),
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text('Ritorno', style: TextStyle(color: Colors.white54, fontSize: 12)),
+                                const Text('Ritorno', style: TextStyle(color: Colors.white54, fontSize: 11)),
                                 const SizedBox(height: 4),
-                                Text("${_endDate.day}/${_endDate.month}/${_endDate.year}", style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                                Text(
+                                  DateFormat('dd MMM yyyy', 'it_IT').format(_endDate),
+                                  style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w700),
+                                ),
+                                Text(
+                                  DateFormat('HH:mm', 'it_IT').format(_endDate),
+                                  style: const TextStyle(color: Color(0xFF6366F1), fontSize: 14, fontWeight: FontWeight.w800),
+                                ),
                               ],
                             ),
                           ),

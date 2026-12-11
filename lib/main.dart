@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:solducci/features/time_management/services/routine_alarm_scheduler.dart';
 import 'package:solducci/routes/app_router.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/task_service.dart';
@@ -67,6 +68,9 @@ void main() async {
 
   // Initialize date formatting for Italian locale
   await initializeDateFormatting('it_IT', null);
+
+  // Initialize native routine notifications/alarms (non-blocking)
+  await RoutineAlarmScheduler().initialize();
 
   try {
     // Try loading from dart-define first (production builds)

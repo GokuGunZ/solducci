@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:ui';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
+import 'package:solducci/features/space/widgets/space_ring_icon.dart';
 import 'package:solducci/models/document.dart';
 import 'package:solducci/models/tag.dart';
 import 'package:solducci/models/task.dart';
@@ -505,6 +507,12 @@ class _DocumentsHomeViewState extends State<DocumentsHomeView> {
                             ),
                           ),
                         ),
+                      ),
+                      // Parallel Space World (Circular Ring)
+                      SpaceRingIconButton(
+                        buttonKey: const Key('tasks_parallel_space_btn'),
+                        tooltip: 'Task da altri Spazi',
+                        onPressed: () => context.push('/space/parallel/todo'),
                       ),
                       // Switch list folder button
                       IconButton(
