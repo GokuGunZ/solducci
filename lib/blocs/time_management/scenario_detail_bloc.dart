@@ -107,6 +107,12 @@ class RefreshLinkedDocumentsRequested extends ScenarioDetailEvent {
   const RefreshLinkedDocumentsRequested();
 }
 
+/// Reloads the expenses linked to the scenario (after the standard
+/// add-expense modal created one).
+class RefreshLinkedExpensesRequested extends ScenarioDetailEvent {
+  const RefreshLinkedExpensesRequested();
+}
+
 class AddLinkedExpenseRequested extends ScenarioDetailEvent {
   final String description;
   final double amount;
@@ -265,6 +271,7 @@ class ScenarioDetailBloc extends Bloc<ScenarioDetailEvent, ScenarioDetailState> 
     on<OpenOrCreateGhostPantryRequested>(_onOpenOrCreateGhostPantry);
     on<UpdateScenarioRequested>(_onUpdateScenario);
     on<RefreshLinkedDocumentsRequested>(_onRefreshLinkedDocuments);
+    on<RefreshLinkedExpensesRequested>(_onRefreshLinkedExpenses);
     on<AddLinkedExpenseRequested>(_onAddLinkedExpense);
     on<DeleteCurrentScenarioRequested>(_onDeleteScenario);
   }
@@ -482,6 +489,26 @@ class ScenarioDetailBloc extends Bloc<ScenarioDetailEvent, ScenarioDetailState> 
       final after = state;
       if (after is ScenarioDetailLoaded) {
         emit(after.copyWith(isActionBusy: false, actionError: e.toString()));
+      }
+    }
+  }
+
+  Future<void> _onRefreshLinkedExpenses(
+    RefreshLinkedExpensesRequested event,
+    Emitter<ScenarioDetailState> emit,
+  ) async {
+    final current = state;
+    if (current is! ScenarioDetailLoaded) return;
+    try {
+      final expenses = await _service.getLinkedExpenses(current.scenario.id);
+      final after = state;
+      if (after is ScenarioDetailLoaded) {
+        emit(after.copyWith(linkedExpenses: expenses));
+      }
+    } catch (e) {
+      final after = state;
+      if (after is ScenarioDetailLoaded) {
+        emit(after.copyWith(actionError: e.toString()));
       }
     }
   }

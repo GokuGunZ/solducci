@@ -395,6 +395,27 @@ class TimeManagementService {
     }
   }
 
+  /// Links an existing expense (created through the standard add-expense flow)
+  /// to a scenario via `expenses.time_scenario_id`.
+  Future<void> linkExpenseToScenario(int expenseId, String scenarioId) async {
+    await _supabase
+        .from('expenses')
+        .update({'time_scenario_id': scenarioId})
+        .eq('id', expenseId);
+    _triggerRefresh();
+  }
+
+  /// Returns the group that owns [scenario]'s parent document, or `null` when
+  /// the scenario is personal.
+  Future<String?> getScenarioGroupId(TimeScenario scenario) async {
+    final parentDoc = await _supabase
+        .from('documents')
+        .select('group_id')
+        .eq('id', scenario.documentId)
+        .single();
+    return parentDoc['group_id'] as String?;
+  }
+
   /// Creates an expense directly linked to [scenario] via `expenses.time_scenario_id`,
   /// inheriting the scenario's parent document ownership (`user_id` / `group_id`).
   Future<LinkedScenarioExpense> addLinkedExpense({
