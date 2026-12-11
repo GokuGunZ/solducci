@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:solducci/features/time_management/widgets/scenario_responders_sheets.dart';
 import 'package:solducci/models/time_scenario.dart';
 
 /// Shared header card for Trip, Event, and Outing detail screens.
@@ -142,6 +143,9 @@ class ScenarioRsvpSection extends StatelessWidget {
   final bool isBusy;
   final ValueChanged<String> onSelectStatus;
 
+  /// When provided, tapping a counter opens the responders sheet.
+  final List<TimeScenarioParticipant>? participants;
+
   const ScenarioRsvpSection({
     super.key,
     required this.currentStatus,
@@ -150,7 +154,18 @@ class ScenarioRsvpSection extends StatelessWidget {
     required this.declinedCount,
     required this.isBusy,
     required this.onSelectStatus,
+    this.participants,
   });
+
+  VoidCallback? _openResponders(BuildContext context, String status) {
+    final list = participants;
+    if (list == null) return null;
+    return () => showRsvpRespondersSheet(
+          context,
+          participants: list,
+          initialStatus: status,
+        );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -227,16 +242,22 @@ class ScenarioRsvpSection extends StatelessWidget {
             runSpacing: 8,
             children: [
               _CountPill(
+                key: const Key('rsvp_count_attending'),
                 label: 'Confermati: $attendingCount',
                 color: const Color(0xFF10B981),
+                onTap: _openResponders(context, 'attending'),
               ),
               _CountPill(
+                key: const Key('rsvp_count_maybe'),
                 label: 'Forse: $maybeCount',
                 color: const Color(0xFFF59E0B),
+                onTap: _openResponders(context, 'maybe'),
               ),
               _CountPill(
+                key: const Key('rsvp_count_declined'),
                 label: 'Assenti: $declinedCount',
                 color: const Color(0xFFF43F5E),
+                onTap: _openResponders(context, 'declined'),
               ),
             ],
           ),
@@ -308,20 +329,39 @@ class _RsvpButton extends StatelessWidget {
 class _CountPill extends StatelessWidget {
   final String label;
   final Color color;
+  final VoidCallback? onTap;
 
-  const _CountPill({required this.label, required this.color});
+  const _CountPill({
+    super.key,
+    required this.label,
+    required this.color,
+    this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: color.withOpacity(0.12),
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600),
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(20),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: color.withOpacity(0.12),
+          borderRadius: BorderRadius.circular(20),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            if (onTap != null) ...[
+              const SizedBox(width: 2),
+              Icon(Icons.chevron_right_rounded, size: 14, color: color),
+            ],
+          ],
+        ),
       ),
     );
   }

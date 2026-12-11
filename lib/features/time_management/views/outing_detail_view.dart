@@ -10,6 +10,7 @@ import 'package:solducci/features/space/widgets/linked_space_summary_cards.dart'
 import 'package:solducci/features/space/widgets/space_ring_icon.dart';
 import 'package:solducci/features/time_management/widgets/edit_scenario_sheet.dart';
 import 'package:solducci/features/time_management/widgets/scenario_detail_sections.dart';
+import 'package:solducci/features/time_management/widgets/scenario_responders_sheets.dart';
 import 'package:solducci/models/time_scenario.dart';
 import 'package:solducci/widgets/solducci_app_bar.dart';
 
@@ -64,7 +65,8 @@ class _OutingDetailBody extends StatelessWidget {
             elevation: 0,
             title: Text(
               loaded?.scenario.title ?? 'Dettaglio Uscita',
-              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+              style: const TextStyle(
+                  color: Colors.white, fontWeight: FontWeight.bold),
             ),
             iconTheme: const IconThemeData(color: Colors.white),
             actions: [
@@ -105,7 +107,8 @@ class _OutingDetailBody extends StatelessWidget {
                 ),
               if (loaded != null)
                 IconButton(
-                  icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
+                  icon:
+                      const Icon(Icons.delete_outline, color: Colors.redAccent),
                   onPressed: loaded.isActionBusy
                       ? null
                       : () async {
@@ -172,6 +175,7 @@ class _OutingDetailBody extends StatelessWidget {
           maybeCount: loaded.maybeCount,
           declinedCount: loaded.declinedCount,
           isBusy: loaded.isActionBusy,
+          participants: loaded.participants,
           onSelectStatus: (status) {
             context.read<ScenarioDetailBloc>().add(UpdateRsvpRequested(status));
           },
@@ -213,7 +217,8 @@ class _OutingDetailBody extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.poll_rounded, color: Color(0xFFF43F5E), size: 20),
+              const Icon(Icons.poll_rounded,
+                  color: Color(0xFFF43F5E), size: 20),
               const SizedBox(width: 8),
               const Expanded(
                 child: Text(
@@ -280,7 +285,8 @@ class _OutingDetailBody extends StatelessWidget {
   void _showCreatePollSheet(BuildContext context, TimeScenario scenario) {
     final titleController = TextEditingController(text: 'Quando e dove?');
     final optionLabelController = TextEditingController();
-    final List<({DateTime startTime, DateTime? endTime, String? label})> draftOptions = [];
+    final List<({DateTime startTime, DateTime? endTime, String? label})>
+        draftOptions = [];
     DateTime pickedDate = scenario.startDate;
     TimeOfDay pickedTime = TimeOfDay.fromDateTime(scenario.startDate);
     bool hasPickedSlotDateTime = false;
@@ -345,7 +351,8 @@ class _OutingDetailBody extends StatelessWidget {
                               filled: true,
                               fillColor: Color(0xFF1E1E22),
                               border: OutlineInputBorder(
-                                borderRadius: BorderRadius.all(Radius.circular(12)),
+                                borderRadius:
+                                    BorderRadius.all(Radius.circular(12)),
                                 borderSide: BorderSide.none,
                               ),
                             ),
@@ -356,13 +363,16 @@ class _OutingDetailBody extends StatelessWidget {
                           IconButton(
                             key: const Key('poll_slot_time_icon_btn'),
                             tooltip: 'Data/Ora opzione',
-                            icon: const Icon(Icons.schedule, color: Color(0xFFF43F5E)),
+                            icon: const Icon(Icons.schedule,
+                                color: Color(0xFFF43F5E)),
                             onPressed: () async {
                               final d = await showDatePicker(
                                 context: ctx,
                                 initialDate: pickedDate,
-                                firstDate: DateTime.now().subtract(const Duration(days: 1)),
-                                lastDate: DateTime.now().add(const Duration(days: 365)),
+                                firstDate: DateTime.now()
+                                    .subtract(const Duration(days: 1)),
+                                lastDate: DateTime.now()
+                                    .add(const Duration(days: 365)),
                               );
                               if (d == null || !ctx.mounted) return;
                               final t = await showTimePicker(
@@ -385,8 +395,10 @@ class _OutingDetailBody extends StatelessWidget {
                               final d = await showDatePicker(
                                 context: ctx,
                                 initialDate: pickedDate,
-                                firstDate: DateTime.now().subtract(const Duration(days: 1)),
-                                lastDate: DateTime.now().add(const Duration(days: 365)),
+                                firstDate: DateTime.now()
+                                    .subtract(const Duration(days: 1)),
+                                lastDate: DateTime.now()
+                                    .add(const Duration(days: 365)),
                               );
                               if (d == null || !ctx.mounted) return;
                               final t = await showTimePicker(
@@ -405,7 +417,8 @@ class _OutingDetailBody extends StatelessWidget {
                                 vertical: 6,
                               ),
                               decoration: BoxDecoration(
-                                color: const Color(0xFFF43F5E).withOpacity(0.16),
+                                color:
+                                    const Color(0xFFF43F5E).withOpacity(0.16),
                                 borderRadius: BorderRadius.circular(10),
                                 border: Border.all(
                                   color: const Color(0xFFF43F5E),
@@ -416,7 +429,8 @@ class _OutingDetailBody extends StatelessWidget {
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   Text(
-                                    DateFormat('dd MMM', 'it_IT').format(pickedDate),
+                                    DateFormat('dd MMM', 'it_IT')
+                                        .format(pickedDate),
                                     style: const TextStyle(
                                       color: Colors.white,
                                       fontSize: 11,
@@ -436,27 +450,41 @@ class _OutingDetailBody extends StatelessWidget {
                             ),
                           ),
                         IconButton(
-                          tooltip: 'Aggiungi opzione',
-                          icon: const Icon(Icons.add_circle, color: Color(0xFF10B981)),
-                          onPressed: () {
-                            final slot = DateTime(
-                              pickedDate.year,
-                              pickedDate.month,
-                              pickedDate.day,
-                              pickedTime.hour,
-                              pickedTime.minute,
-                            );
-                            final label = optionLabelController.text.trim();
-                            setSheetState(() {
-                              draftOptions.add((
-                                startTime: slot,
-                                endTime: null,
-                                label: label.isEmpty ? null : label,
-                              ));
-                              optionLabelController.clear();
-                              hasPickedSlotDateTime = false;
-                            });
-                          },
+                          key: const Key('poll_add_option_btn'),
+                          tooltip: hasPickedSlotDateTime
+                              ? 'Aggiungi opzione'
+                              : 'Scegli prima data e ora',
+                          icon: Icon(
+                            Icons.add_circle,
+                            color: hasPickedSlotDateTime
+                                ? const Color(0xFF10B981)
+                                : Colors.white24,
+                          ),
+                          // An option always needs an explicitly chosen time:
+                          // otherwise an "empty" proposal defaulting to the
+                          // outing start could be added.
+                          onPressed: !hasPickedSlotDateTime
+                              ? null
+                              : () {
+                                  final slot = DateTime(
+                                    pickedDate.year,
+                                    pickedDate.month,
+                                    pickedDate.day,
+                                    pickedTime.hour,
+                                    pickedTime.minute,
+                                  );
+                                  final label =
+                                      optionLabelController.text.trim();
+                                  setSheetState(() {
+                                    draftOptions.add((
+                                      startTime: slot,
+                                      endTime: null,
+                                      label: label.isEmpty ? null : label,
+                                    ));
+                                    optionLabelController.clear();
+                                    hasPickedSlotDateTime = false;
+                                  });
+                                },
                         ),
                       ],
                     ),
@@ -469,11 +497,15 @@ class _OutingDetailBody extends StatelessWidget {
                       return ListTile(
                         dense: true,
                         contentPadding: EdgeInsets.zero,
-                        leading: const Icon(Icons.radio_button_unchecked, color: Color(0xFFF43F5E), size: 18),
-                        title: Text(display, style: const TextStyle(color: Colors.white)),
+                        leading: const Icon(Icons.radio_button_unchecked,
+                            color: Color(0xFFF43F5E), size: 18),
+                        title: Text(display,
+                            style: const TextStyle(color: Colors.white)),
                         trailing: IconButton(
-                          icon: const Icon(Icons.close, color: Colors.white38, size: 18),
-                          onPressed: () => setSheetState(() => draftOptions.removeAt(entry.key)),
+                          icon: const Icon(Icons.close,
+                              color: Colors.white38, size: 18),
+                          onPressed: () => setSheetState(
+                              () => draftOptions.removeAt(entry.key)),
                         ),
                       );
                     }),
@@ -551,7 +583,9 @@ class _PollCard extends StatelessWidget {
         color: const Color(0xFF1E1E22),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: isClosed ? Colors.white12 : const Color(0xFFF43F5E).withOpacity(0.35),
+          color: isClosed
+              ? Colors.white12
+              : const Color(0xFFF43F5E).withOpacity(0.35),
         ),
       ),
       child: Column(
@@ -623,21 +657,28 @@ class _PollCard extends StatelessWidget {
                       Row(
                         children: [
                           Icon(
-                            voted ? Icons.check_circle : Icons.radio_button_unchecked,
+                            voted
+                                ? Icons.check_circle
+                                : Icons.radio_button_unchecked,
                             size: 16,
-                            color: voted ? const Color(0xFFF43F5E) : Colors.white38,
+                            color: voted
+                                ? const Color(0xFFF43F5E)
+                                : Colors.white38,
                           ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               labelText,
-                              style: const TextStyle(color: Colors.white, fontSize: 13),
+                              style: const TextStyle(
+                                  color: Colors.white, fontSize: 13),
                             ),
                           ),
                           Text(
                             '$votes',
                             style: TextStyle(
-                              color: isLeader ? const Color(0xFF10B981) : Colors.white70,
+                              color: isLeader
+                                  ? const Color(0xFF10B981)
+                                  : Colors.white70,
                               fontWeight: FontWeight.bold,
                               fontSize: 13,
                             ),
@@ -662,20 +703,38 @@ class _PollCard extends StatelessWidget {
               ),
             );
           }),
-          if (!isClosed)
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton.icon(
-                key: Key('close_poll_${bundle.poll.id}'),
-                onPressed: isBusy ? null : () => onClosePoll(leader),
-                icon: const Icon(Icons.lock_outline, size: 15),
+          Row(
+            children: [
+              TextButton.icon(
+                key: Key('poll_votes_${bundle.poll.id}'),
+                onPressed: () => showPollVotesSheet(context, bundle: bundle),
+                icon: const Icon(Icons.people_alt_outlined, size: 15),
                 label: Text(
-                  leader != null ? 'Chiudi e applica vincitore' : 'Chiudi sondaggio',
+                  'Vedi voti ($totalVotes)',
                   style: const TextStyle(fontSize: 12),
                 ),
                 style: TextButton.styleFrom(foregroundColor: Colors.white70),
               ),
-            ),
+              const Spacer(),
+              if (!isClosed)
+                Flexible(
+                  child: TextButton.icon(
+                    key: Key('close_poll_${bundle.poll.id}'),
+                    onPressed: isBusy ? null : () => onClosePoll(leader),
+                    icon: const Icon(Icons.lock_outline, size: 15),
+                    label: Text(
+                      leader != null
+                          ? 'Chiudi e applica vincitore'
+                          : 'Chiudi sondaggio',
+                      style: const TextStyle(fontSize: 12),
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    style:
+                        TextButton.styleFrom(foregroundColor: Colors.white70),
+                  ),
+                ),
+            ],
+          ),
         ],
       ),
     );
