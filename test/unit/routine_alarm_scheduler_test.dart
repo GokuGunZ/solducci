@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solducci/features/time_management/services/routine_alarm_scheduler.dart';
+import 'package:timezone/data/latest_all.dart' as tz_data;
+import 'package:timezone/timezone.dart' as tz;
 
 void main() {
   group('RoutineAlarmScheduler pure logic (M4)', () {
@@ -75,6 +77,35 @@ void main() {
       );
 
       expect(next, DateTime(2026, 12, 11, 7, 30));
+    });
+
+    test('pickLocalLocation honours DST and prefers Europe/Rome', () {
+      tz_data.initializeTimeZones();
+      final winter = DateTime.utc(2026, 12, 12, 12);
+      final summer = DateTime.utc(2027, 6, 12, 12);
+
+      final rome = RoutineAlarmScheduler.pickLocalLocation(
+        tz.timeZoneDatabase.locations.values,
+        nowUtc: winter,
+        laterUtc: summer,
+        offsetNow: const Duration(hours: 1),
+        offsetLater: const Duration(hours: 2),
+      );
+      expect(rome?.name, 'Europe/Rome');
+
+      // +1h all year (no DST) must not resolve to a DST zone such as Rome.
+      final noDst = RoutineAlarmScheduler.pickLocalLocation(
+        tz.timeZoneDatabase.locations.values,
+        nowUtc: winter,
+        laterUtc: summer,
+        offsetNow: const Duration(hours: 1),
+        offsetLater: const Duration(hours: 1),
+      );
+      expect(noDst, isNotNull);
+      expect(
+        noDst!.timeZone(summer.millisecondsSinceEpoch).offset,
+        const Duration(hours: 1).inMilliseconds,
+      );
     });
   });
 }

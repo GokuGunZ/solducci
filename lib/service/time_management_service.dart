@@ -778,6 +778,27 @@ class TimeManagementService {
     _triggerRefresh();
   }
 
+  /// Re-registers native alarms for every routine owned by the current user.
+  ///
+  /// Native alarms live only on the device that scheduled them, so this runs
+  /// at startup/login to cover routines created before M4, on another device,
+  /// or before a reinstall.
+  Future<void> resyncAllRoutineAlarms() async {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null) return;
+    try {
+      final data = await _supabase
+          .from('routine_templates')
+          .select('id')
+          .eq('user_id', userId);
+      for (final row in (data as List)) {
+        await _syncAlarmsForTemplateId(row['id'] as String);
+      }
+    } catch (e) {
+      debugPrint('TimeManagementService.resyncAllRoutineAlarms warning: $e');
+    }
+  }
+
   Future<void> _syncAlarmsForTemplateId(String templateId) async {
     try {
       final template = await getRoutineById(templateId);
