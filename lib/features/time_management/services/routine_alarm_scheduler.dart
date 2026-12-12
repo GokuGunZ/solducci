@@ -1,11 +1,18 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
+import 'package:solducci/features/time_management/services/alarm_platform.dart';
+import 'package:solducci/models/alarm_clock.dart';
 import 'package:solducci/models/routine.dart';
 import 'package:timezone/data/latest_all.dart' as tz_data;
 import 'package:timezone/timezone.dart' as tz;
 
-/// Native local notification & alarm scheduler for Time Management routines (M4).
+/// Schedules on this device the reminders and alarms of routines ([RoutineAlarm])
+/// and the standalone ones ([AlarmClock]).
+///
+/// Reminders are local notifications. Alarms go to the native alarm clock on
+/// Android ([AlarmPlatform]), which rings and opens the full-screen page; on
+/// other platforms they fall back to a high-priority notification.
 ///
 /// Safe on non-mobile platforms (Web/Windows tests no-op cleanly).
 class RoutineAlarmScheduler {
@@ -14,8 +21,7 @@ class RoutineAlarmScheduler {
   RoutineAlarmScheduler._internal();
 
   static const String pushChannelId = 'solducci_routine_push';
-  static const String alarmChannelId = 'solducci_routine_alarm';
-  static const int _maxAlarmsPerRoutine = 20;
+  static const AlarmPlatform _alarms = AlarmPlatform();
 
   final FlutterLocalNotificationsPlugin _plugin = FlutterLocalNotificationsPlugin();
   bool _initialized = false;
@@ -148,26 +154,22 @@ class RoutineAlarmScheduler {
   // PURE DETERMINISTIC HELPERS (Unit-testable)
   // ============================================================================
 
-  /// Generates a deterministic positive 31-bit notification ID for a
-  /// `(templateId, dayOfWeek, alarmIndex)` tuple.
-  static int notificationIdFor({
-    required String templateId,
-    required int dayOfWeek,
-    required int alarmIndex,
-  }) {
+  static String routinePrefix(String templateId) => 'routine:$templateId:';
+  static String clockPrefix(String clockId) => 'clock:$clockId:';
+
+  /// Deterministic positive 31-bit notification id for a [PlannedAlarm.key].
+  static int notificationIdForKey(String key) {
     int hash = 2166136261;
-    for (final code in templateId.codeUnits) {
+    for (final code in key.codeUnits) {
       hash ^= code;
       hash = (hash * 16777619) & 0x7FFFFFFF;
     }
-    // Keep room for dayOfWeek (1..7) and alarmIndex (0..19)
-    final base = (hash % 10000000) * 200;
-    return base + (dayOfWeek * _maxAlarmsPerRoutine) + (alarmIndex % _maxAlarmsPerRoutine);
+    return hash;
   }
 
   /// Computes the next local [DateTime] when an alarm should trigger,
-  /// respecting [offsetMinutes] relative to [targetTime] and skipping
-  /// today if [isPausedForToday] matches the trigger date or if the time passed.
+  /// respecting [offsetMinutes] relative to [targetTime] and skipping the
+  /// occurrence belonging to the paused day.
   static DateTime computeNextTriggerTime({
     required DateTime now,
     required int dayOfWeek,
@@ -176,152 +178,215 @@ class RoutineAlarmScheduler {
     DateTime? isPausedForToday,
   }) {
     final daysUntil = (dayOfWeek - now.weekday + 7) % 7;
-    final targetDay = DateTime(now.year, now.month, now.day)
-        .add(Duration(days: daysUntil));
-
-    DateTime trigger = DateTime(
-      targetDay.year,
-      targetDay.month,
-      targetDay.day,
-      targetTime.hour,
-      targetTime.minute,
-    ).add(Duration(minutes: offsetMinutes));
-
-    final isPausedThatDay = isPausedForToday != null &&
-        isPausedForToday.year == trigger.year &&
-        isPausedForToday.month == trigger.month &&
-        isPausedForToday.day == trigger.day;
-
-    if (!trigger.isAfter(now) || isPausedThatDay) {
-      trigger = trigger.add(const Duration(days: 7));
+    // Starts one week back: a positive offset can push last week's occurrence
+    // past midnight and still be ahead of now.
+    for (int week = -1;; week++) {
+      final day = DateTime(now.year, now.month, now.day + daysUntil + week * 7);
+      final trigger = DateTime(
+        day.year,
+        day.month,
+        day.day,
+        targetTime.hour,
+        targetTime.minute + offsetMinutes,
+      );
+      final isPaused = isPausedForToday != null &&
+          isPausedForToday.year == day.year &&
+          isPausedForToday.month == day.month &&
+          isPausedForToday.day == day.day;
+      if (trigger.isAfter(now) && !isPaused) return trigger;
     }
+  }
 
-    return trigger;
+  /// Everything the device must register for [template].
+  static List<PlannedAlarm> planRoutine({
+    required RoutineTemplate template,
+    required List<RoutineSchedule> schedules,
+    required List<RoutineAlarm> alarms,
+    required DateTime now,
+  }) {
+    if (!template.isActive) return const [];
+    final planned = <String, PlannedAlarm>{};
+    for (final schedule in schedules) {
+      for (final alarm in alarms) {
+        final next = computeNextTriggerTime(
+          now: now,
+          dayOfWeek: schedule.dayOfWeek,
+          targetTime: schedule.targetTime,
+          offsetMinutes: alarm.minutesFromStart(template.durationMinutes),
+          isPausedForToday: schedule.isPausedForToday,
+        );
+        final key = '${routinePrefix(template.id)}${next.weekday}:'
+            '${next.hour * 60 + next.minute}:${alarm.alarmType}:${alarm.label}';
+        planned[key] = PlannedAlarm(
+          key: key,
+          title: template.name,
+          label: alarm.label,
+          isFullAlarm: alarm.alarmType == AlarmClock.typeAlarm,
+          next: next,
+          holdUntilNext: schedule.isPausedForToday != null,
+        );
+      }
+    }
+    return planned.values.toList();
+  }
+
+  /// Everything the device must register for a standalone [clock].
+  static List<PlannedAlarm> planClock(AlarmClock clock, DateTime now) {
+    if (!clock.isActiveAt(now)) return const [];
+    final title = clock.label.isEmpty ? 'Sveglia' : clock.label;
+    if (clock.isOneShot) {
+      return [
+        PlannedAlarm(
+          key: '${clockPrefix(clock.id)}once',
+          title: title,
+          label: '',
+          isFullAlarm: clock.isFullAlarm,
+          next: clock.onceAt!,
+          weekly: false,
+        ),
+      ];
+    }
+    return [
+      for (final day in clock.days)
+        PlannedAlarm(
+          key: '${clockPrefix(clock.id)}$day',
+          title: title,
+          label: '',
+          isFullAlarm: clock.isFullAlarm,
+          next: computeNextTriggerTime(
+            now: now,
+            dayOfWeek: day,
+            targetTime: clock.time,
+            offsetMinutes: 0,
+          ),
+        ),
+    ];
   }
 
   // ============================================================================
   // SCHEDULING & CANCELLATION
   // ============================================================================
 
-  /// Cancels all scheduled notifications previously registered for [templateId].
-  Future<void> cancelRoutineAlarms(String templateId) async {
-    if (!_isSupportedPlatform) return;
-    await initialize();
-    if (!_initialized) return;
+  Future<void> cancelRoutineAlarms(String templateId) =>
+      _apply(routinePrefix(templateId), const []);
 
-    try {
-      for (int day = 1; day <= 7; day++) {
-        for (int idx = 0; idx < _maxAlarmsPerRoutine; idx++) {
-          final id = notificationIdFor(
-            templateId: templateId,
-            dayOfWeek: day,
-            alarmIndex: idx,
-          );
-          await _plugin.cancel(id);
-        }
-      }
-    } catch (e) {
-      debugPrint('RoutineAlarmScheduler.cancelRoutineAlarms warning: $e');
-    }
-  }
+  Future<void> cancelClock(String clockId) => _apply(clockPrefix(clockId), const []);
 
-  /// Synchronizes native OS notifications/alarms for [template].
+  /// Synchronizes the OS alarms of one routine.
   Future<void> syncRoutineAlarms({
     required RoutineTemplate template,
     required List<RoutineSchedule> schedules,
     required List<RoutineAlarm> alarms,
+  }) =>
+      _apply(
+        routinePrefix(template.id),
+        planRoutine(
+          template: template,
+          schedules: schedules,
+          alarms: alarms,
+          now: DateTime.now(),
+        ),
+      );
+
+  Future<void> syncClock(AlarmClock clock) =>
+      _apply(clockPrefix(clock.id), planClock(clock, DateTime.now()));
+
+  /// Replaces every alarm on the device, also clearing those deleted from
+  /// another device or registered by an older app version.
+  Future<void> replaceAll(List<PlannedAlarm> planned) async {
+    for (final prefix in ['routine:', 'clock:']) {
+      await _apply(
+        prefix,
+        planned.where((a) => a.key.startsWith(prefix)).toList(),
+        askPermissions: false,
+      );
+    }
+  }
+
+  Future<void> _apply(
+    String prefix,
+    List<PlannedAlarm> planned, {
+    bool askPermissions = true,
   }) async {
     if (!_isSupportedPlatform) return;
     await initialize();
     if (!_initialized) return;
 
-    await cancelRoutineAlarms(template.id);
-    if (!template.isActive || schedules.isEmpty || alarms.isEmpty) return;
-
-    await requestPermissions(
-      needsFullScreen: alarms.any((a) => a.alarmType == 'native_aggressive'),
-    );
-    final now = DateTime.now();
-
-    for (final schedule in schedules) {
-      for (int i = 0; i < alarms.length && i < _maxAlarmsPerRoutine; i++) {
-        final alarm = alarms[i];
-        final isAggressive = alarm.alarmType == 'native_aggressive';
-        final triggerLocal = computeNextTriggerTime(
-          now: now,
-          dayOfWeek: schedule.dayOfWeek,
-          targetTime: schedule.targetTime,
-          offsetMinutes: alarm.offsetMinutes,
-          isPausedForToday: schedule.isPausedForToday,
-        );
-        final tzTrigger = tz.TZDateTime.from(triggerLocal, tz.local);
-
-        final id = notificationIdFor(
-          templateId: template.id,
-          dayOfWeek: schedule.dayOfWeek,
-          alarmIndex: i,
-        );
-
-        final androidDetails = AndroidNotificationDetails(
-          isAggressive ? alarmChannelId : pushChannelId,
-          isAggressive ? 'Sveglie Routine' : 'Promemoria Routine',
-          channelDescription: isAggressive
-              ? 'Sveglie ad alta priorità per le routine di Time Management'
-              : 'Notifiche promemoria per le routine di Time Management',
-          importance: isAggressive ? Importance.max : Importance.high,
-          priority: isAggressive ? Priority.max : Priority.high,
-          fullScreenIntent: isAggressive,
-          audioAttributesUsage:
-              isAggressive ? AudioAttributesUsage.alarm : AudioAttributesUsage.notification,
-          category: isAggressive
-              ? AndroidNotificationCategory.alarm
-              : AndroidNotificationCategory.reminder,
-          // FLAG_INSISTENT (4): an alarm keeps ringing until dismissed.
-          additionalFlags: isAggressive ? Int32List.fromList([4]) : null,
-        );
-
-        const darwinDetails = DarwinNotificationDetails(
-          presentAlert: true,
-          presentBadge: true,
-          presentSound: true,
-        );
-
-        final details = NotificationDetails(
-          android: androidDetails,
-          iOS: darwinDetails,
-          macOS: darwinDetails,
-        );
-
-        try {
-          await _plugin.zonedSchedule(
-            id,
-            template.name,
-            alarm.label,
-            tzTrigger,
-            details,
-            androidScheduleMode: AndroidScheduleMode.exactAllowWhileIdle,
-            uiLocalNotificationDateInterpretation:
-                UILocalNotificationDateInterpretation.absoluteTime,
-            matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
-          );
-        } catch (e) {
-          // Graceful fallback if exact alarms permission is denied on Android 14+
-          try {
-            await _plugin.zonedSchedule(
-              id,
-              template.name,
-              alarm.label,
-              tzTrigger,
-              details,
-              androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
-              uiLocalNotificationDateInterpretation:
-                  UILocalNotificationDateInterpretation.absoluteTime,
-              matchDateTimeComponents: DateTimeComponents.dayOfWeekAndTime,
-            );
-          } catch (inner) {
-            debugPrint('RoutineAlarmScheduler.zonedSchedule failed: $inner');
-          }
+    try {
+      final pending = await _plugin.pendingNotificationRequests();
+      for (final request in pending) {
+        final key = request.payload;
+        // Older versions scheduled without a payload: those are stale.
+        if (key == null || key.isEmpty || key.startsWith(prefix)) {
+          await _plugin.cancel(request.id);
         }
+      }
+    } catch (e) {
+      debugPrint('RoutineAlarmScheduler cancel warning: $e');
+    }
+
+    if (askPermissions && planned.isNotEmpty) {
+      await requestPermissions(needsFullScreen: planned.any((a) => a.isFullAlarm));
+    }
+
+    final native = AlarmPlatform.isSupported
+        ? planned.where((a) => a.isFullAlarm).toList()
+        : const <PlannedAlarm>[];
+    if (AlarmPlatform.isSupported) {
+      try {
+        await _alarms.replace(prefix, native);
+      } catch (e) {
+        debugPrint('RoutineAlarmScheduler native alarm warning: $e');
+      }
+    }
+    for (final alarm in planned) {
+      if (!native.contains(alarm)) await _scheduleNotification(alarm);
+    }
+  }
+
+  Future<void> _scheduleNotification(PlannedAlarm alarm) async {
+    const androidDetails = AndroidNotificationDetails(
+      pushChannelId,
+      'Promemoria Routine',
+      channelDescription: 'Notifiche promemoria per le routine di Time Management',
+      importance: Importance.high,
+      priority: Priority.high,
+      category: AndroidNotificationCategory.reminder,
+    );
+    final darwinDetails = DarwinNotificationDetails(
+      presentAlert: true,
+      presentBadge: true,
+      presentSound: true,
+      interruptionLevel: alarm.isFullAlarm ? InterruptionLevel.timeSensitive : null,
+    );
+    final details = NotificationDetails(
+      android: androidDetails,
+      iOS: darwinDetails,
+      macOS: darwinDetails,
+    );
+
+    Future<void> schedule(AndroidScheduleMode mode) => _plugin.zonedSchedule(
+          notificationIdForKey(alarm.key),
+          alarm.title,
+          alarm.label,
+          tz.TZDateTime.from(alarm.next, tz.local),
+          details,
+          payload: alarm.key,
+          androidScheduleMode: mode,
+          uiLocalNotificationDateInterpretation:
+              UILocalNotificationDateInterpretation.absoluteTime,
+          matchDateTimeComponents:
+              alarm.weekly ? DateTimeComponents.dayOfWeekAndTime : null,
+        );
+
+    try {
+      await schedule(AndroidScheduleMode.exactAllowWhileIdle);
+    } catch (_) {
+      // Exact alarms denied: a late reminder is better than none.
+      try {
+        await schedule(AndroidScheduleMode.inexactAllowWhileIdle);
+      } catch (e) {
+        debugPrint('RoutineAlarmScheduler.zonedSchedule failed: $e');
       }
     }
   }

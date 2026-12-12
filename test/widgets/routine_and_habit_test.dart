@@ -108,6 +108,86 @@ void main() {
     ).called(1);
   });
 
+  testWidgets('RoutineDetailView keeps several times per day, triggers and pause on save',
+      (tester) async {
+    RoutineSchedule slot(int day, int hour, {DateTime? paused}) => RoutineSchedule(
+          id: '$day-$hour',
+          routineTemplateId: 'r1',
+          targetTime: TimeOfDay(hour: hour, minute: 0),
+          dayOfWeek: day,
+          isPausedForToday: paused,
+          createdAt: refDate,
+          updatedAt: refDate,
+        );
+    when(() => mockService.getRoutineById('r1')).thenAnswer(
+      (_) async => RoutineTemplate(
+        id: 'r1',
+        userId: 'u1',
+        name: 'Medicine',
+        durationMinutes: 10,
+        createdAt: refDate,
+        updatedAt: refDate,
+      ),
+    );
+    when(() => mockService.getSchedulesForTemplate('r1')).thenAnswer(
+      (_) async => [slot(1, 8, paused: refDate), slot(1, 20), slot(3, 9)],
+    );
+    when(() => mockService.getAlarmsForTemplate('r1')).thenAnswer(
+      (_) async => [
+        RoutineAlarm(
+          id: 'a1',
+          routineTemplateId: 'r1',
+          offsetMinutes: 0,
+          label: 'Finito',
+          alarmType: 'native_aggressive',
+          trigger: RoutineTrigger.end,
+          createdAt: refDate,
+          updatedAt: refDate,
+        ),
+      ],
+    );
+    when(
+      () => mockService.updateRoutineTemplate(
+        templateId: any(named: 'templateId'),
+        name: any(named: 'name'),
+        description: any(named: 'description'),
+        isActive: any(named: 'isActive'),
+        durationMinutes: any(named: 'durationMinutes'),
+        schedules: any(named: 'schedules'),
+        alarms: any(named: 'alarms'),
+      ),
+    ).thenAnswer((_) async {});
+
+    tester.view.physicalSize = const Size(800, 1800);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(
+      MaterialApp(home: RoutineDetailView(routineId: 'r1', service: mockService)),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('save_routine_btn')));
+    await tester.pumpAndSettle();
+
+    final saved = verify(
+      () => mockService.updateRoutineTemplate(
+        templateId: 'r1',
+        name: 'Medicine',
+        description: null,
+        isActive: true,
+        durationMinutes: 10,
+        schedules: captureAny(named: 'schedules'),
+        alarms: captureAny(named: 'alarms'),
+      ),
+    ).captured;
+    final schedules = saved[0] as List<RoutineSchedule>;
+    expect(
+      schedules.map((s) => (s.dayOfWeek, s.targetTime.hour)),
+      [(1, 8), (1, 20), (3, 9)],
+    );
+    expect(schedules.first.isPausedForToday, refDate);
+    expect((saved[1] as List<RoutineAlarm>).single.trigger, RoutineTrigger.end);
+  });
+
   testWidgets('RoutineDetailView shows fallback when routine is not found',
       (tester) async {
     when(() => mockService.getRoutineById('missing'))
@@ -156,6 +236,19 @@ void main() {
         .thenAnswer((_) => Stream.value([routine]));
     when(() => mockService.watchRoutineCompletions('r-habit'))
         .thenAnswer((_) => Stream.value(completions));
+    when(() => mockService.getSchedulesStream('r-habit')).thenAnswer(
+      (_) => Stream.value([
+        for (final day in [6, 7])
+          RoutineSchedule(
+            id: 's$day',
+            routineTemplateId: 'r-habit',
+            targetTime: const TimeOfDay(hour: 9, minute: 30),
+            dayOfWeek: day,
+            createdAt: refDate,
+            updatedAt: refDate,
+          ),
+      ]),
+    );
     when(() => mockService.toggleRoutineCompletionForDate('r-habit', any()))
         .thenAnswer((_) async => false);
 
@@ -170,6 +263,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('2 giorni'), findsOneWidget);
+    expect(find.text('09:30 · Weekend'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('habit_day_r-habit_2026-12-04')));
     await tester.pump();

@@ -43,18 +43,22 @@ class CrossSpaceLinkService {
   }
 
   /// Creates a new document in [targetSpace] linked to [origin], inheriting
-  /// the exact `(user_id, group_id)` ownership of [origin.sourceDocumentId].
+  /// the exact `(user_id, group_id)` ownership of [origin.sourceDocumentId],
+  /// or using [owner] when the source is not a document (e.g. routines).
   Future<LinkedSpaceDocument> createLinkedDocument({
     required SpaceOrigin origin,
     required SolducciSpaceType targetSpace,
     required String title,
     String? description,
+    ({String? userId, String? groupId})? owner,
   }) async {
-    final parentDoc = await _supabase
-        .from('documents')
-        .select('user_id, group_id')
-        .eq('id', origin.sourceDocumentId)
-        .single();
+    final parentDoc = owner != null
+        ? {'user_id': owner.userId, 'group_id': owner.groupId}
+        : await _supabase
+            .from('documents')
+            .select('user_id, group_id')
+            .eq('id', origin.sourceDocumentId)
+            .single();
 
     final nowIso = DateTime.now().toIso8601String();
     final metadata = <String, dynamic>{

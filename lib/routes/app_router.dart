@@ -32,14 +32,14 @@ import 'package:solducci/features/space/views/parallel_space_world_view.dart';
 import 'package:solducci/features/space/views/pantry_hub_view.dart';
 import 'package:solducci/views/documents/documents_home_view.dart';
 import 'package:solducci/features/time_management/views/time_management_hub.dart';
-import 'package:solducci/features/time_management/views/routine_hub.dart';
+import 'package:solducci/features/time_management/views/alarm_hub_view.dart';
+import 'package:solducci/features/time_management/views/alarm_settings_view.dart';
 import 'package:solducci/features/time_management/views/routine_detail_view.dart';
 import 'package:solducci/features/time_management/views/create_scenario_view.dart';
 import 'package:solducci/features/time_management/views/create_trip_view.dart';
 import 'package:solducci/features/time_management/views/create_event_view.dart';
 import 'package:solducci/features/time_management/views/create_outing_view.dart';
 import 'package:solducci/features/time_management/views/create_availability_view.dart';
-import 'package:solducci/features/time_management/views/create_routine_view.dart';
 import 'package:solducci/features/time_management/views/trip_detail_view.dart';
 import 'package:solducci/features/time_management/views/event_detail_view.dart';
 import 'package:solducci/features/time_management/views/outing_detail_view.dart';
@@ -347,7 +347,11 @@ class AppRouter {
       ),
       GoRoute(
         path: '/space/time_management/routines',
-        builder: (context, state) => const RoutineHub(),
+        builder: (context, state) => const AlarmHubView(),
+      ),
+      GoRoute(
+        path: '/space/time_management/alarm_settings',
+        builder: (context, state) => const AlarmSettingsView(),
       ),
       GoRoute(
         path: '/space/time_management/routines/:id',
@@ -389,7 +393,7 @@ class AppRouter {
       ),
       GoRoute(
         path: '/space/time_management/create_routine',
-        builder: (context, state) => const CreateRoutineView(),
+        builder: (context, state) => const RoutineDetailView(),
       ),
 
       // Group Management Routes
