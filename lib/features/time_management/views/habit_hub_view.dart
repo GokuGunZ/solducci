@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:solducci/features/time_management/widgets/routine_editor_sections.dart';
 import 'package:solducci/models/routine.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/time_management_service.dart';
@@ -30,11 +31,16 @@ class HabitHubView extends StatelessWidget {
         backgroundColor: Colors.transparent,
         elevation: 0,
         title: const Text(
-          'Abitudini / Routine',
+          'Routine',
           style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
         ),
         iconTheme: const IconThemeData(color: Colors.white),
         actions: [
+          IconButton(
+            tooltip: 'Sveglie',
+            icon: const Icon(Icons.alarm, color: Colors.white),
+            onPressed: () => context.push('/space/time_management/routines'),
+          ),
           IconButton(
             tooltip: 'Nuova routine',
             icon: const Icon(Icons.add, color: Colors.white),
@@ -206,6 +212,7 @@ class _HabitCard extends StatelessWidget {
                   ),
                 ],
               ),
+              RoutineScheduleSummary(routine: routine, service: service),
               const SizedBox(height: 16),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -267,6 +274,42 @@ class _HabitCard extends StatelessWidget {
                 }).toList(),
               ),
             ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+/// "07:30 · Lun - Ven" line under a routine name.
+class RoutineScheduleSummary extends StatefulWidget {
+  final RoutineTemplate routine;
+  final TimeManagementService service;
+
+  const RoutineScheduleSummary({super.key, required this.routine, required this.service});
+
+  @override
+  State<RoutineScheduleSummary> createState() => _RoutineScheduleSummaryState();
+}
+
+class _RoutineScheduleSummaryState extends State<RoutineScheduleSummary> {
+  late final Stream<List<RoutineSchedule>> _schedules =
+      widget.service.getSchedulesStream(widget.routine.id);
+
+  @override
+  Widget build(BuildContext context) {
+    return StreamBuilder<List<RoutineSchedule>>(
+      stream: _schedules,
+      builder: (context, snapshot) {
+        final schedules = snapshot.data;
+        if (schedules == null) return const SizedBox.shrink();
+        return Padding(
+          padding: const EdgeInsets.only(top: 4),
+          child: Text(
+            widget.routine.isActive
+                ? describeSlots(schedules.map((s) => (day: s.dayOfWeek, time: s.targetTime)))
+                : 'In pausa',
+            style: const TextStyle(color: Colors.white54, fontSize: 12),
           ),
         );
       },

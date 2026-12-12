@@ -3,11 +3,15 @@ import 'package:async/async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:solducci/core/context/context_query_specification.dart';
 import 'package:solducci/features/time_management/models/radar_availability.dart';
+import 'package:solducci/features/time_management/services/alarm_platform.dart';
 import 'package:solducci/features/time_management/services/routine_alarm_scheduler.dart';
+import 'package:solducci/features/time_management/services/routine_task_link_service.dart';
 import 'package:solducci/models/focus_session.dart';
+import 'package:solducci/models/alarm_clock.dart';
 import 'package:solducci/models/routine.dart';
 import 'package:solducci/models/time_scenario.dart';
 import 'package:solducci/service/context_manager.dart';
+import 'package:solducci/service/task_service.dart';
 import 'package:solducci/service/document_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -22,6 +26,9 @@ class TimeManagementService {
   // Manual refresh trigger for when Supabase Realtime is disabled or child rows update
   final _refreshTrigger = StreamController<void>.broadcast();
   void _triggerRefresh() => _refreshTrigger.add(null);
+
+  /// Fires after every local change to scenarios, routines, alarms or check-ins.
+  Stream<void> get changes => _refreshTrigger.stream;
 
   String? get currentUserId => _supabase.auth.currentUser?.id;
 
@@ -43,17 +50,6 @@ class TimeManagementService {
     return pausedDate.year == reference.year &&
         pausedDate.month == reference.month &&
         pausedDate.day == reference.day;
-  }
-
-  /// Returns the [RoutineSchedule] matching [weekday] (1=Mon..7=Sun), or `null`.
-  static RoutineSchedule? scheduleForWeekday(
-    List<RoutineSchedule> schedules,
-    int weekday,
-  ) {
-    for (final s in schedules) {
-      if (s.dayOfWeek == weekday) return s;
-    }
-    return null;
   }
 
   /// Resolves the target `(userId, groupId)` ownership for a new TimeScenario document.
@@ -136,6 +132,10 @@ class TimeManagementService {
 
     return StreamGroup.merge([docStream, refreshStream]);
   }
+
+  /// One-off read of the scenarios of the current context.
+  Future<List<TimeScenario>> getTimeScenarios() =>
+      _fetchScenariosForContext(_contextManager.currentContext);
 
   /// Stream of Time Scenarios based on the current context
   Stream<List<TimeScenario>> get timeScenariosStream =>
@@ -744,6 +744,20 @@ class TimeManagementService {
   Stream<List<RoutineTemplate>> get routinesStream =>
       watchRoutinesForContext(_contextManager.currentContext);
 
+  /// One-off read of the routines of the current context.
+  Future<List<RoutineTemplate>> getRoutines() async {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null) return const [];
+    final data = await _supabase
+        .from('routine_templates')
+        .select()
+        .filterByContext(_contextManager.currentContext, currentUserId: userId)
+        .order('name', ascending: true);
+    return (data as List)
+        .map((m) => RoutineTemplate.fromMap(m as Map<String, dynamic>))
+        .toList();
+  }
+
   Stream<List<RoutineAlarm>> getAlarmsStream(String templateId) {
     final supabaseStream = _supabase
         .from('routine_alarms')
@@ -787,15 +801,15 @@ class TimeManagementService {
     ]);
   }
 
-  /// Toggles `is_paused_for_today` using canonical PostgreSQL `DATE` (`YYYY-MM-DD`).
-  Future<void> toggleRoutinePauseForToday(RoutineSchedule schedule) async {
+  /// Pauses (or resumes) every time slot [templateId] has today.
+  Future<void> setRoutinePausedToday(String templateId, bool paused) async {
     final now = DateTime.now();
-    final isCurrentlyPaused = isPausedOnDate(schedule.isPausedForToday, now);
-
-    await _supabase.from('routine_schedules').update({
-      'is_paused_for_today': isCurrentlyPaused ? null : formatDateOnly(now),
-    }).eq('id', schedule.id);
-    await _syncAlarmsForTemplateId(schedule.routineTemplateId);
+    await _supabase
+        .from('routine_schedules')
+        .update({'is_paused_for_today': paused ? formatDateOnly(now) : null})
+        .eq('routine_template_id', templateId)
+        .eq('day_of_week', now.weekday);
+    await _syncAlarmsForTemplateId(templateId);
     _triggerRefresh();
   }
 
@@ -808,13 +822,32 @@ class TimeManagementService {
     final userId = _supabase.auth.currentUser?.id;
     if (userId == null) return;
     try {
-      final data = await _supabase
+      final rows = await _supabase
           .from('routine_templates')
-          .select('id')
+          .select()
           .eq('user_id', userId);
-      for (final row in (data as List)) {
-        await _syncAlarmsForTemplateId(row['id'] as String);
-      }
+      final routines =
+          (rows as List).map((m) => RoutineTemplate.fromMap(m as Map<String, dynamic>)).toList();
+      final ids = routines.map((r) => r.id).toList();
+      final schedules = await getSchedulesForTemplates(ids);
+      final alarms = await getAlarmsForTemplates(ids);
+      final clocks = await getAlarmClocks();
+      final now = DateTime.now();
+      final planned = <PlannedAlarm>[
+        for (final r in routines)
+          ...RoutineAlarmScheduler.planRoutine(
+            template: r,
+            schedules: schedules.where((s) => s.routineTemplateId == r.id).toList(),
+            alarms: alarms.where((a) => a.routineTemplateId == r.id).toList(),
+            now: now,
+          ),
+        for (final c in clocks) ...RoutineAlarmScheduler.planClock(c, now),
+      ];
+      // Only reached when everything was read: an offline start must never
+      // wipe the alarms already registered.
+      await RoutineAlarmScheduler().replaceAll(planned);
+      await RoutineTaskLinkService()
+          .resetStaleTasks(routines.map((r) => r.taskId).whereType<String>());
     } catch (e) {
       debugPrint('TimeManagementService.resyncAllRoutineAlarms warning: $e');
     }
@@ -836,31 +869,51 @@ class TimeManagementService {
     }
   }
 
-  Future<void> createRoutineTemplate(
+  /// Creates a routine with its task in the "Routine" list, whose sub-tasks are
+  /// [steps]. Returns false when the routine was saved but its task was not.
+  Future<bool> createRoutineTemplate(
     RoutineTemplate template,
     List<RoutineSchedule> schedules,
-    List<RoutineAlarm> alarms,
-  ) async {
+    List<RoutineAlarm> alarms, {
+    List<String> steps = const [],
+  }) async {
     final response = await _supabase
         .from('routine_templates')
         .insert(template.toMap())
         .select()
         .single();
-    final generatedId = response['id'] as String;
+    final created = RoutineTemplate.fromMap(response);
+    await _insertSchedulesAndAlarms(created.id, schedules, alarms);
+    await _syncAlarmsForTemplateId(created.id);
 
-    for (final schedule in schedules) {
-      final scheduleMap = schedule.toMap();
-      scheduleMap['routine_template_id'] = generatedId;
-      await _supabase.from('routine_schedules').insert(scheduleMap);
+    var linked = true;
+    try {
+      final taskId = await RoutineTaskLinkService().ensureTask(created);
+      await RoutineTaskLinkService()
+          .addSteps(created.copyWith(taskId: taskId), steps);
+    } catch (e) {
+      debugPrint('TimeManagementService.createRoutineTemplate task link: $e');
+      linked = false;
     }
-
-    for (final alarm in alarms) {
-      final alarmMap = alarm.toMap();
-      alarmMap['routine_template_id'] = generatedId;
-      await _supabase.from('routine_alarms').insert(alarmMap);
-    }
-    await _syncAlarmsForTemplateId(generatedId);
     _triggerRefresh();
+    return linked;
+  }
+
+  Future<void> _insertSchedulesAndAlarms(
+    String templateId,
+    List<RoutineSchedule> schedules,
+    List<RoutineAlarm> alarms,
+  ) async {
+    if (schedules.isNotEmpty) {
+      await _supabase.from('routine_schedules').insert([
+        for (final s in schedules) s.toMap()..['routine_template_id'] = templateId,
+      ]);
+    }
+    if (alarms.isNotEmpty) {
+      await _supabase.from('routine_alarms').insert([
+        for (final a in alarms) a.toMap()..['routine_template_id'] = templateId,
+      ]);
+    }
   }
 
   /// Update routine template status (active/inactive)
@@ -901,6 +954,43 @@ class TimeManagementService {
         .toList();
   }
 
+  /// Fetch the schedules of several routines at once.
+  Future<List<RoutineSchedule>> getSchedulesForTemplates(List<String> ids) async {
+    if (ids.isEmpty) return const [];
+    final data = await _supabase
+        .from('routine_schedules')
+        .select()
+        .inFilter('routine_template_id', ids);
+    return (data as List)
+        .map((m) => RoutineSchedule.fromMap(m as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Fetch the alarms of several routines at once.
+  Future<List<RoutineAlarm>> getAlarmsForTemplates(List<String> ids) async {
+    if (ids.isEmpty) return const [];
+    final data = await _supabase
+        .from('routine_alarms')
+        .select()
+        .inFilter('routine_template_id', ids);
+    return (data as List)
+        .map((m) => RoutineAlarm.fromMap(m as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Which of [ids] the current user checked in on [date].
+  Future<Set<String>> getCompletedRoutineIds(List<String> ids, DateTime date) async {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null || ids.isEmpty) return const {};
+    final data = await _supabase
+        .from('routine_completions')
+        .select('routine_template_id')
+        .eq('user_id', userId)
+        .eq('completed_date', formatDateOnly(date))
+        .inFilter('routine_template_id', ids);
+    return {for (final m in (data as List)) m['routine_template_id'] as String};
+  }
+
   /// Fetch alarms for a routine template once.
   Future<List<RoutineAlarm>> getAlarmsForTemplate(String templateId) async {
     final data = await _supabase
@@ -919,6 +1009,7 @@ class TimeManagementService {
     required String name,
     String? description,
     required bool isActive,
+    int? durationMinutes,
     required List<RoutineSchedule> schedules,
     required List<RoutineAlarm> alarms,
   }) async {
@@ -926,6 +1017,7 @@ class TimeManagementService {
       'name': name,
       'description': description,
       'is_active': isActive,
+      'duration_minutes': durationMinutes,
       'updated_at': DateTime.now().toIso8601String(),
     }).eq('id', templateId);
 
@@ -933,18 +1025,17 @@ class TimeManagementService {
         .from('routine_schedules')
         .delete()
         .eq('routine_template_id', templateId);
-    for (final schedule in schedules) {
-      final map = schedule.toMap()..['routine_template_id'] = templateId;
-      await _supabase.from('routine_schedules').insert(map);
-    }
-
     await _supabase
         .from('routine_alarms')
         .delete()
         .eq('routine_template_id', templateId);
-    for (final alarm in alarms) {
-      final map = alarm.toMap()..['routine_template_id'] = templateId;
-      await _supabase.from('routine_alarms').insert(map);
+    await _insertSchedulesAndAlarms(templateId, schedules, alarms);
+
+    try {
+      final taskId = (await getRoutineById(templateId))?.taskId;
+      if (taskId != null) await RoutineTaskLinkService().renameTask(taskId, name);
+    } catch (e) {
+      debugPrint('TimeManagementService.updateRoutineTemplate task rename: $e');
     }
 
     await _syncAlarmsForTemplateId(templateId);
@@ -995,31 +1086,94 @@ class TimeManagementService {
     final userId = _supabase.auth.currentUser?.id;
     if (userId == null) return false;
 
-    final dateKey = formatDateOnly(date);
     final existing = await _supabase
         .from('routine_completions')
         .select('id')
         .eq('routine_template_id', templateId)
         .eq('user_id', userId)
-        .eq('completed_date', dateKey)
+        .eq('completed_date', formatDateOnly(date))
         .maybeSingle();
+    final done = existing == null;
+    await setRoutineCompletionForDate(templateId, date, done: done);
+    return done;
+  }
 
-    if (existing != null) {
+  /// Marks [templateId] as done (or not) on [date]. Today's check-in is also
+  /// mirrored on the routine's task unless [syncTask] is false.
+  Future<void> setRoutineCompletionForDate(
+    String templateId,
+    DateTime date, {
+    required bool done,
+    bool syncTask = true,
+  }) async {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null) return;
+
+    final dateKey = formatDateOnly(date);
+    if (done) {
+      await _supabase.from('routine_completions').upsert(
+        {
+          'routine_template_id': templateId,
+          'user_id': userId,
+          'completed_date': dateKey,
+        },
+        onConflict: 'routine_template_id,user_id,completed_date',
+        ignoreDuplicates: true,
+      );
+    } else {
       await _supabase
           .from('routine_completions')
           .delete()
-          .eq('id', existing['id'] as String);
-      _triggerRefresh();
-      return false;
+          .eq('routine_template_id', templateId)
+          .eq('user_id', userId)
+          .eq('completed_date', dateKey);
     }
-
-    await _supabase.from('routine_completions').insert({
-      'routine_template_id': templateId,
-      'user_id': userId,
-      'completed_date': dateKey,
-    });
     _triggerRefresh();
-    return true;
+
+    if (!syncTask || dateKey != formatDateOnly(DateTime.now())) return;
+    try {
+      final taskId = (await getRoutineById(templateId))?.taskId;
+      if (taskId != null) {
+        await RoutineTaskLinkService().applyCheckInToTask(taskId, done: done);
+        _triggerRefresh();
+      }
+    } catch (e) {
+      debugPrint('TimeManagementService.setRoutineCompletionForDate task: $e');
+    }
+  }
+
+  // ========================================
+  // STANDALONE ALARMS
+  // ========================================
+
+  Future<List<AlarmClock>> getAlarmClocks() async {
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId == null) return const [];
+    final data = await _supabase
+        .from('alarm_clocks')
+        .select()
+        .eq('user_id', userId)
+        .order('alarm_time', ascending: true);
+    return (data as List)
+        .map((m) => AlarmClock.fromMap(m as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Creates or updates [clock] and registers it on this device.
+  Future<void> saveAlarmClock(AlarmClock clock) async {
+    final row = await _supabase
+        .from('alarm_clocks')
+        .upsert(clock.toMap())
+        .select()
+        .single();
+    await RoutineAlarmScheduler().syncClock(AlarmClock.fromMap(row));
+    _triggerRefresh();
+  }
+
+  Future<void> deleteAlarmClock(String id) async {
+    await _supabase.from('alarm_clocks').delete().eq('id', id);
+    await RoutineAlarmScheduler().cancelClock(id);
+    _triggerRefresh();
   }
 
   // ========================================
@@ -1085,10 +1239,18 @@ class TimeManagementService {
   /// Delete Routine Template (cascades manually to avoid FK constraint errors)
   Future<void> deleteRoutine(String id) async {
     await RoutineAlarmScheduler().cancelRoutineAlarms(id);
+    final taskId = (await getRoutineById(id))?.taskId;
     await _supabase.from('routine_completions').delete().eq('routine_template_id', id);
     await _supabase.from('routine_schedules').delete().eq('routine_template_id', id);
     await _supabase.from('routine_alarms').delete().eq('routine_template_id', id);
     await _supabase.from('routine_templates').delete().eq('id', id);
+    if (taskId != null) {
+      try {
+        await TaskService().deleteTask(taskId);
+      } catch (e) {
+        debugPrint('TimeManagementService.deleteRoutine task: $e');
+      }
+    }
     _triggerRefresh();
   }
 }

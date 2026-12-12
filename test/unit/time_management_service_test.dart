@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solducci/models/expense_view.dart';
 import 'package:solducci/models/group.dart';
@@ -31,29 +30,6 @@ void main() {
         TimeManagementService.isPausedOnDate(DateTime(2026, 12, 2, 23, 59), ref),
         isFalse,
       );
-    });
-
-    test('scheduleForWeekday returns matching schedule or null when unscheduled', () {
-      final now = DateTime(2026, 12, 3);
-      final mon = RoutineSchedule(
-        id: 's1',
-        routineTemplateId: 'r1',
-        targetTime: const TimeOfDay(hour: 8, minute: 0),
-        dayOfWeek: 1,
-        createdAt: now,
-        updatedAt: now,
-      );
-      final thu = RoutineSchedule(
-        id: 's4',
-        routineTemplateId: 'r1',
-        targetTime: const TimeOfDay(hour: 8, minute: 0),
-        dayOfWeek: 4,
-        createdAt: now,
-        updatedAt: now,
-      );
-
-      expect(TimeManagementService.scheduleForWeekday([mon, thu], 4)?.id, 's4');
-      expect(TimeManagementService.scheduleForWeekday([mon, thu], 6), isNull);
     });
 
     test('resolveTargetOwnership enforces explicit target in View context', () {

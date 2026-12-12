@@ -134,6 +134,18 @@ class SpaceOrigin {
     );
   }
 
+  /// The "Routine" task list of a person or a group. Routines are not documents,
+  /// so the source is the owner's routine collection.
+  factory SpaceOrigin.forRoutineList({required String userId, String? groupId}) {
+    return SpaceOrigin(
+      sourceDocumentId: 'routines:${groupId ?? userId}',
+      sourceSpace: 'Time Management',
+      sourceCategory: 'Routine',
+      sourceTitle: 'Le mie routine',
+      virtualPath: 'Time Management/Routine/Le mie routine',
+    );
+  }
+
   /// Hierarchical folder path using `/` (native `NoteFolderService` delimiter).
   String get folderPath => pathSegments.join('/');
 

@@ -2,6 +2,7 @@ import 'package:solducci/models/task.dart';
 import 'package:solducci/models/tag.dart';
 import 'package:solducci/models/recurrence.dart';
 import 'package:solducci/models/task_completion.dart';
+import 'package:solducci/features/time_management/services/routine_task_link_service.dart';
 import 'package:solducci/service/recurrence_service.dart';
 import 'package:solducci/service/task/task_hierarchy_service.dart';
 import 'package:solducci/service/task/task_tag_service.dart';
@@ -266,6 +267,7 @@ class TaskService {
       recurrenceFetcher: getEffectiveRecurrence,
       parentCompletionChecker: _checkParentCompletion,
     );
+    await RoutineTaskLinkService().onTaskCompletionChanged(taskId, done: true);
   }
 
   /// Uncomplete a task - Delegates to TaskCompletionService
@@ -275,6 +277,7 @@ class TaskService {
       taskFetcher: getTaskById,
       uncompleteParent: uncompleteTask,
     );
+    await RoutineTaskLinkService().onTaskCompletionChanged(taskId, done: false);
   }
 
   /// Check if parent task should be auto-completed - Delegates to TaskCompletionService
