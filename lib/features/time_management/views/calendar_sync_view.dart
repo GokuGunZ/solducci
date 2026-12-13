@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:solducci/features/time_management/services/calendar_sync_service.dart';
-import 'package:solducci/features/time_management/services/device_calendar.dart';
+import 'package:solducci/features/time_management/widgets/calendar_picker.dart';
 import 'package:solducci/widgets/solducci_app_bar.dart';
 
 /// Which phone calendars to show in Solducci, and where Solducci writes its own
@@ -170,39 +170,8 @@ class _CalendarSyncViewState extends State<CalendarSyncView> with WidgetsBinding
   }
 
   Widget _buildShown() {
-    final byAccount = <String, List<DeviceCalendar>>{};
-    for (final c in _service.calendars) {
-      final name = c.account.isEmpty || c.account == c.provider
-          ? c.provider
-          : '${c.provider} · ${c.account}';
-      byAccount.putIfAbsent(name, () => []).add(c);
-    }
     return _section('Mostra in Solducci', [
-      for (final entry in byAccount.entries) ...[
-        Padding(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: Text(entry.key, style: const TextStyle(color: Colors.white38, fontSize: 12)),
-          ),
-        ),
-        for (final c in entry.value)
-          CheckboxListTile(
-            key: Key('calendar_show_${c.id}'),
-            value: _service.isShown(c),
-            activeColor: _accent,
-            onChanged: (v) => _run(() => _service.setShown(c, v ?? false)),
-            secondary: Icon(Icons.circle, color: c.color, size: 14),
-            title: Text(c.name, style: const TextStyle(color: Colors.white)),
-          ),
-      ],
-      if (byAccount.isEmpty)
-        const ListTile(
-          title: Text(
-            'Nessun calendario sul telefono',
-            style: TextStyle(color: Colors.white54),
-          ),
-        ),
+      CalendarPicker(service: _service),
       ListTile(
         key: const Key('calendar_add_account'),
         leading: const Icon(Icons.person_add_alt, color: Colors.white70),

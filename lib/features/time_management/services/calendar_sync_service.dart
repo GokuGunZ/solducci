@@ -137,11 +137,19 @@ class CalendarSyncService extends ChangeNotifier {
     return ExportKind.values.where((k) => saved.contains(k.name)).toSet();
   }
 
+  /// Kinds being written right now: none when the export is off.
+  Set<ExportKind> get exportedKinds =>
+      isEnabled && targetId != null ? kinds : const {};
+
   /// Opening of the marker, one per user: a shared calendar can hold the events
   /// of several people using Solducci.
   String? get _ownMarker {
     final user = _userId == null ? TimeManagementService().currentUserId : _userId();
     return user == null ? null : '[solducci:${user.split('-').first}:';
+  }
+
+  Future<void> ensureLoaded() async {
+    if (_prefs == null) await load();
   }
 
   Future<void> load() async {
@@ -172,9 +180,9 @@ class CalendarSyncService extends ChangeNotifier {
     await load();
   }
 
-  Future<void> setShown(DeviceCalendar c, bool shown) async {
-    final hidden = _hidden;
-    shown ? hidden.remove(c.id) : hidden.add(c.id);
+  Future<void> setShown(Iterable<DeviceCalendar> calendars, bool shown) async {
+    final ids = calendars.map((c) => c.id);
+    final hidden = shown ? _hidden.difference(ids.toSet()) : _hidden.union(ids.toSet());
     await _prefs!.setStringList(_hiddenKey, hidden.map((i) => '$i').toList());
     notifyListeners();
   }
@@ -327,18 +335,19 @@ class CalendarSyncService extends ChangeNotifier {
       exports.addAll(exportRoutines(routines, schedules));
     }
     if (kinds.contains(ExportKind.task)) {
-      final rows = await Supabase.instance.client
-          .from('tasks')
-          .select()
-          .not('due_date', 'is', null)
-          .neq('status', TaskStatus.completed.value);
-      exports.addAll(
-        exportTasks([
-          for (final r in rows as List) Task.fromMap(r as Map<String, dynamic>),
-        ]),
-      );
+      exports.addAll(exportTasks(await openDeadlines()));
     }
     return exports;
+  }
+
+  /// Tasks still to do with a deadline, in all contexts. Throws when offline.
+  static Future<List<Task>> openDeadlines() async {
+    final rows = await Supabase.instance.client
+        .from('tasks')
+        .select()
+        .not('due_date', 'is', null)
+        .neq('status', TaskStatus.completed.value);
+    return [for (final r in rows as List) Task.fromMap(r as Map<String, dynamic>)];
   }
 
   /// Only what has a date: radars and outings still to decide stay out.

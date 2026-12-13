@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -8,10 +9,14 @@ import 'package:solducci/features/time_management/services/calendar_sync_service
 import 'package:solducci/features/time_management/services/device_calendar.dart';
 import 'package:solducci/features/time_management/utils/scenario_dates.dart';
 import 'package:solducci/features/time_management/widgets/alarm_clock_editor_sheet.dart';
+import 'package:solducci/features/time_management/widgets/calendar_picker.dart';
 import 'package:solducci/features/time_management/widgets/day_clock.dart';
+import 'package:solducci/features/time_management/widgets/device_event_sheet.dart';
 import 'package:solducci/features/time_management/widgets/routine_editor_sections.dart';
 import 'package:solducci/features/time_management/widgets/scenario_board.dart';
+import 'package:solducci/features/time_management/widgets/shortcut_pill.dart';
 import 'package:solducci/features/time_management/widgets/time_calendar.dart';
+import 'package:solducci/models/routine.dart';
 import 'package:solducci/models/task.dart';
 import 'package:solducci/models/time_scenario.dart';
 import 'package:solducci/service/context_manager.dart';
@@ -28,8 +33,13 @@ class ActionHubView extends StatefulWidget {
 
 class _ActionHubViewState extends State<ActionHubView> with WidgetsBindingObserver {
   final _service = TimeManagementService();
-  late final Stream<List<TimeScenario>> _scenariosStream;
   late final StreamSubscription<void> _changes;
+  StreamSubscription<List<TimeScenario>>? _scenariosSub;
+  Timer? _reloadTimer;
+
+  /// Programmes of [_context]; null until the first load.
+  List<TimeScenario>? _programmes;
+  ExpenseContext _context = ContextManager().currentContext;
   final _calendarSync = CalendarSyncService.instance;
 
   bool _showCalendar = false;
@@ -43,6 +53,10 @@ class _ActionHubViewState extends State<ActionHubView> with WidgetsBindingObserv
   DateTimeRange? _deviceRange;
 
   AgendaSources _sources = const AgendaSources();
+
+  /// Context and exported kinds [_sources] were read for.
+  ExpenseContext? _sourcesContext;
+  Set<ExportKind> _sourcesExported = const {};
   DateTime _day = DateUtils.dateOnly(DateTime.now());
 
   /// Agenda on screen and the day it belongs to (null until the first load).
@@ -55,9 +69,9 @@ class _ActionHubViewState extends State<ActionHubView> with WidgetsBindingObserv
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _scenariosStream = _service.timeScenariosStream;
-    _changes = _service.changes.listen((_) => _reload());
-    ContextManager().addListener(_reload);
+    _watchScenarios();
+    _changes = _service.changes.listen((_) => _reloadSoon());
+    ContextManager().addListener(_onContext);
     _calendarSync.addListener(_onCalendarSync);
     _reload();
   }
@@ -66,7 +80,9 @@ class _ActionHubViewState extends State<ActionHubView> with WidgetsBindingObserv
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _changes.cancel();
-    ContextManager().removeListener(_reload);
+    _scenariosSub?.cancel();
+    _reloadTimer?.cancel();
+    ContextManager().removeListener(_onContext);
     _calendarSync.removeListener(_onCalendarSync);
     super.dispose();
   }
@@ -76,11 +92,53 @@ class _ActionHubViewState extends State<ActionHubView> with WidgetsBindingObserv
     if (state == AppLifecycleState.resumed) _reload();
   }
 
+  void _onContext() {
+    final current = ContextManager().currentContext;
+    if (current != _context) {
+      _context = current;
+      _watchScenarios();
+    }
+    _reload();
+  }
+
+  /// Also tells when someone else, or another phone, changes a programme.
+  void _watchScenarios() {
+    _scenariosSub?.cancel();
+    _programmes = null;
+    var isFirst = true;
+    _scenariosSub = _service.timeScenariosStream.listen(
+      (scenarios) {
+        setState(() => _programmes = scenarios);
+        if (!isFirst) _reloadSoon();
+        isFirst = false;
+      },
+      onError: (Object e) {
+        debugPrint('ActionHubView programmes error: $e');
+        if (mounted) setState(() => _programmes ??= const []);
+      },
+    );
+  }
+
+  /// A single change is often announced more than once.
+  void _reloadSoon() {
+    _reloadTimer?.cancel();
+    _reloadTimer = Timer(const Duration(milliseconds: 300), _reload);
+  }
+
   Future<void> _reload() async {
     final id = ++_loadId;
+    final context = ContextManager().currentContext;
     try {
-      final sources = await AgendaSources.fetch();
+      await _calendarSync.ensureLoaded();
+      final exported = _calendarSync.exportedKinds;
+      final sources = await AgendaSources.fetch(
+        previous: context == _sourcesContext ? _sources : const AgendaSources(),
+        exported: exported,
+      );
       if (!mounted || id != _loadId) return;
+      _sourcesContext = context;
+      _sourcesExported = exported;
+      _loadFailed = false;
       _setSources(sources.withDeviceEvents(_sources.deviceEvents));
       _deviceRange = null;
       await _showDay(_day);
@@ -98,6 +156,10 @@ class _ActionHubViewState extends State<ActionHubView> with WidgetsBindingObserv
   }
 
   void _onCalendarSync() {
+    if (_sourcesContext != null &&
+        !setEquals(_calendarSync.exportedKinds, _sourcesExported)) {
+      _reloadSoon();
+    }
     _deviceRange = null;
     _loadDeviceEvents();
   }
@@ -156,7 +218,6 @@ class _ActionHubViewState extends State<ActionHubView> with WidgetsBindingObserv
     }
     if (!mounted || day != _day || loadId != _loadId) return;
     setState(() {
-      _loadFailed = false;
       _itemsDay = day;
       _items = buildDayAgenda(day, _sources, completedRoutineIds: completed);
     });
@@ -165,7 +226,12 @@ class _ActionHubViewState extends State<ActionHubView> with WidgetsBindingObserv
   void _open(AgendaItem item) {
     final source = item.source;
     if (source is DeviceEvent) {
-      _try(() => _calendarSync.platform.openEvent(source), 'Evento non aperto');
+      showDeviceEventSheet(
+        context,
+        source,
+        onOpenExternally: () =>
+            _try(() => _calendarSync.platform.openEvent(source), 'Evento non aperto'),
+      );
     } else {
       context.push(item.route);
     }
@@ -211,6 +277,11 @@ class _ActionHubViewState extends State<ActionHubView> with WidgetsBindingObserv
     }, 'Spostamento non riuscito');
   }
 
+  List<RoutineTemplate> get _ownRoutines =>
+      _sources.routines.where((r) => !_sources.elsewhere.containsKey(r.id)).toList();
+
+  void _openSync() => context.push('/space/time_management/calendar_sync');
+
   Future<void> _add(DateTime day) async {
     final date = TimeManagementService.formatDateOnly(day);
     final choice = await showModalBottomSheet<String>(
@@ -250,7 +321,7 @@ class _ActionHubViewState extends State<ActionHubView> with WidgetsBindingObserv
     if (choice == null || !mounted) return;
     switch (choice) {
       case 'alarm':
-        await showAlarmClockEditor(context, day: day, routines: _sources.routines);
+        await showAlarmClockEditor(context, day: day, routines: _ownRoutines);
       case 'routine':
         await context.push('/space/time_management/create_routine');
       case 'outing':
@@ -306,6 +377,7 @@ class _ActionHubViewState extends State<ActionHubView> with WidgetsBindingObserv
     final listed = _showCalendar
         ? items.where((i) => !_hiddenKinds.contains(i.kind)).toList()
         : items;
+    final upcoming = upcomingScenarios(_programmes ?? const [], DateTime.now());
     return Scaffold(
       appBar: SolducciAppBar(
         title: const Text('Tempo'),
@@ -313,6 +385,26 @@ class _ActionHubViewState extends State<ActionHubView> with WidgetsBindingObserv
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          Row(
+            children: [
+              for (final (i, (label, icon, color, route)) in const [
+                ('Bacheca', Icons.push_pin, Color(0xFF6366F1), '/space/time_management'),
+                ('Sveglie', Icons.alarm, Color(0xFFEF4444), '/space/time_management/routines'),
+                ('Routine', Icons.repeat, Color(0xFF10B981), '/habits'),
+              ].indexed) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: ShortcutPill(
+                    label: label,
+                    icon: icon,
+                    color: color,
+                    onTap: () => context.push(route),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 16),
           if (_showCalendar)
             TimeCalendar(
               day: _day,
@@ -327,7 +419,12 @@ class _ActionHubViewState extends State<ActionHubView> with WidgetsBindingObserv
                     : _hiddenKinds.add(kind),
               ),
               onAdd: _add,
-              onOpenSync: () => context.push('/space/time_management/calendar_sync'),
+              onOpenSync: _openSync,
+              onPickCalendars: () => showCalendarPicker(
+                context,
+                service: _calendarSync,
+                onOpenSettings: _openSync,
+              ),
               isSynced: _calendarSync.isEnabled,
               trailing: _buildSwitch(),
             )
@@ -344,28 +441,9 @@ class _ActionHubViewState extends State<ActionHubView> with WidgetsBindingObserv
                 context,
                 initialTime: time,
                 day: _day,
-                routines: _sources.routines,
+                routines: _ownRoutines,
               ),
             ),
-          const SizedBox(height: 24),
-          Row(
-            children: [
-              Expanded(
-                child: _buildActionCard('Bacheca', Icons.push_pin, const Color(0xFF6366F1),
-                    () => context.push('/space/time_management')),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _buildActionCard('Sveglie', Icons.alarm, const Color(0xFFEF4444),
-                    () => context.push('/space/time_management/routines')),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _buildActionCard('Routine', Icons.repeat, const Color(0xFF10B981),
-                    () => context.push('/habits')),
-              ),
-            ],
-          ),
           const SizedBox(height: 32),
           _buildTitle(
             'Agenda quotidiana',
@@ -373,12 +451,18 @@ class _ActionHubViewState extends State<ActionHubView> with WidgetsBindingObserv
                 ? null
                 : DateFormat('EEE d MMM', 'it_IT').format(_day),
           ),
-          if (_loadFailed)
+          if (_loadFailed || _sources.failures.isNotEmpty)
             TextButton.icon(
               onPressed: _reload,
               icon: const Icon(Icons.refresh),
-              label: const Text('Agenda non caricata, riprova'),
-            )
+              label: Text(
+                _loadFailed
+                    ? 'Agenda non caricata, riprova'
+                    : 'Non aggiornato: ${_sources.failures.join(', ')}. Riprova',
+              ),
+            ),
+          if (_loadFailed && !isReady)
+            const SizedBox.shrink()
           else if (!isReady)
             const Center(child: CircularProgressIndicator())
           else if (listed.isEmpty)
@@ -387,20 +471,15 @@ class _ActionHubViewState extends State<ActionHubView> with WidgetsBindingObserv
             ...listed.map(_buildAgendaTile),
           const SizedBox(height: 32),
           _buildTitle('Programmi'),
-          StreamBuilder<List<TimeScenario>>(
-            stream: _scenariosStream,
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-              final upcoming = upcomingScenarios(snapshot.data ?? const [], DateTime.now());
-              if (upcoming.isEmpty) {
-                return const Text(
-                  'Nessun programma in vista',
-                  style: TextStyle(color: Colors.white54),
-                );
-              }
-              return Column(children: upcoming.take(5).map(_buildProgramTile).toList());
-            },
-          ),
+          if (_programmes == null)
+            const Center(child: CircularProgressIndicator())
+          else if (upcoming.isEmpty)
+            const Text(
+              'Nessun programma in vista',
+              style: TextStyle(color: Colors.white54),
+            )
+          else
+            ...upcoming.take(5).map(_buildProgramTile),
         ],
       ),
     );
@@ -509,28 +588,6 @@ class _ActionHubViewState extends State<ActionHubView> with WidgetsBindingObserv
           ],
         ),
         onTap: () => _open(item),
-      ),
-    );
-  }
-
-  Widget _buildActionCard(String title, IconData icon, Color color, VoidCallback onTap) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(16),
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 8),
-        decoration: BoxDecoration(
-          color: color.withOpacity(0.1),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: color.withOpacity(0.3)),
-        ),
-        child: Column(
-          children: [
-            Icon(icon, color: color, size: 32),
-            const SizedBox(height: 8),
-            Text(title, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.bold)),
-          ],
-        ),
       ),
     );
   }

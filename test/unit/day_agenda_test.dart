@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solducci/features/time_management/services/day_agenda.dart';
 import 'package:solducci/models/alarm_clock.dart';
+import 'package:solducci/models/expense_view.dart';
 import 'package:solducci/models/routine.dart';
 import 'package:solducci/models/task.dart';
 import 'package:solducci/models/time_scenario.dart';
+import 'package:solducci/service/context_manager.dart';
 
 void main() {
   final stamp = DateTime(2026, 12, 1);
@@ -139,5 +141,46 @@ void main() {
     expect(describeDistance(DateTime(2026, 12, 4, 12, 10), now), 'tra 2 h 10 min');
     expect(describeDistance(DateTime(2026, 12, 4, 9, 0), now), '1 h fa');
     expect(describeDistance(DateTime(2026, 12, 4, 10), now), 'adesso');
+  });
+
+  test('what belongs to another context says so', () {
+    final party = TimeScenario(
+      id: 's1',
+      documentId: 'd1',
+      scenarioType: 'event',
+      startDate: DateTime(2026, 12, 4, 21),
+      location: 'Roma',
+      metadata: const {'title': 'Test'},
+      createdAt: stamp,
+      updatedAt: stamp,
+    );
+    AgendaItem only(Map<String, String> elsewhere) =>
+        buildDayAgenda(friday, AgendaSources(scenarios: [party], elsewhere: elsewhere)).single;
+    expect(only(const {}).kind, AgendaKind.scenario);
+    final item = only(const {'s1': 'Casa'});
+    expect(item.kind, AgendaKind.elsewhere);
+    expect(item.subtitle, 'Casa · Roma');
+    expect(item.start, DateTime(2026, 12, 4, 21));
+    expect(item.route, '/space/time_management/scenario/event/s1');
+    expect(item.isMovable, isTrue);
+  });
+
+  test('contexts cover the same records as the queries', () {
+    ExpenseContext view({required bool personal}) => ExpenseContext.view(
+          ExpenseView(
+            id: 'v',
+            name: 'v',
+            groupIds: const ['g1'],
+            includePersonal: personal,
+            createdAt: stamp,
+            updatedAt: stamp,
+          ),
+        );
+    List<bool> covers(ExpenseContext c) =>
+        [null, 'g1', 'g2'].map((g) => contextCovers(c, g)).toList();
+    expect(covers(ExpenseContext.personal()), [true, false, false]);
+    expect(covers(ExpenseContext.fromGroupId('g1')), [false, true, false]);
+    expect(covers(view(personal: false)), [false, true, false]);
+    expect(covers(view(personal: true)), [true, true, false]);
   });
 }

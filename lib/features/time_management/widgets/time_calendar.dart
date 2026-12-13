@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:solducci/features/time_management/services/day_agenda.dart';
+import 'package:solducci/models/time_scenario.dart';
 
 /// Month or week grid with what happens on each day. The period on screen is the
 /// one containing [day]; the agenda of [day] itself is shown by the page.
@@ -14,6 +15,9 @@ class TimeCalendar extends StatelessWidget {
   final ValueChanged<AgendaKind> onKindToggled;
   final ValueChanged<DateTime> onAdd;
   final VoidCallback onOpenSync;
+
+  /// Long press on the filter of the phone events.
+  final VoidCallback onPickCalendars;
   final bool isSynced;
   final Widget? trailing;
 
@@ -31,6 +35,7 @@ class TimeCalendar extends StatelessWidget {
     required this.onKindToggled,
     required this.onAdd,
     required this.onOpenSync,
+    required this.onPickCalendars,
     this.isSynced = false,
     this.trailing,
     this.clock = DateTime.now,
@@ -85,7 +90,11 @@ class TimeCalendar extends StatelessWidget {
     final today = DateUtils.dateOnly(clock());
     final cells = _cells;
     final agendas = {for (final d in cells) d: agendaOf(d)};
-    final kinds = {for (final items in agendas.values) ...items.map((i) => i.kind)};
+    final kinds = {
+      for (final items in agendas.values) ...items.map((i) => i.kind),
+      // Always there when synced, or hidden calendars could not be brought back.
+      if (isSynced) AgendaKind.external,
+    };
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -165,14 +174,26 @@ class TimeCalendar extends StatelessWidget {
                 for (final kind in AgendaKind.values.where(kinds.contains))
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
-                    child: FilterChip(
-                      key: Key('calendar_kind_${kind.name}'),
-                      visualDensity: VisualDensity.compact,
-                      showCheckmark: false,
-                      avatar: Icon(kind.icon, size: 16, color: kind.color),
-                      label: Text(kind.label),
-                      selected: !hiddenKinds.contains(kind),
-                      onSelected: (_) => onKindToggled(kind),
+                    child: GestureDetector(
+                      onLongPress: kind == AgendaKind.external ? onPickCalendars : null,
+                      child: FilterChip(
+                        key: Key('calendar_kind_${kind.name}'),
+                        visualDensity: VisualDensity.compact,
+                        showCheckmark: false,
+                        avatar: Icon(kind.icon, size: 16, color: kind.color),
+                        label: kind == AgendaKind.external
+                            ? Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(kind.label),
+                                  const SizedBox(width: 4),
+                                  const Icon(Icons.tune, size: 14),
+                                ],
+                              )
+                            : Text(kind.label),
+                        selected: !hiddenKinds.contains(kind),
+                        onSelected: (_) => onKindToggled(kind),
+                      ),
                     ),
                   ),
               ],
@@ -220,7 +241,7 @@ class TimeCalendar extends StatelessWidget {
     final outside = !weekOnly && d.month != day.month;
     // Programmes first: they matter more than what repeats every day.
     final colors = <Color>{
-      for (final i in items.where((i) => i.kind == AgendaKind.scenario)) i.color,
+      for (final i in items.where((i) => i.source is TimeScenario)) i.color,
       for (final i in items) i.color,
     };
     return Semantics(
