@@ -191,6 +191,9 @@ Future<void> showEditScenarioSheet(
 
                         final newMetadata = Map<String, dynamic>.from(scenario.metadata)
                           ..['title'] = newTitle;
+                        if (!startDate.isAtSameMomentAs(scenario.startDate)) {
+                          newMetadata['date_decided'] = true;
+                        }
                         final loc = locationController.text.trim();
                         final updated = scenario.copyWith(
                           startDate: startDate,

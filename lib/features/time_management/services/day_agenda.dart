@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:solducci/features/time_management/services/device_calendar.dart';
+import 'package:solducci/features/time_management/utils/scenario_dates.dart';
 import 'package:solducci/models/alarm_clock.dart';
 import 'package:solducci/models/routine.dart';
 import 'package:solducci/models/task.dart';
@@ -12,7 +14,8 @@ enum AgendaKind {
   alarm('Sveglia', Icons.alarm, Color(0xFFEF4444)),
   reminder('Promemoria', Icons.notifications_none, Color(0xFFF59E0B)),
   scenario('Programma', Icons.event, Color(0xFF6366F1)),
-  task('Task', Icons.check_circle_outline, Color(0xFF3B82F6));
+  task('Task', Icons.check_circle_outline, Color(0xFF3B82F6)),
+  external('Calendario', Icons.calendar_today, Color(0xFF14B8A6));
 
   final String label;
   final IconData icon;
@@ -38,6 +41,17 @@ class AgendaItem {
   final String? routineId;
   final bool isDone;
 
+  /// [TimeScenario], [Task] or [DeviceEvent] behind the item.
+  final Object? source;
+
+  /// Overrides the colour of [kind].
+  final Color? tint;
+
+  Color get color => tint ?? kind.color;
+
+  /// Programmes and tasks can be moved to another day.
+  bool get isMovable => source is TimeScenario || source is Task;
+
   const AgendaItem({
     required this.id,
     required this.kind,
@@ -48,6 +62,8 @@ class AgendaItem {
     required this.route,
     this.routineId,
     this.isDone = false,
+    this.source,
+    this.tint,
   });
 }
 
@@ -60,6 +76,9 @@ class AgendaSources {
   final List<TimeScenario> scenarios;
   final List<Task> tasks;
 
+  /// Events of the phone calendars, read for the period on screen.
+  final List<DeviceEvent> deviceEvents;
+
   const AgendaSources({
     this.routines = const [],
     this.schedules = const [],
@@ -67,7 +86,18 @@ class AgendaSources {
     this.clocks = const [],
     this.scenarios = const [],
     this.tasks = const [],
+    this.deviceEvents = const [],
   });
+
+  AgendaSources withDeviceEvents(List<DeviceEvent> events) => AgendaSources(
+        routines: routines,
+        schedules: schedules,
+        alarms: alarms,
+        clocks: clocks,
+        scenarios: scenarios,
+        tasks: tasks,
+        deviceEvents: events,
+      );
 
   static Future<AgendaSources> fetch() async {
     final service = TimeManagementService();
@@ -171,22 +201,20 @@ List<AgendaItem> buildDayAgenda(
   for (final s in sources.scenarios) {
     final start = s.startDate.toLocal();
     final end = s.endDate?.toLocal();
-    final startDay = DateTime(start.year, start.month, start.day);
-    if (startDay.isAfter(date) || (end ?? start).isBefore(date)) continue;
-    final hasTime = sameDay(start) && (start.hour != 0 || start.minute != 0);
-    // Only these have a page of their own.
-    final hasDetail = const {'trip', 'event', 'outing'}.contains(s.scenarioType);
+    final days = scenarioDays(s);
+    if (days.first.isAfter(date) || days.last.isBefore(date)) continue;
+    final hasTime = !s.isDateTentative &&
+        sameDay(start) && (start.hour != 0 || start.minute != 0);
     items.add(
       AgendaItem(
         id: 'scenario:${s.id}',
         kind: AgendaKind.scenario,
         title: s.title,
-        subtitle: s.location,
+        subtitle: s.isDateTentative ? 'da decidere' : s.location,
         start: hasTime ? start : null,
         end: hasTime && end != null && end.isAfter(start) ? end : null,
-        route: hasDetail
-            ? '/space/time_management/scenario/${s.scenarioType}/${s.id}'
-            : '/space/time_management',
+        route: scenarioRoute(s),
+        source: s,
       ),
     );
   }
@@ -203,6 +231,7 @@ List<AgendaItem> buildDayAgenda(
             start: due.hour == 0 && due.minute == 0 ? null : due,
             route: '/space/tasks/${t.documentId}',
             isDone: t.isCompleted,
+            source: t,
           ),
         );
       }
@@ -211,6 +240,28 @@ List<AgendaItem> buildDayAgenda(
   }
 
   addTasks(sources.tasks);
+
+  for (final e in sources.deviceEvents) {
+    // The end is exclusive: midnight belongs to the day before.
+    final nextDay = DateTime(date.year, date.month, date.day + 1);
+    final covers = e.start.isBefore(nextDay) &&
+        (e.end.isAfter(date) || (e.start == e.end && sameDay(e.start)));
+    if (!covers) continue;
+    final hasTime = !e.allDay && sameDay(e.start);
+    items.add(
+      AgendaItem(
+        id: 'device:${e.id}:${e.start.millisecondsSinceEpoch}',
+        kind: AgendaKind.external,
+        title: e.title.isEmpty ? '(senza titolo)' : e.title,
+        subtitle: [e.calendarName, if (e.location.isNotEmpty) e.location].join(' · '),
+        start: hasTime ? e.start : null,
+        end: hasTime && e.end.isAfter(e.start) ? e.end : null,
+        route: '',
+        source: e,
+        tint: e.color,
+      ),
+    );
+  }
 
   items.sort((a, b) {
     if (a.start == null || b.start == null) {

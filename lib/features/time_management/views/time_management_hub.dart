@@ -6,8 +6,10 @@ import 'package:solducci/blocs/time_management/time_management_bloc.dart';
 import 'package:solducci/blocs/time_management/time_management_event.dart';
 import 'package:solducci/blocs/time_management/time_management_state.dart';
 import 'package:solducci/features/time_management/models/radar_availability.dart';
+import 'package:solducci/features/time_management/utils/scenario_dates.dart';
 import 'package:solducci/features/time_management/widgets/radar_availability_modal.dart';
 import 'package:solducci/features/time_management/widgets/radar_mosaic_tile.dart';
+import 'package:solducci/features/time_management/widgets/scenario_board.dart';
 import 'package:solducci/models/time_scenario.dart';
 
 class TimeManagementHub extends StatelessWidget {
@@ -33,7 +35,7 @@ class _TimeManagementHubView extends StatelessWidget {
         backgroundColor: Colors.transparent,
         elevation: 0,
         title: const Text(
-          'Time Management',
+          'Bacheca',
           style: TextStyle(
             fontFamily: 'Inter',
             fontWeight: FontWeight.w700,
@@ -143,30 +145,16 @@ class _TimeManagementHubView extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             _buildRadarRow(state.radarScenarios),
-            const SizedBox(height: 32),
-            
-            // Upcoming Events Section
-            const Text(
-              'In Arrivo',
-              style: TextStyle(
-                fontFamily: 'Inter',
-                fontWeight: FontWeight.w600,
-                fontSize: 18,
-                color: Colors.white,
-              ),
+            ScenarioBoard(
+              scenarios: state.eventScenarios,
+              onOpen: (s) => context.push(scenarioRoute(s)),
+              onDelete: (s) async {
+                final confirmed = await confirmDeleteScenario(context, s);
+                if (confirmed && context.mounted) {
+                  context.read<TimeManagementBloc>().add(DeleteTimeScenarioRequested(s.id));
+                }
+              },
             ),
-            const SizedBox(height: 12),
-            
-            if (state.eventScenarios.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(20.0),
-                child: Text('Nessun evento in arrivo.', style: TextStyle(color: Colors.white54)),
-              )
-            else
-              ...state.eventScenarios.map((scenario) => Padding(
-                padding: const EdgeInsets.only(bottom: 12.0),
-                child: _buildEventCard(context, scenario),
-              )),
           ],
         ),
       ),
@@ -222,119 +210,6 @@ class _TimeManagementHubView extends StatelessWidget {
             ),
           );
         },
-      ),
-    );
-  }
-
-  Widget _buildEventCard(BuildContext context, TimeScenario scenario) {
-    // Dynamic color based on type
-    Color color = const Color(0xFF6366F1); // Indigo default
-    if (scenario.scenarioType == 'outing') color = const Color(0xFFF43F5E); // Rose
-    if (scenario.scenarioType == 'event') color = const Color(0xFF10B981); // Emerald
-
-    return GestureDetector(
-      onTap: () {
-        context.push('/space/time_management/scenario/${scenario.scenarioType}/${scenario.id}');
-      },
-      child: Container(
-        width: double.infinity,
-        padding: const EdgeInsets.all(20),
-        decoration: BoxDecoration(
-          color: const Color(0xFF1E1E1E),
-          borderRadius: BorderRadius.circular(20),
-          border: Border.all(color: color.withOpacity(0.3), width: 1),
-          boxShadow: [
-            BoxShadow(
-              color: color.withOpacity(0.1),
-              blurRadius: 20,
-              offset: const Offset(0, 10),
-            ),
-          ],
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: color.withOpacity(0.2),
-                    borderRadius: BorderRadius.circular(10),
-                  ),
-                  child: Text(
-                    scenario.scenarioType.toUpperCase(),
-                    style: TextStyle(
-                      fontFamily: 'Inter',
-                      fontWeight: FontWeight.bold,
-                      fontSize: 10,
-                      color: color,
-                    ),
-                  ),
-                ),
-                IconButton(
-                  icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
-                  onPressed: () async {
-                    final confirmed = await showDialog<bool>(
-                      context: context,
-                      builder: (dialogCtx) => AlertDialog(
-                        backgroundColor: const Color(0xFF1E1E1E),
-                        title: const Text('Elimina scenario?', style: TextStyle(color: Colors.white)),
-                        content: Text(
-                          'Vuoi eliminare "${scenario.title}"? Verranno rimossi anche RSVP e sondaggi collegati.',
-                          style: const TextStyle(color: Colors.white70),
-                        ),
-                        actions: [
-                          TextButton(
-                            onPressed: () => Navigator.pop(dialogCtx, false),
-                            child: const Text('Annulla', style: TextStyle(color: Colors.white54)),
-                          ),
-                          TextButton(
-                            onPressed: () => Navigator.pop(dialogCtx, true),
-                            child: const Text('Elimina', style: TextStyle(color: Colors.redAccent)),
-                          ),
-                        ],
-                      ),
-                    );
-                    if (confirmed == true && context.mounted) {
-                      context.read<TimeManagementBloc>().add(
-                        DeleteTimeScenarioRequested(scenario.id),
-                      );
-                    }
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              scenario.title,
-              style: const TextStyle(
-                fontFamily: 'Inter',
-                fontWeight: FontWeight.bold,
-                fontSize: 20,
-                color: Colors.white,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              children: [
-                const Icon(Icons.calendar_today, size: 14, color: Colors.white54),
-                const SizedBox(width: 6),
-                Text(
-                  scenario.targetDate != null 
-                    ? scenario.targetDate!.toLocal().toString().split(' ')[0] 
-                    : 'Data da definire',
-                  style: const TextStyle(
-                    fontFamily: 'Inter',
-                    fontSize: 14,
-                    color: Colors.white70,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
       ),
     );
   }

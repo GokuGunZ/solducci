@@ -126,7 +126,7 @@ void main() {
       ),
     );
 
-    expect(find.text('Scenario non trovato'), findsOneWidget);
+    expect(find.text('Evento non trovato'), findsOneWidget);
     expect(find.text('Torna indietro'), findsOneWidget);
   });
 
