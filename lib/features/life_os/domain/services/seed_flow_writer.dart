@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:solducci/core/logging/app_logger.dart';
+import 'package:solducci/features/life_os/data/mappers/life_entity_mapper.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
@@ -14,12 +15,22 @@ import 'package:uuid/uuid.dart';
 ///
 /// It keeps its own view of each entity as *stored*, separate from the
 /// optimistic one on screen, so an entity never lists a child that failed to save.
+///
+/// With [onPersist] it also survives the process: the unfinished writes are handed
+/// over as JSON before each one is sent, and [SeedFlowWriter.restore] resumes them.
 class SeedFlowWriter extends ChangeNotifier {
   final LifeEntityRepository _entityRepository;
   final SeedCaptureService _service;
   final LifeEntity _root;
   final Map<String, LifeEntity> _stored = {};
   final List<_Write> _writes = [];
+
+  /// Keeps the given snapshot on the device; null when nothing is left to write.
+  final Future<void> Function(Map<String, dynamic>? snapshot)? onPersist;
+
+  /// Entities known only from a restored snapshot. They may have changed since,
+  /// so they are read again before being written.
+  final Set<String> _stale = {};
   bool _running = false;
   Future<void> _queue = Future.value();
 
@@ -27,6 +38,7 @@ class SeedFlowWriter extends ChangeNotifier {
     required LifeEntity root,
     required LifeEntityRepository entityRepository,
     EntityRelationRepository? relationRepository,
+    this.onPersist,
   })  : _root = root,
         _entityRepository = entityRepository,
         _service = SeedCaptureService(
@@ -36,6 +48,36 @@ class SeedFlowWriter extends ChangeNotifier {
     _stored[root.id] = root;
   }
 
+  /// Continues from a snapshot given to [onPersist]. Everything is waiting for
+  /// [retryFailed], and any write may already have reached the server.
+  factory SeedFlowWriter.restore(
+    Map<String, dynamic> snapshot, {
+    required LifeEntityRepository entityRepository,
+    EntityRelationRepository? relationRepository,
+    Future<void> Function(Map<String, dynamic>? snapshot)? onPersist,
+  }) {
+    final writer = SeedFlowWriter(
+      root: _entityFromJson(snapshot['root']),
+      entityRepository: entityRepository,
+      relationRepository: relationRepository,
+      onPersist: onPersist,
+    );
+    for (final json in snapshot['stored'] as List) {
+      final entity = _entityFromJson(json);
+      writer._stored[entity.id] = entity;
+      writer._stale.add(entity.id);
+    }
+    for (final json in snapshot['writes'] as List) {
+      final write = _Write.fromJson(json as Map<String, dynamic>)
+        ..attempted = true
+        ..failed = true;
+      writer._writes.add(write);
+      if (write is _AddChild) writer._stale.add(write.entityId);
+    }
+    return writer;
+  }
+
+  String get rootId => _root.id;
   bool get hasPending => _writes.any((w) => !w.failed);
   bool get hasFailures => _writes.any((w) => w.failed);
   int get failedCount => _writes.where((w) => w.failed).length;
@@ -60,6 +102,7 @@ class SeedFlowWriter extends ChangeNotifier {
   void reportFailedLinks(List<SeedMention> mentions) {
     if (mentions.isEmpty) return;
     _writes.add(_LinkMentions(_root.id, mentions)..failed = true);
+    _persist();
     notifyListeners();
   }
 
@@ -77,6 +120,7 @@ class SeedFlowWriter extends ChangeNotifier {
 
   void _add(_Write write) {
     _writes.add(write);
+    _persist();
     notifyListeners();
     _run();
   }
@@ -97,15 +141,48 @@ class SeedFlowWriter extends ChangeNotifier {
         // them in the wrong order.
         final blocked = _writes.take(index).any((w) => w.blocks(write));
         if (blocked) throw StateError('An earlier write on this entity is missing');
+        if (onPersist != null) await _persist();
         await _execute(write);
         _writes.remove(write);
       } catch (e, stackTrace) {
         AppLogger.error('Seed flow write not stored', e, stackTrace);
         write.failed = true;
       }
+      if (onPersist != null) await _persist();
       notifyListeners();
     }
     _running = false;
+  }
+
+  /// A device that cannot keep the snapshot must not stop the writes themselves.
+  Future<void> _persist() async {
+    final persist = onPersist;
+    if (persist == null) return;
+    try {
+      await persist(_writes.isEmpty
+          ? null
+          : {
+              'root': _entityToJson(_root),
+              'stored': _stored.values.map(_entityToJson).toList(),
+              'writes': _writes.map((w) => w.toJson()).toList(),
+            });
+    } catch (e, stackTrace) {
+      AppLogger.error('Seed flow not kept on the device', e, stackTrace);
+    }
+  }
+
+  /// The stored view of an entity; null when it does not exist on the server.
+  Future<LifeEntity?> _current(String id) async {
+    if (_stale.contains(id)) {
+      final entity = await _entityRepository.getEntityById(id);
+      if (entity == null) {
+        _stored.remove(id);
+      } else {
+        _stored[id] = entity;
+      }
+      _stale.remove(id);
+    }
+    return _stored[id];
   }
 
   Future<void> _execute(_Write write) async {
@@ -115,7 +192,9 @@ class SeedFlowWriter extends ChangeNotifier {
       case _AddChild():
         await _storeChild(write, verifyFirst);
       case _UpdateTitle():
-        final updated = _stored[write.entityId]!.copyWith(
+        final entity = await _current(write.entityId);
+        if (entity == null) return; // deleted since: nothing to rename
+        final updated = entity.copyWith(
           title: write.title,
           updatedAt: DateTime.now(),
         );
@@ -130,10 +209,13 @@ class SeedFlowWriter extends ChangeNotifier {
 
   Future<void> _storeChild(_AddChild write, bool verifyFirst) async {
     final child = write.child;
-    if (!_stored.containsKey(child.id)) {
+    if (await _current(child.id) == null) {
       await _service.ensureEntity(child, verifyFirst: verifyFirst);
       _stored[child.id] = child;
     }
+
+    final parent = await _current(write.parentId);
+    if (parent == null) return; // deleted since: the child stays on its own
 
     await _service.ensureRelation(
       EntityRelation(
@@ -158,7 +240,6 @@ class SeedFlowWriter extends ChangeNotifier {
       );
     }
 
-    final parent = _stored[write.parentId]!;
     final extended = _service.withChildBlock(parent, child);
     if (!identical(extended, parent)) {
       await _entityRepository.updateEntity(extended);
@@ -175,6 +256,20 @@ sealed class _Write {
 
   /// Whether this write, still missing, must come before [later].
   bool blocks(_Write later) => false;
+
+  Map<String, dynamic> toJson();
+
+  static _Write fromJson(Map<String, dynamic> json) => switch (json['type']) {
+        'add' => _AddChild(
+            _entityFromJson(json['child']),
+            json['parent_id'] as String,
+            json['order'] as int,
+            _mentionsFromJson(json['mentions']),
+          ),
+        'title' => _UpdateTitle(json['entity_id'] as String, json['title'] as String),
+        'links' => _LinkMentions(json['entity_id'] as String, _mentionsFromJson(json['mentions'])),
+        _ => throw FormatException('Unknown write ${json['type']}'),
+      };
 }
 
 class _AddChild extends _Write {
@@ -187,6 +282,15 @@ class _AddChild extends _Write {
   @override
   bool blocks(_Write later) =>
       later.entityId == entityId || (later is _AddChild && later.parentId == entityId);
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'type': 'add',
+        'child': _entityToJson(child),
+        'parent_id': parentId,
+        'order': orderIndex,
+        'mentions': mentions.map(CaptureDraft.mentionToJson).toList(),
+      };
 }
 
 class _UpdateTitle extends _Write {
@@ -195,9 +299,48 @@ class _UpdateTitle extends _Write {
 
   @override
   bool blocks(_Write later) => later is _UpdateTitle && later.entityId == entityId;
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'title', 'entity_id': entityId, 'title': title};
 }
 
 class _LinkMentions extends _Write {
   List<SeedMention> mentions;
   _LinkMentions(super.entityId, this.mentions);
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'type': 'links',
+        'entity_id': entityId,
+        'mentions': mentions.map(CaptureDraft.mentionToJson).toList(),
+      };
+}
+
+List<SeedMention> _mentionsFromJson(Object? json) => (json as List)
+    .map((m) => CaptureDraft.mentionFromJson(m as Map<String, dynamic>))
+    .toList();
+
+Map<String, dynamic> _entityToJson(LifeEntity entity) => {
+      'id': entity.id,
+      'user_id': entity.userId,
+      'group_id': entity.groupId,
+      'title': entity.title,
+      'description': entity.description,
+      'created_at': entity.createdAt.toIso8601String(),
+      'updated_at': entity.updatedAt.toIso8601String(),
+      'metadata': LifeEntityMapper.toDocument(entity).metadata,
+    };
+
+LifeEntity _entityFromJson(Object? json) {
+  final map = json as Map<String, dynamic>;
+  return LifeEntityMapper.fromMap(
+    id: map['id'] as String,
+    userId: map['user_id'] as String?,
+    groupId: map['group_id'] as String?,
+    title: map['title'] as String,
+    description: map['description'] as String?,
+    createdAt: DateTime.parse(map['created_at'] as String),
+    updatedAt: DateTime.parse(map['updated_at'] as String),
+    metadata: map['metadata'] as Map<String, dynamic>,
+  );
 }

@@ -2,8 +2,23 @@ import 'package:flutter/material.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
+import 'package:solducci/features/life_os/domain/services/seed_flow_writer.dart';
 import 'package:solducci/features/life_os/presentation/widgets/chained_capture_overlay.dart';
 import 'package:solducci/features/life_os/presentation/widgets/dynamic_capture_bar.dart';
+
+/// Lets somebody outliving [SeedCaptureFlow] own its unsaved content: the window
+/// opened over other apps has no screen underneath to hand it back to.
+abstract interface class SeedCaptureHost {
+  void draftChanged(CaptureDraft draft);
+
+  /// Stores [draft]. Failed links are already queued in the seed's [writerFor].
+  Future<SeedCaptureResult> capture(SeedDraft draft, {required bool isRetry});
+
+  SeedFlowWriter writerFor(LifeEntity root);
+
+  /// What to tell the user about the last failed [capture].
+  String get failureMessage;
+}
 
 /// The complete seed capture experience on a dimmed background, ready to be shown
 /// over anything:
@@ -27,6 +42,18 @@ class SeedCaptureFlow extends StatefulWidget {
   /// Opens an entity created from the bar. Defaults to the app's own route.
   final ValueChanged<LifeEntity>? onOpenEntity;
 
+  final SeedCaptureHost? host;
+
+  /// Takes precedence over [initialText].
+  final CaptureDraft? initialDraft;
+
+  /// Where the seed goes, shown beside the title.
+  final Widget? destination;
+
+  /// Something to tell the user, shown under the bar.
+  final Widget? notice;
+  final String? mentionStatus;
+
   const SeedCaptureFlow({
     super.key,
     required this.initialText,
@@ -40,6 +67,11 @@ class SeedCaptureFlow extends StatefulWidget {
     required this.onClose,
     this.onSavedAfterClose,
     this.onOpenEntity,
+    this.host,
+    this.initialDraft,
+    this.destination,
+    this.notice,
+    this.mentionStatus,
   });
 
   @override
@@ -61,8 +93,9 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
   @override
   void initState() {
     super.initState();
-    _controller = TextEditingController(text: widget.initialText);
-    _controller.selection = TextSelection.collapsed(offset: widget.initialText.length);
+    final text = widget.initialDraft?.text ?? widget.initialText;
+    _controller = TextEditingController(text: text);
+    _controller.selection = TextSelection.collapsed(offset: text.length);
   }
 
   @override
@@ -79,19 +112,20 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
       _errorMessage = null;
     });
 
-    final result = await SeedCaptureService(
-      entityRepository: widget.entityRepository,
-      relationRepository: widget.relationRepository,
-    ).capture(
-      SeedDraft(
-        seedId: submission.seedId,
-        userId: widget.targetUserId,
-        groupId: widget.targetGroupId,
-        title: submission.text,
-        mentions: submission.mentions,
-      ),
-      isRetry: submission.isRetry,
+    final draft = SeedDraft(
+      seedId: submission.seedId,
+      userId: widget.targetUserId,
+      groupId: widget.targetGroupId,
+      title: submission.text,
+      mentions: submission.mentions,
     );
+    final host = widget.host;
+    final result = host != null
+        ? await host.capture(draft, isRetry: submission.isRetry)
+        : await SeedCaptureService(
+            entityRepository: widget.entityRepository,
+            relationRepository: widget.relationRepository,
+          ).capture(draft, isRetry: submission.isRetry);
 
     final seed = result.seed;
     if (!mounted) {
@@ -101,7 +135,8 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
     if (seed == null) {
       setState(() {
         _isCapturing = false;
-        _errorMessage = 'Non salvato: connessione assente o errore di rete. Il testo è ancora qui.';
+        _errorMessage = host?.failureMessage ??
+            'Non salvato: connessione assente o errore di rete. Il testo è ancora qui.';
       });
       return false;
     }
@@ -140,6 +175,8 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
               initialMentions: _submittedMentions,
               failedMentions: _failedMentions,
               onOpenEntity: widget.onOpenEntity,
+              writerFor: widget.host?.writerFor,
+              mentionStatus: widget.mentionStatus,
               availableEntities: widget.availableEntities,
               entityRepository: widget.entityRepository,
               relationRepository: widget.relationRepository!,
@@ -192,6 +229,15 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
                                   ],
                                 ),
                               ),
+                              if (widget.destination != null) ...[
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Align(
+                                    alignment: Alignment.centerLeft,
+                                    child: widget.destination!,
+                                  ),
+                                ),
+                              ],
                               IconButton(
                                 icon: const Icon(Icons.close_rounded, color: Colors.white54),
                                 onPressed: _dismissBeforeSubmit,
@@ -212,7 +258,17 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
                             groupId: widget.targetGroupId,
                             onOpenEntity: widget.onOpenEntity,
                             onSubmit: _handleSubmit,
+                            initialDraft: widget.initialDraft,
+                            onDraftChanged: widget.host?.draftChanged,
+                            mentionStatus: widget.mentionStatus,
+                            entityRepository: widget.entityRepository,
+                            relationRepository: widget.relationRepository,
+                            userId: widget.targetUserId,
                           ),
+                          if (widget.notice != null) ...[
+                            const SizedBox(height: 8),
+                            widget.notice!,
+                          ],
                         ],
                       ),
                     ),

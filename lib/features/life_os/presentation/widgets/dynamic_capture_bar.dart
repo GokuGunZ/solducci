@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
+import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_mention_picker.dart';
 import 'package:solducci/features/life_os/presentation/widgets/seed_relation_switcher_sheet.dart';
 import 'package:solducci/features/life_os/presentation/widgets/structured_capture_sheet.dart';
@@ -56,6 +57,22 @@ class DynamicCaptureBar extends StatefulWidget {
 
   /// Opens an entity created from here. Defaults to the app's own route.
   final ValueChanged<LifeEntity>? onOpenEntity;
+
+  /// Content to start from, e.g. what was left unsent last time. Its text must
+  /// already be in [controller], when one is given.
+  final CaptureDraft? initialDraft;
+
+  /// Told whenever text, mentions or seed identity change, so that the content
+  /// can be kept. The destination is [groupId].
+  final ValueChanged<CaptureDraft>? onDraftChanged;
+
+  /// Shown instead of the suggestions when [availableEntities] is not usable yet.
+  final String? mentionStatus;
+
+  /// Used by the structured capture; default to the app's own.
+  final LifeEntityRepository? entityRepository;
+  final EntityRelationRepository? relationRepository;
+  final String? userId;
   final bool isCapturing;
   final String? errorMessage;
   final VoidCallback? onRetry;
@@ -75,6 +92,12 @@ class DynamicCaptureBar extends StatefulWidget {
     this.availableEntities = const [],
     this.groupId,
     this.onOpenEntity,
+    this.initialDraft,
+    this.onDraftChanged,
+    this.mentionStatus,
+    this.entityRepository,
+    this.relationRepository,
+    this.userId,
     this.isCapturing = false,
     this.errorMessage,
     this.onRetry,
@@ -103,6 +126,9 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
   String? _unsavedSeedId;
   bool _isSubmitting = false;
 
+  // The controller also notifies for cursor movements.
+  String _reportedText = '';
+
   bool get _isBusy => widget.isCapturing || _isSubmitting;
 
   // Mention picker overlay state
@@ -121,7 +147,7 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
     if (widget.controller != null) {
       _controller = widget.controller!;
     } else {
-      _controller = TextEditingController();
+      _controller = TextEditingController(text: widget.initialDraft?.text);
       _ownsController = true;
     }
 
@@ -131,6 +157,13 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
       _focusNode = FocusNode();
       _ownsFocusNode = true;
     }
+
+    final initialDraft = widget.initialDraft;
+    if (initialDraft != null) {
+      _mentions.addAll(initialDraft.mentions);
+      _unsavedSeedId = initialDraft.seedId;
+    }
+    _reportedText = _controller.text;
 
     _controller.addListener(_handleTextChanged);
     _focusNode.addListener(_handleFocusChanged);
@@ -180,6 +213,7 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
   void _handleTextChanged() {
     final text = _controller.text;
     _forgetDiscardedSeed();
+    if (text != _reportedText) _reportDraft();
 
     // 1. Line count calculation
     final newlineCount = '\n'.allMatches(text).length;
@@ -266,6 +300,7 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
 
     _controller.text = updatedText;
     _controller.selection = TextSelection.collapsed(offset: updatedText.length);
+    _reportDraft();
   }
 
   void _openMentionSwitcher(int index) async {
@@ -285,6 +320,17 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
       }
     });
     _forgetDiscardedSeed();
+    _reportDraft();
+  }
+
+  void _reportDraft() {
+    _reportedText = _controller.text;
+    widget.onDraftChanged?.call(CaptureDraft(
+      text: _controller.text,
+      mentions: List.of(_mentions),
+      groupId: widget.groupId,
+      seedId: _unsavedSeedId,
+    ));
   }
 
   /// Emptying the bar means the next text is a different seed: it must not
@@ -309,6 +355,7 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
       final isRetry = _unsavedSeedId != null;
       final seedId = _unsavedSeedId ??= const Uuid().v4();
       setState(() => _isSubmitting = true);
+      _reportDraft();
       var saved = false;
       try {
         saved = await widget.onSubmit!(SeedSubmission(
@@ -350,6 +397,9 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
       context,
       initialTitle: text.isNotEmpty ? text : null,
       groupId: widget.groupId,
+      userId: widget.userId,
+      entityRepository: widget.entityRepository,
+      relationRepository: widget.relationRepository,
     );
 
     if (created != null && mounted) {
@@ -414,6 +464,7 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
           EntityMentionPicker(
             entities: widget.availableEntities,
             query: _mentionQuery,
+            status: widget.mentionStatus,
             onSelected: _selectMention,
           ),
 

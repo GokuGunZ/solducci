@@ -1,0 +1,73 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+
+/// Dart end of the native `SessionBroker` and `CaptureEngineHost`.
+///
+/// The app and the capture window run in two Flutter engines of one process;
+/// the native side is the only thing they share. Where it does not exist (other
+/// platforms, tests) every call is a harmless no-op.
+class CaptureBridge {
+  static const channel = MethodChannel('com.gokugunz.solducci/capture');
+
+  const CaptureBridge();
+
+  bool get isSupported => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  Future<T?> _call<T>(String method, [Object? arguments]) async {
+    if (!isSupported) return null;
+    try {
+      return await channel.invokeMethod<T>(method, arguments);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException catch (e) {
+      debugPrint('Capture bridge: $method failed (${e.code})');
+      return null;
+    }
+  }
+
+  void setHandler(Future<Object?> Function(MethodCall call)? handler) {
+    if (isSupported) channel.setMethodCallHandler(handler);
+  }
+
+  // --- Session lock -------------------------------------------------------
+
+  /// Waits for the right to refresh the session, at most [maxWait]: after that
+  /// the lock is taken over. Returns null where there is nobody to coordinate with.
+  Future<int?> acquire(Duration maxWait) => _call<int>('acquire', maxWait.inMilliseconds);
+
+  /// False once someone took over the lock: the late result must be dropped.
+  Future<bool> isCurrent(int epoch) async => await _call<bool>('isCurrent', epoch) ?? false;
+
+  Future<void> release(int epoch) => _call<void>('release', epoch);
+
+  // --- Called by the app --------------------------------------------------
+
+  Future<void> mainReady() => _call<void>('mainReady');
+  Future<void> mainUnavailable() => _call<void>('mainUnavailable');
+
+  /// Stops the capture window, if any: its user is no longer signed in.
+  Future<void> signedOut() => _call<void>('signedOut');
+
+  /// Lets the capture engine finish, without any window, what it had left.
+  Future<void> resumePending() => _call<void>('resumePending');
+
+  // --- Called by the capture window ---------------------------------------
+
+  /// Asks the app for its session. `who` is `main`, `wait` (starting up),
+  /// `timeout` or `none`; with `main` the map also carries the app's reply.
+  Future<Map<String, Object?>> mainSession({required bool refresh}) async =>
+      await _callMap('mainSession', refresh) ?? const {'who': 'none'};
+
+  Future<Map<String, Object?>?> _callMap(String method, Object? arguments) async =>
+      (await _call<Map<Object?, Object?>>(method, arguments))?.cast<String, Object?>();
+
+  /// Tells the native side this engine listens. Returns whether a window is open.
+  Future<bool> captureStarted() async => await _call<bool>('captureStarted') ?? false;
+
+  /// While busy the engine is kept alive even after its window closes.
+  Future<void> setBusy(bool busy) => _call<void>('setBusy', busy);
+  Future<void> close() => _call<void>('close');
+  Future<void> openApp() => _call<void>('openApp');
+  Future<void> openEntity(String entityId) => _call<void>('openEntity', entityId);
+  Future<void> seedsChanged() => _call<void>('seedsChanged');
+}

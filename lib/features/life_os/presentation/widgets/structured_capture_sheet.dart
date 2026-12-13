@@ -15,6 +15,9 @@ class StructuredCaptureSheet extends StatefulWidget {
 
   /// Group that owns the project and its children; null means personal.
   final String? groupId;
+
+  /// Owner of what is created; defaults to the signed-in user.
+  final String? userId;
   final LifeEntityRepository? entityRepository;
   final EntityRelationRepository? relationRepository;
 
@@ -22,6 +25,7 @@ class StructuredCaptureSheet extends StatefulWidget {
     super.key,
     this.initialTitle,
     this.groupId,
+    this.userId,
     this.entityRepository,
     this.relationRepository,
   });
@@ -30,6 +34,7 @@ class StructuredCaptureSheet extends StatefulWidget {
     BuildContext context, {
     String? initialTitle,
     String? groupId,
+    String? userId,
     LifeEntityRepository? entityRepository,
     EntityRelationRepository? relationRepository,
   }) {
@@ -40,6 +45,7 @@ class StructuredCaptureSheet extends StatefulWidget {
       builder: (context) => StructuredCaptureSheet(
         initialTitle: initialTitle,
         groupId: groupId,
+        userId: userId,
         entityRepository: entityRepository,
         relationRepository: relationRepository,
       ),
@@ -122,11 +128,13 @@ class _StructuredCaptureSheetState extends State<StructuredCaptureSheet> {
       final verifyFirst = _hasAttempted;
       _hasAttempted = true;
 
-      String targetUserId = 'local-user';
-      try {
-        final currentId = Supabase.instance.client.auth.currentUser?.id;
-        if (currentId != null) targetUserId = currentId;
-      } catch (_) {}
+      String targetUserId = widget.userId ?? 'local-user';
+      if (widget.userId == null) {
+        try {
+          final currentId = Supabase.instance.client.auth.currentUser?.id;
+          if (currentId != null) targetUserId = currentId;
+        } catch (_) {}
+      }
 
       final now = DateTime.now();
 
