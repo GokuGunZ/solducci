@@ -8,20 +8,33 @@ import 'package:solducci/features/time_management/services/calendar_sync_service
 import 'package:solducci/features/time_management/services/day_agenda.dart';
 import 'package:solducci/features/time_management/services/device_calendar.dart';
 import 'package:solducci/features/time_management/views/calendar_sync_view.dart';
+import 'package:solducci/features/time_management/widgets/calendar_picker.dart';
+import 'package:solducci/features/time_management/widgets/device_event_sheet.dart';
 import 'package:solducci/features/time_management/widgets/scenario_board.dart';
+import 'package:solducci/features/time_management/widgets/shortcut_pill.dart';
 import 'package:solducci/features/time_management/widgets/time_calendar.dart';
 import 'package:solducci/models/time_scenario.dart';
 
 class _Platform extends DeviceCalendarPlatform {
   bool granted = false;
+  List<int> extra = const [];
 
   @override
   Future<bool> hasPermission() async => granted;
   @override
   Future<bool> requestPermission() async => granted;
   @override
-  Future<List<DeviceCalendar>> calendars() async => const [
-        DeviceCalendar(
+  Future<List<DeviceCalendar>> calendars() async => [
+        for (final id in extra)
+          DeviceCalendar(
+            id: id,
+            name: 'Extra $id',
+            account: id == 9 ? 'altro@b.c' : 'a@b.c',
+            accountType: 'com.google',
+            color: Colors.blue,
+            canWrite: false,
+          ),
+        const DeviceCalendar(
           id: 1,
           name: 'Personale',
           account: 'a@b.c',
@@ -49,6 +62,7 @@ void main() {
     var day = DateTime(2026, 12, 12);
     var week = false;
     DateTime? added;
+    var picked = 0;
     final hidden = <AgendaKind>{};
     await tester.pumpWidget(
       MaterialApp(
@@ -74,6 +88,8 @@ void main() {
               onKindToggled: (k) => setState(() => hidden.add(k)),
               onAdd: (d) => added = d,
               onOpenSync: () {},
+              onPickCalendars: () => picked++,
+              isSynced: true,
               trailing: const SizedBox(width: 84),
             ),
           ),
@@ -93,6 +109,10 @@ void main() {
 
     await tester.longPress(find.byKey(const Key('calendar_day_12_24')));
     expect(added, DateTime(2026, 12, 24));
+    // Present even with no phone event in sight; long press does not toggle it.
+    await tester.longPress(find.byKey(const Key('calendar_kind_external')));
+    expect(picked, 1);
+    expect(hidden, isEmpty);
     await tester.tap(find.byKey(const Key('calendar_kind_scenario')));
     await tester.pump();
     expect(dots(), findsNothing);
@@ -174,6 +194,140 @@ void main() {
     expect(find.text('Concerto'), findsOneWidget);
     await tester.tap(find.text('Lisbona'));
     expect(opened?.id, 'Lisbona');
+  });
+
+  testWidgets('calendars are picked one by one or by account', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    phone(tester);
+    SharedPreferences.setMockInitialValues({});
+    final service = CalendarSyncService(
+      platform: _Platform()
+        ..granted = true
+        ..extra = [2, 3, 9],
+      userId: () => 'u1',
+      collect: (_) async => const [],
+    );
+    await service.enable();
+    var settings = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () => showCalendarPicker(
+              context,
+              service: service,
+              onOpenSettings: () => settings++,
+            ),
+            child: const Text('apri'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('apri'));
+    await tester.pumpAndSettle();
+    final account = find.byKey(const Key('calendar_account_Google · a@b.c'));
+    Set<int> shown() =>
+        {for (final c in service.calendars) if (service.isShown(c)) c.id};
+    bool? box() => tester.widget<CheckboxListTile>(account).value;
+    expect(box(), isTrue);
+
+    await tester.tap(account);
+    await tester.pumpAndSettle();
+    expect(shown(), {9}, reason: 'the other account is untouched');
+    expect(box(), isFalse);
+
+    await tester.tap(find.byKey(const Key('calendar_show_2')));
+    await tester.pumpAndSettle();
+    expect(shown(), {2, 9});
+    expect(box(), isNull);
+
+    await tester.tap(account);
+    await tester.pumpAndSettle();
+    expect(shown(), {1, 2, 3, 9});
+
+    await tester.tap(find.byKey(const Key('calendar_picker_settings')));
+    await tester.pumpAndSettle();
+    expect(settings, 1);
+    expect(find.byType(CalendarPicker), findsNothing);
+    expect(tester.takeException(), isNull);
+    debugDefaultTargetPlatformOverride = null;
+  });
+
+  testWidgets('a phone event shows its details before leaving the app', (tester) async {
+    phone(tester);
+    var opened = 0;
+    final event = DeviceEvent(
+      id: 1,
+      title: 'Dentista',
+      location: 'Via Roma 1',
+      calendarName: 'Lavoro',
+      start: DateTime(2026, 12, 19, 20, 30),
+      end: DateTime(2026, 12, 19, 22),
+    );
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData.dark(),
+        home: Builder(
+          builder: (context) => TextButton(
+            onPressed: () =>
+                showDeviceEventSheet(context, event, onOpenExternally: () => opened++),
+            child: const Text('apri'),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('apri'));
+    await tester.pumpAndSettle();
+    for (final text in ['Dentista', 'Via Roma 1', 'Lavoro']) {
+      expect(find.text(text), findsOneWidget);
+    }
+    expect(find.text('sab 19 dicembre · 20:30 – 22:00'), findsOneWidget);
+    expect(opened, 0);
+    await tester.tap(find.byKey(const Key('device_event_open')));
+    await tester.pumpAndSettle();
+    expect(opened, 1);
+    expect(tester.takeException(), isNull);
+
+    DeviceEvent allDay(int last) => DeviceEvent(
+          id: 2,
+          title: '',
+          start: DateTime(2026, 12, 24),
+          end: DateTime(2026, 12, last + 1),
+          allDay: true,
+        );
+    expect(describeDeviceEventTime(allDay(24)), 'gio 24 dicembre · tutto il giorno');
+    expect(
+      describeDeviceEventTime(allDay(25)),
+      'gio 24 dicembre – ven 25 dicembre · tutto il giorno',
+    );
+  });
+
+  testWidgets('shortcuts fit a narrow phone with large text', (tester) async {
+    phone(tester);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: MediaQuery(
+          data: const MediaQueryData(textScaler: TextScaler.linear(2)),
+          child: Scaffold(
+            body: Row(
+              children: [
+                for (final label in ['Bacheca', 'Sveglie', 'Routine'])
+                  Expanded(
+                    child: ShortcutPill(
+                      label: label,
+                      icon: Icons.alarm,
+                      color: Colors.red,
+                      onTap: () {},
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('sync page: denied, then calendars and export options', (tester) async {

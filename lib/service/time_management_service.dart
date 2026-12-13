@@ -134,9 +134,17 @@ class TimeManagementService {
     return StreamGroup.merge([docStream, refreshStream]);
   }
 
-  /// One-off read of the scenarios of the current context.
-  Future<List<TimeScenario>> getTimeScenarios() =>
-      _fetchScenariosForContext(_contextManager.currentContext);
+  /// Group (null = personal) of every scenario and task list the user can see.
+  /// Throws when offline.
+  Future<Map<String, String?>> getDocumentGroups() async {
+    final docs = await _supabase
+        .from('documents')
+        .select('id, group_id')
+        .inFilter('document_type', ['time_scenario', 'todo']);
+    return {
+      for (final d in docs as List) d['id'] as String: d['group_id'] as String?,
+    };
+  }
 
   /// Every scenario the user can see, in all contexts. Throws when offline.
   Future<List<TimeScenario>> getAllTimeScenarios() async {

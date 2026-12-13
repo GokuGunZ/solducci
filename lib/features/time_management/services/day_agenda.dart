@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:solducci/features/time_management/services/calendar_sync_service.dart';
 import 'package:solducci/features/time_management/services/device_calendar.dart';
 import 'package:solducci/features/time_management/utils/scenario_dates.dart';
 import 'package:solducci/models/alarm_clock.dart';
@@ -15,6 +16,8 @@ enum AgendaKind {
   reminder('Promemoria', Icons.notifications_none, Color(0xFFF59E0B)),
   scenario('Programma', Icons.event, Color(0xFF6366F1)),
   task('Task', Icons.check_circle_outline, Color(0xFF3B82F6)),
+  /// Same things, but belonging to a context other than the active one.
+  elsewhere('Altri contesti', Icons.layers_outlined, Color(0xFFA5B4FC)),
   external('Calendario', Icons.calendar_today, Color(0xFF14B8A6));
 
   final String label;
@@ -65,6 +68,20 @@ class AgendaItem {
     this.source,
     this.tint,
   });
+
+  AgendaItem _from(String contextName) => AgendaItem(
+        id: id,
+        kind: AgendaKind.elsewhere,
+        title: title,
+        subtitle: [contextName, if (subtitle?.isNotEmpty ?? false) subtitle!].join(' · '),
+        start: start,
+        end: end,
+        route: route,
+        routineId: routineId,
+        isDone: isDone,
+        source: source,
+        tint: tint,
+      );
 }
 
 /// Raw data of the agenda, independent of the day being looked at.
@@ -79,6 +96,13 @@ class AgendaSources {
   /// Events of the phone calendars, read for the period on screen.
   final List<DeviceEvent> deviceEvents;
 
+  /// Context name of the programmes, routines and tasks (by id) that do not
+  /// belong to the active context.
+  final Map<String, String> elsewhere;
+
+  /// What could not be read, in words; the rest is still good.
+  final Set<String> failures;
+
   const AgendaSources({
     this.routines = const [],
     this.schedules = const [],
@@ -87,6 +111,8 @@ class AgendaSources {
     this.scenarios = const [],
     this.tasks = const [],
     this.deviceEvents = const [],
+    this.elsewhere = const {},
+    this.failures = const {},
   });
 
   AgendaSources withDeviceEvents(List<DeviceEvent> events) => AgendaSources(
@@ -97,28 +123,115 @@ class AgendaSources {
         scenarios: scenarios,
         tasks: tasks,
         deviceEvents: events,
+        elsewhere: elsewhere,
+        failures: failures,
       );
 
-  static Future<AgendaSources> fetch() async {
+  /// Programmes come from every context, like in the phone calendar; routines
+  /// and deadlines only for the kinds written there ([exported]), so nothing
+  /// found in that calendar is missing here. A source that fails keeps its
+  /// [previous] data and leaves the others alone.
+  static Future<AgendaSources> fetch({
+    AgendaSources previous = const AgendaSources(),
+    Set<ExportKind> exported = const {},
+  }) async {
     final service = TimeManagementService();
-    final routines = await service.getRoutines();
+    final manager = ContextManager();
+    final context = manager.currentContext;
+    final failures = <String>{};
+    Future<T> read<T>(String name, Future<T> Function() load, T fallback) async {
+      try {
+        return await load().timeout(const Duration(seconds: 15));
+      } catch (e) {
+        debugPrint('AgendaSources.fetch $name: $e');
+        failures.add(name);
+        return fallback;
+      }
+    }
+
+    // None of these throws, so they can run while the routines are read.
+    final clocks = read('sveglie', service.getAlarmClocks, previous.clocks);
+    final allScenarios =
+        read('programmi', service.getAllTimeScenarios, previous.scenarios);
+    final documentGroups =
+        read('programmi', service.getDocumentGroups, const <String, String?>{});
+    final tasks = read(
+      'task',
+      () async {
+        final own = await TaskService().fetchTasksForContext(context);
+        if (!exported.contains(ExportKind.task)) return own;
+        final groups = await service.getDocumentGroups();
+        return [
+          ...own,
+          for (final t in await CalendarSyncService.openDeadlines())
+            if (groups.containsKey(t.documentId) &&
+                !contextCovers(context, groups[t.documentId]))
+              t,
+        ];
+      },
+      previous.tasks,
+    );
+    final routines = await read(
+      'routine',
+      () async {
+        final own = await service.getRoutines();
+        if (!exported.contains(ExportKind.routine)) return own;
+        final ids = {for (final r in own) r.id};
+        return [
+          ...own,
+          for (final r in await service.getOwnActiveRoutines())
+            if (!ids.contains(r.id)) r,
+        ];
+      },
+      previous.routines,
+    );
     final ids = routines.map((r) => r.id).toList();
-    // Started together: the clock should not wait for five round trips.
-    final schedules = service.getSchedulesForTemplates(ids);
-    final alarms = service.getAlarmsForTemplates(ids);
-    final clocks = service.getAlarmClocks();
-    final scenarios = service.getTimeScenarios();
-    final tasks = TaskService().fetchTasksForContext(ContextManager().currentContext);
-    await Future.wait([schedules, alarms, clocks, scenarios, tasks]);
+    final schedules =
+        read('routine', () => service.getSchedulesForTemplates(ids), previous.schedules);
+    final alarms =
+        read('routine', () => service.getAlarmsForTemplates(ids), previous.alarms);
+
+    final groups = await documentGroups;
+    String nameOf(String? groupId) => groupId == null
+        ? 'Personale'
+        : manager.userGroups.where((g) => g.id == groupId).firstOrNull?.name ?? 'Gruppo';
+    bool isElsewhere(String documentId) =>
+        groups.containsKey(documentId) && !contextCovers(context, groups[documentId]);
+
+    final scenarios = [
+      for (final s in await allScenarios)
+        // Radars only make sense inside their own context.
+        if (!isElsewhere(s.documentId) ||
+            const {'event', 'trip', 'outing'}.contains(s.scenarioType))
+          s,
+    ];
+    final allTasks = await tasks;
     return AgendaSources(
       routines: routines,
       schedules: await schedules,
       alarms: await alarms,
       clocks: await clocks,
-      scenarios: await scenarios,
-      tasks: await tasks,
+      scenarios: scenarios,
+      tasks: allTasks,
+      elsewhere: {
+        for (final s in scenarios)
+          if (isElsewhere(s.documentId)) s.id: nameOf(groups[s.documentId]),
+        for (final r in routines)
+          if (!contextCovers(context, r.groupId)) r.id: nameOf(r.groupId),
+        for (final t in allTasks)
+          if (isElsewhere(t.documentId)) t.id: nameOf(groups[t.documentId]),
+      },
+      failures: failures,
     );
   }
+}
+
+/// Whether what belongs to [groupId] (null = personal) is part of [context].
+/// Same rule as the queries in `filterByContext`.
+bool contextCovers(ExpenseContext context, String? groupId) {
+  if (context.isPersonal) return groupId == null;
+  if (groupId == null) return context.isView && context.includesPersonal;
+  return context.groupIds.contains(groupId);
 }
 
 /// Everything planned on [day], all-day items first, then by time.
@@ -131,6 +244,10 @@ List<AgendaItem> buildDayAgenda(
   bool sameDay(DateTime d) => d.year == date.year && d.month == date.month && d.day == date.day;
 
   final items = <AgendaItem>[];
+  void add(String ownerId, AgendaItem item) {
+    final contextName = sources.elsewhere[ownerId];
+    items.add(contextName == null ? item : item._from(contextName));
+  }
 
   for (final routine in sources.routines.where((r) => r.isActive)) {
     final route = '/space/time_management/routines/${routine.id}';
@@ -152,7 +269,8 @@ List<AgendaItem> buildDayAgenda(
         final slot = '${s.targetTime.hour}:${s.targetTime.minute}';
 
         if (delta == 0) {
-          items.add(
+          add(
+            routine.id,
             AgendaItem(
               id: 'routine:${routine.id}:$slot',
               kind: AgendaKind.routine,
@@ -170,7 +288,8 @@ List<AgendaItem> buildDayAgenda(
           final strike = at(minutes);
           // At minute 0 the routine itself is already on the clock.
           if (minutes == 0 || !sameDay(strike)) continue;
-          items.add(
+          add(
+            routine.id,
             AgendaItem(
               id: 'ralarm:${routine.id}:$slot:${a.trigger.name}:${a.offsetMinutes}:${a.label}',
               kind: a.alarmType == AlarmClock.typeAlarm ? AgendaKind.alarm : AgendaKind.reminder,
@@ -205,7 +324,8 @@ List<AgendaItem> buildDayAgenda(
     if (days.first.isAfter(date) || days.last.isBefore(date)) continue;
     final hasTime = !s.isDateTentative &&
         sameDay(start) && (start.hour != 0 || start.minute != 0);
-    items.add(
+    add(
+      s.id,
       AgendaItem(
         id: 'scenario:${s.id}',
         kind: AgendaKind.scenario,
@@ -223,7 +343,8 @@ List<AgendaItem> buildDayAgenda(
     for (final t in tasks) {
       final due = t.dueDate;
       if (due != null && sameDay(due)) {
-        items.add(
+        add(
+          t.id,
           AgendaItem(
             id: 'task:${t.id}',
             kind: AgendaKind.task,

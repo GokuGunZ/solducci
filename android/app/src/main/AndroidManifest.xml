@@ -25,15 +25,27 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
             
-            <!-- Intent filter to open .md files -->
+            <!-- Intent filters to open .md files. Without a host the path patterns are
+                 ignored, and "*/*" would match any content, calendar events included. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:scheme="file" />
                 <data android:scheme="content" />
                 <data android:mimeType="text/markdown" />
-                <data android:mimeType="*/*" android:pathPattern=".*\\.md" />
-                <data android:mimeType="*/*" android:pathPattern=".*\\..*\\.md" />
+                <data android:mimeType="text/x-markdown" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="file" />
+                <data android:scheme="content" />
+                <data android:host="*" />
+                <data android:mimeType="*/*" />
+                <data android:pathPattern=".*\\.md" />
+                <data android:pathPattern=".*\\..*\\.md" />
             </intent-filter>
         </activity>
         <!-- Full-screen alarm page, shown over the lock screen -->
