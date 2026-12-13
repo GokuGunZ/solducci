@@ -55,6 +55,7 @@ class _LifeOsCenterContent extends StatefulWidget {
 class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
   LifeEntity? _activeChainRootSeed;
   List<SeedMention> _activeChainMentions = const [];
+  List<SeedMention> _activeChainFailedMentions = const [];
 
   @override
   Widget build(BuildContext context) {
@@ -140,15 +141,22 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
                       availableEntities: allEntities,
                       isCapturing: state.isCapturing,
                       errorMessage: state.captureError,
-                      onRetry: () => cubit.retryLastCapture(),
-                      onCaptureWithMentions: (title, mentions) async {
-                        final created = await cubit.captureSeedWithMentions(title, mentions);
-                        if (created != null && mounted) {
+                      groupId: cubit.captureGroupId,
+                      onSubmit: (submission) async {
+                        final result = await cubit.submitSeed(
+                          submission.text,
+                          submission.mentions,
+                          seedId: submission.seedId,
+                          isRetry: submission.isRetry,
+                        );
+                        if (result.seed != null && mounted) {
                           setState(() {
-                            _activeChainRootSeed = created;
-                            _activeChainMentions = mentions;
+                            _activeChainRootSeed = result.seed;
+                            _activeChainMentions = submission.mentions;
+                            _activeChainFailedMentions = result.failedMentions;
                           });
                         }
+                        return result.seed != null;
                       },
                     ),
                     const SizedBox(height: 24),
@@ -208,6 +216,7 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
                 ChainedCaptureOverlay(
                   initialSeed: _activeChainRootSeed!,
                   initialMentions: _activeChainMentions,
+                  failedMentions: _activeChainFailedMentions,
                   availableEntities: allEntities,
                   entityRepository: getIt<LifeEntityRepository>(),
                   relationRepository: getIt<EntityRelationRepository>(),

@@ -4,6 +4,7 @@ import 'package:solducci/features/life_os/domain/repositories/repositories.dart'
 import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
 import 'package:uuid/uuid.dart';
 import 'life_os_center_state.dart';
 
@@ -13,6 +14,7 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
   final ContextManager? _contextManager;
   final String? _injectedUserId;
   final _uuid = const Uuid();
+  SeedDraft? _lastFailedDraft;
 
   LifeOsCenterCubit({
     required LifeEntityRepository entityRepository,
@@ -264,131 +266,101 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
     List<SeedMention> mentions, {
     String? description,
   }) async {
-    final cleanTitle = title.trim();
-    if (cleanTitle.isEmpty && mentions.isEmpty) return null;
+    final result = await submitSeed(title, mentions, description: description);
+    return result.seed;
+  }
 
-    final actualTitle = cleanTitle.isNotEmpty
-        ? cleanTitle
-        : 'Seme collegato a ${mentions.map((m) => m.entityTitle).join(', ')}';
+  /// Group that owns what is captured now; null means personal.
+  String? get captureGroupId {
+    final context = _contextManager?.currentContext;
+    return context != null && context.isGroup ? context.groupId : null;
+  }
 
+  /// Stores a seed and its links. Pass the same [seedId] with [isRetry] to
+  /// complete an earlier attempt instead of creating a second seed.
+  Future<SeedCaptureResult> submitSeed(
+    String title,
+    List<SeedMention> mentions, {
+    String? description,
+    String? seedId,
+    bool isRetry = false,
+  }) async {
+    final actualTitle = SeedDraft.resolveTitle(title, mentions);
+    if (actualTitle.isEmpty) return const SeedCaptureResult.failed();
+
+    return _capture(
+      SeedDraft(
+        seedId: seedId ?? _uuid.v4(),
+        userId: _currentUserId,
+        groupId: captureGroupId,
+        title: actualTitle,
+        description: description?.trim().isEmpty == true ? null : description?.trim(),
+        mentions: mentions,
+      ),
+      isRetry: isRetry,
+    );
+  }
+
+  Future<SeedCaptureResult> _capture(SeedDraft draft, {required bool isRetry}) async {
     emit(state.copyWith(
       isCapturing: true,
       captureError: () => null,
       lastFailedCaptureTitle: () => null,
     ));
 
-    final context = _contextManager?.currentContext;
-    final String? groupId = context != null && context.isGroup ? context.groupId : null;
-    final currentUserId = _currentUserId;
-    final now = DateTime.now();
+    final result = await SeedCaptureService(
+      entityRepository: _entityRepository,
+      relationRepository: _relationRepository,
+    ).capture(draft, isRetry: isRetry);
+    if (isClosed) return result;
 
-    final newSeed = LifeEntity(
-      id: _uuid.v4(),
-      userId: currentUserId,
-      groupId: groupId,
-      title: actualTitle,
-      description: description?.trim().isEmpty == true ? null : description?.trim(),
-      semanticRole: SemanticRole.seed,
-      lifecycleState: LifecycleState.active,
-      currentMode: OperationMode.exploration,
-      createdAt: now,
-      updatedAt: now,
-    );
-
-    try {
-      // 1. Commit new seed document first (PostgreSQL RLS safe)
-      final createdEntity = await _entityRepository.createEntity(newSeed);
-
-      // 2. Persist any relations for mentions and sync parent living blocks
-      List<LifeEntity> updatedActiveEntities = state.activeEntities;
-      List<LifeEntity> updatedSeeds = [createdEntity, ...state.seeds];
-      final updatedChildToParent = Map<String, String>.from(state.childToParentMap);
-
-      if (_relationRepository != null && mentions.isNotEmpty) {
-        for (final mention in mentions) {
-          final rel = EntityRelation(
-            id: _uuid.v4(),
-            userId: currentUserId ?? '',
-            sourceId: createdEntity.id,
-            targetType: TargetType.entity,
-            targetId: mention.entityId,
-            relationType: mention.relationType,
-            createdAt: now,
-          );
-          try {
-            await _relationRepository.createRelation(rel);
-          } catch (_) {
-            // Non-blocking relation persistence
-          }
-
-          // If the mention is a parent relationship (partOf), append this new child
-          // to the parent entity's living blocks (flusso evolutivo) so it appears in its vitrine!
-          if (mention.relationType == RelationType.partOf) {
-            updatedChildToParent[createdEntity.id] = mention.entityId;
-            try {
-              final parent = await _entityRepository.getEntityById(mention.entityId);
-              if (parent != null) {
-                final parentBlock = EntityBlock(
-                  id: _uuid.v4(),
-                  content: createdEntity.title,
-                  position: parent.blocks.length,
-                  createdAt: now,
-                  linkedEntityId: createdEntity.id,
-                );
-                final updatedParent = parent.copyWith(
-                  blocks: [...parent.blocks, parentBlock],
-                  updatedAt: now,
-                );
-                await _entityRepository.updateEntity(updatedParent);
-
-                // Reflect updated parent in cubit state lists if present
-                final pEntIdx = updatedActiveEntities.indexWhere((e) => e.id == parent.id);
-                if (pEntIdx != -1) {
-                  updatedActiveEntities = [...updatedActiveEntities];
-                  updatedActiveEntities[pEntIdx] = updatedParent;
-                }
-                final pSeedIdx = updatedSeeds.indexWhere((e) => e.id == parent.id);
-                if (pSeedIdx != -1) {
-                  updatedSeeds = [...updatedSeeds];
-                  updatedSeeds[pSeedIdx] = updatedParent;
-                }
-              }
-            } catch (_) {
-              // Non-blocking parent block update
-            }
-          }
-        }
-      }
-
-      final groups = buildRecentSeedGroups(
-        seeds: updatedSeeds,
-        activeEntities: updatedActiveEntities,
-        childToParentMap: updatedChildToParent,
-      );
-      final favorites = _extractFavorites(updatedSeeds, updatedActiveEntities);
-      final childrenMaps = _buildChildrenMaps(updatedSeeds, updatedActiveEntities, updatedChildToParent);
-
-      emit(state.copyWith(
-        isCapturing: false,
-        seeds: updatedSeeds,
-        activeEntities: updatedActiveEntities,
-        favoriteEntities: favorites,
-        recentSeedGroups: groups,
-        childToParentMap: updatedChildToParent,
-        directChildrenMap: childrenMaps.directChildren,
-        grandchildCountsMap: childrenMaps.grandchildCounts,
-        captureError: () => null,
-        lastFailedCaptureTitle: () => null,
-      ));
-      return createdEntity;
-    } catch (e) {
+    final seed = result.seed;
+    if (seed == null) {
+      _lastFailedDraft = draft;
       emit(state.copyWith(
         isCapturing: false,
         captureError: () => 'Impossibile salvare: connessione assente o errore di rete.',
-        lastFailedCaptureTitle: () => actualTitle,
+        lastFailedCaptureTitle: () => draft.title,
       ));
-      return null;
+      return result;
     }
+    _lastFailedDraft = null;
+
+    LifeEntity latest(LifeEntity entity) =>
+        result.updatedParents.where((p) => p.id == entity.id).lastOrNull ?? entity;
+    final updatedSeeds = [
+      seed,
+      for (final s in state.seeds)
+        if (s.id != seed.id) latest(s),
+    ];
+    final updatedActiveEntities = state.activeEntities.map(latest).toList();
+    final updatedChildToParent = {
+      ...state.childToParentMap,
+      if (_relationRepository != null)
+        for (final m in draft.mentions)
+          if (m.relationType == RelationType.partOf && !result.failedMentions.contains(m))
+            seed.id: m.entityId,
+    };
+    final childrenMaps =
+        _buildChildrenMaps(updatedSeeds, updatedActiveEntities, updatedChildToParent);
+
+    emit(state.copyWith(
+      isCapturing: false,
+      seeds: updatedSeeds,
+      activeEntities: updatedActiveEntities,
+      favoriteEntities: _extractFavorites(updatedSeeds, updatedActiveEntities),
+      recentSeedGroups: buildRecentSeedGroups(
+        seeds: updatedSeeds,
+        activeEntities: updatedActiveEntities,
+        childToParentMap: updatedChildToParent,
+      ),
+      childToParentMap: updatedChildToParent,
+      directChildrenMap: childrenMaps.directChildren,
+      grandchildCountsMap: childrenMaps.grandchildCounts,
+      captureError: () => null,
+      lastFailedCaptureTitle: () => null,
+    ));
+    return result;
   }
 
   /// Updates an existing seed in state when edited via the chained overlay.
@@ -579,12 +551,11 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
     }
   }
 
-  /// Retries capturing the last failed seed title
+  /// Retries the last failed capture exactly as it was confirmed, links included.
   Future<bool> retryLastCapture() async {
-    final title = state.lastFailedCaptureTitle;
-    if (title != null && title.isNotEmpty) {
-      return captureSeed(title);
-    }
-    return false;
+    final draft = _lastFailedDraft;
+    if (draft == null) return false;
+    final result = await _capture(draft, isRetry: true);
+    return result.seed != null;
   }
 }

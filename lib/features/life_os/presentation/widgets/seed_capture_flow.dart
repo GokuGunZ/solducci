@@ -1,0 +1,225 @@
+import 'package:flutter/material.dart';
+import 'package:solducci/features/life_os/domain/models/models.dart';
+import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
+import 'package:solducci/features/life_os/presentation/widgets/chained_capture_overlay.dart';
+import 'package:solducci/features/life_os/presentation/widgets/dynamic_capture_bar.dart';
+
+/// The complete seed capture experience on a dimmed background, ready to be shown
+/// over anything:
+/// 1. Hosts the exact [DynamicCaptureBar] (preserving the ∞ icon and pre-populated text/mentions)
+/// 2. Upon submit, smoothly cross-transitions inside the same scrim directly into [ChainedCaptureOverlay].
+class SeedCaptureFlow extends StatefulWidget {
+  final String initialText;
+  final double anchorTop;
+  final List<LifeEntity> availableEntities;
+  final LifeEntityRepository entityRepository;
+  final EntityRelationRepository? relationRepository;
+  final String? targetUserId;
+  final String? targetGroupId;
+  final ValueChanged<String> onTextSyncedBack;
+  final ValueChanged<bool> onClose;
+
+  /// Called when a submission succeeds after the user already closed this flow,
+  /// so the text handed back through [onTextSyncedBack] is now a duplicate.
+  final VoidCallback? onSavedAfterClose;
+
+  /// Opens an entity created from the bar. Defaults to the app's own route.
+  final ValueChanged<LifeEntity>? onOpenEntity;
+
+  const SeedCaptureFlow({
+    super.key,
+    required this.initialText,
+    required this.anchorTop,
+    required this.availableEntities,
+    required this.entityRepository,
+    required this.relationRepository,
+    required this.targetUserId,
+    required this.targetGroupId,
+    required this.onTextSyncedBack,
+    required this.onClose,
+    this.onSavedAfterClose,
+    this.onOpenEntity,
+  });
+
+  @override
+  State<SeedCaptureFlow> createState() => _SeedCaptureFlowState();
+}
+
+class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
+  late final TextEditingController _controller;
+  final FocusNode _focusNode = FocusNode();
+
+  bool _isCapturing = false;
+  String? _errorMessage;
+
+  // When non-null, transitions smoothly inside the exact same overlay to ChainedCaptureOverlay
+  LifeEntity? _submittedRootSeed;
+  List<SeedMention> _submittedMentions = const [];
+  List<SeedMention> _failedMentions = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialText);
+    _controller.selection = TextSelection.collapsed(offset: widget.initialText.length);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  Future<bool> _handleSubmit(SeedSubmission submission) async {
+    final onSavedAfterClose = widget.onSavedAfterClose;
+    setState(() {
+      _isCapturing = true;
+      _errorMessage = null;
+    });
+
+    final result = await SeedCaptureService(
+      entityRepository: widget.entityRepository,
+      relationRepository: widget.relationRepository,
+    ).capture(
+      SeedDraft(
+        seedId: submission.seedId,
+        userId: widget.targetUserId,
+        groupId: widget.targetGroupId,
+        title: submission.text,
+        mentions: submission.mentions,
+      ),
+      isRetry: submission.isRetry,
+    );
+
+    final seed = result.seed;
+    if (!mounted) {
+      if (seed != null) onSavedAfterClose?.call();
+      return seed != null;
+    }
+    if (seed == null) {
+      setState(() {
+        _isCapturing = false;
+        _errorMessage = 'Non salvato: connessione assente o errore di rete. Il testo è ancora qui.';
+      });
+      return false;
+    }
+
+    if (widget.relationRepository != null) {
+      setState(() {
+        _isCapturing = false;
+        _submittedRootSeed = seed;
+        _submittedMentions = submission.mentions;
+        _failedMentions = result.failedMentions;
+      });
+    } else {
+      widget.onClose(true);
+    }
+    return true;
+  }
+
+  void _dismissBeforeSubmit() {
+    widget.onTextSyncedBack(_controller.text);
+    widget.onClose(false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final safeTop = MediaQuery.paddingOf(context).top;
+    final topGap = (widget.anchorTop - safeTop).clamp(16.0, 140.0);
+
+    return AnimatedSwitcher(
+      duration: const Duration(milliseconds: 240),
+      switchInCurve: Curves.easeOutCubic,
+      switchOutCurve: Curves.easeInCubic,
+      child: _submittedRootSeed != null && widget.relationRepository != null
+          ? ChainedCaptureOverlay(
+              key: ValueKey('chained_${_submittedRootSeed!.id}'),
+              initialSeed: _submittedRootSeed!,
+              initialMentions: _submittedMentions,
+              failedMentions: _failedMentions,
+              onOpenEntity: widget.onOpenEntity,
+              availableEntities: widget.availableEntities,
+              entityRepository: widget.entityRepository,
+              relationRepository: widget.relationRepository!,
+              onDismiss: () => widget.onClose(true),
+            )
+          : PopScope(
+              key: const ValueKey('capture_bar_stage'),
+              canPop: false,
+              onPopInvokedWithResult: (didPop, result) {
+                if (!didPop) _dismissBeforeSubmit();
+              },
+              child: Stack(
+                children: [
+                  Positioned.fill(
+                    child: GestureDetector(
+                      onTap: _dismissBeforeSubmit,
+                      behavior: HitTestBehavior.opaque,
+                      child: Container(color: const Color(0xCC09090B)),
+                    ),
+                  ),
+                  SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(height: topGap),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFF8B5CF6).withOpacity(0.18),
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                                child: const Row(
+                                  children: [
+                                    Icon(Icons.all_inclusive_rounded,
+                                        color: Color(0xFF8B5CF6), size: 14),
+                                    SizedBox(width: 6),
+                                    Text(
+                                      'Cattura LifeOS',
+                                      style: TextStyle(
+                                        color: Color(0xFF8B5CF6),
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.bold,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                icon: const Icon(Icons.close_rounded, color: Colors.white54),
+                                onPressed: _dismissBeforeSubmit,
+                                tooltip: 'Chiudi',
+                              ),
+                            ],
+                          ),
+                          const SizedBox(height: 8),
+                          DynamicCaptureBar(
+                            controller: _controller,
+                            focusNode: _focusNode,
+                            autofocus: true,
+                            leadingIcon: Icons.all_inclusive_rounded,
+                            leadingIconColor: const Color(0xFF8B5CF6),
+                            availableEntities: widget.availableEntities,
+                            isCapturing: _isCapturing,
+                            errorMessage: _errorMessage,
+                            groupId: widget.targetGroupId,
+                            onOpenEntity: widget.onOpenEntity,
+                            onSubmit: _handleSubmit,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+    );
+  }
+}

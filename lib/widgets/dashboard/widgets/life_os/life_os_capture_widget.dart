@@ -6,7 +6,8 @@ import 'package:solducci/theme/app_theme.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/presentation/widgets/chained_capture_overlay.dart';
-import 'package:solducci/features/life_os/presentation/widgets/dynamic_capture_bar.dart';
+import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
+import 'package:solducci/features/life_os/presentation/widgets/seed_capture_flow.dart';
 import 'package:solducci/features/life_os/presentation/widgets/structured_capture_sheet.dart';
 import 'package:solducci/models/dashboard_config.dart';
 import 'package:solducci/widgets/common/view_group_picker_sheet.dart';
@@ -23,7 +24,7 @@ import 'package:uuid/uuid.dart';
 ///
 /// Seamless Expansion:
 /// When text grows beyond 1 line or the user types '@' to link a parent/mention,
-/// smoothly morphs into a full-screen translucent overlay hosting [DynamicCaptureBar]
+/// smoothly morphs into [SeedCaptureFlow], a full-screen translucent overlay
 /// (preserving the ∞ icon seamlessly), which upon submit transitions directly into
 /// [ChainedCaptureOverlay].
 class LifeOsCaptureWidget extends StatefulWidget {
@@ -42,6 +43,9 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
   final _uuid = const Uuid();
 
   bool _isSaving = false;
+
+  // Set from the first failed quick save until the seed is stored or discarded.
+  String? _unsavedSeedId;
   bool _isExpandedOverlayOpen = false;
   String? _statusBanner;
   Timer? _bannerTimer;
@@ -84,7 +88,10 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
   void _onTextChanged() {
     if (_isExpandedOverlayOpen || _isSaving) return;
     final text = _textController.text;
-    if (text.isEmpty) return;
+    if (text.isEmpty) {
+      _unsavedSeedId = null;
+      return;
+    }
 
     final size = widget.def.size;
     final is4x1 = size.crossAxisCellCount == 4 && size.mainAxisCellCount == 1;
@@ -178,6 +185,7 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
     }
 
     _focusNode.unfocus();
+    String? textHandedBack;
 
     final didSubmit = await Navigator.of(context, rootNavigator: true).push<bool>(
       PageRouteBuilder<bool>(
@@ -191,7 +199,7 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
             opacity: CurvedAnimation(parent: animation, curve: Curves.easeOutCubic),
             child: Material(
               type: MaterialType.transparency,
-              child: _BentoSeamlessCaptureOverlay(
+              child: SeedCaptureFlow(
                 initialText: initialText,
                 anchorTop: anchorTop,
                 availableEntities: _cachedEntities,
@@ -200,12 +208,18 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
                 targetUserId: targetUserId,
                 targetGroupId: targetGroupId,
                 onTextSyncedBack: (remainingText) {
+                  textHandedBack = remainingText;
                   if (mounted) {
                     _textController.value = TextEditingValue(
                       text: remainingText,
                       selection: TextSelection.collapsed(offset: remainingText.length),
                     );
                   }
+                },
+                onSavedAfterClose: () {
+                  if (!mounted) return;
+                  if (_textController.text == textHandedBack) _textController.clear();
+                  _showSavedBanner();
                 },
                 onClose: (submitted) {
                   if (Navigator.of(routeCtx).canPop()) {
@@ -222,15 +236,19 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
     _isExpandedOverlayOpen = false;
     if (didSubmit == true && mounted) {
       _textController.clear();
-      setState(() => _statusBanner = '✓ Salvato');
-      _bannerTimer?.cancel();
-      _bannerTimer = Timer(const Duration(seconds: 2), () {
-        if (mounted && _statusBanner != null) {
-          setState(() => _statusBanner = null);
-        }
-      });
-      _prefetchAvailableEntities();
+      _showSavedBanner();
     }
+  }
+
+  void _showSavedBanner() {
+    setState(() => _statusBanner = '✓ Salvato');
+    _bannerTimer?.cancel();
+    _bannerTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted && _statusBanner != null) {
+        setState(() => _statusBanner = null);
+      }
+    });
+    _prefetchAvailableEntities();
   }
 
   Future<void> _submitCapture() async {
@@ -270,19 +288,28 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
         targetGroupId = choice.groupId;
       }
 
-      final newSeed = LifeEntity(
-        id: _uuid.v4(),
-        userId: targetUserId,
-        groupId: targetGroupId,
-        title: text,
-        semanticRole: SemanticRole.seed,
-        lifecycleState: LifecycleState.active,
-        currentMode: OperationMode.exploration,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
+      final isRetry = _unsavedSeedId != null;
+      final seedId = _unsavedSeedId ??= _uuid.v4();
+      final result = await SeedCaptureService(entityRepository: repository).capture(
+        SeedDraft(
+          seedId: seedId,
+          userId: targetUserId,
+          groupId: targetGroupId,
+          title: text,
+        ),
+        isRetry: isRetry,
       );
-
-      final createdSeed = await repository.createEntity(newSeed);
+      final createdSeed = result.seed;
+      if (createdSeed == null) {
+        if (mounted) {
+          setState(() {
+            _isSaving = false;
+            _statusBanner = 'Errore';
+          });
+        }
+        return;
+      }
+      _unsavedSeedId = null;
 
       List<LifeEntity> availableEntities = _cachedEntities;
       if (availableEntities.isEmpty) {
@@ -335,9 +362,25 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
   Future<void> _handleStructuredCapture() async {
     final text = _textController.text.trim();
     HapticFeedback.mediumImpact();
+    ExpenseContext? currentContext;
+    try {
+      currentContext = DashboardContextScope.of(context);
+    } catch (_) {}
+    String? targetGroupId = currentContext?.groupId;
+    if (currentContext?.isView == true) {
+      final choice = await ViewGroupPickerSheet.show(
+        context,
+        title: 'Life OS',
+        subtitle: 'Scegli in quale contesto creare questo progetto',
+      );
+      if (choice == null || !mounted) return;
+      targetGroupId = choice.groupId;
+    }
+    if (!mounted) return;
     final created = await StructuredCaptureSheet.show(
       context,
       initialTitle: text.isNotEmpty ? text : null,
+      groupId: targetGroupId,
     );
     if (created != null && mounted) {
       _textController.clear();
@@ -555,252 +598,6 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
           ),
         ],
       ),
-    );
-  }
-}
-
-/// Translucent full-screen overlay seamlessly expanding from the Bento [LifeOsCaptureWidget]:
-/// 1. Hosts the exact [DynamicCaptureBar] (preserving the ∞ icon and pre-populated text/mentions)
-/// 2. Upon submit, smoothly cross-transitions inside the same scrim directly into [ChainedCaptureOverlay].
-class _BentoSeamlessCaptureOverlay extends StatefulWidget {
-  final String initialText;
-  final double anchorTop;
-  final List<LifeEntity> availableEntities;
-  final LifeEntityRepository entityRepository;
-  final EntityRelationRepository? relationRepository;
-  final String? targetUserId;
-  final String? targetGroupId;
-  final ValueChanged<String> onTextSyncedBack;
-  final ValueChanged<bool> onClose;
-
-  const _BentoSeamlessCaptureOverlay({
-    required this.initialText,
-    required this.anchorTop,
-    required this.availableEntities,
-    required this.entityRepository,
-    required this.relationRepository,
-    required this.targetUserId,
-    required this.targetGroupId,
-    required this.onTextSyncedBack,
-    required this.onClose,
-  });
-
-  @override
-  State<_BentoSeamlessCaptureOverlay> createState() =>
-      _BentoSeamlessCaptureOverlayState();
-}
-
-class _BentoSeamlessCaptureOverlayState
-    extends State<_BentoSeamlessCaptureOverlay> {
-  final _uuid = const Uuid();
-  late final TextEditingController _controller;
-  final FocusNode _focusNode = FocusNode();
-
-  bool _isCapturing = false;
-  String? _errorMessage;
-
-  // When non-null, transitions smoothly inside the exact same overlay to ChainedCaptureOverlay
-  LifeEntity? _submittedRootSeed;
-  List<SeedMention> _submittedMentions = const [];
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = TextEditingController(text: widget.initialText);
-    _controller.selection = TextSelection.collapsed(offset: widget.initialText.length);
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    _focusNode.dispose();
-    super.dispose();
-  }
-
-  Future<void> _handleSubmit(String title, List<SeedMention> mentions) async {
-    final cleanTitle = title.trim();
-    if (cleanTitle.isEmpty && mentions.isEmpty) return;
-
-    final actualTitle = cleanTitle.isNotEmpty
-        ? cleanTitle
-        : 'Seme collegato a ${mentions.map((m) => m.entityTitle).join(', ')}';
-
-    setState(() {
-      _isCapturing = true;
-      _errorMessage = null;
-    });
-
-    final now = DateTime.now();
-    final newSeed = LifeEntity(
-      id: _uuid.v4(),
-      userId: widget.targetUserId,
-      groupId: widget.targetGroupId,
-      title: actualTitle,
-      semanticRole: SemanticRole.seed,
-      lifecycleState: LifecycleState.active,
-      currentMode: OperationMode.exploration,
-      createdAt: now,
-      updatedAt: now,
-    );
-
-    try {
-      final createdEntity = await widget.entityRepository.createEntity(newSeed);
-
-      if (widget.relationRepository != null && mentions.isNotEmpty) {
-        for (final mention in mentions) {
-          final rel = EntityRelation(
-            id: _uuid.v4(),
-            userId: widget.targetUserId ?? '',
-            sourceId: createdEntity.id,
-            targetType: TargetType.entity,
-            targetId: mention.entityId,
-            relationType: mention.relationType,
-            createdAt: now,
-          );
-          try {
-            await widget.relationRepository!.createRelation(rel);
-          } catch (_) {}
-
-          if (mention.relationType == RelationType.partOf) {
-            try {
-              final parent = await widget.entityRepository.getEntityById(mention.entityId);
-              if (parent != null) {
-                final parentBlock = EntityBlock(
-                  id: _uuid.v4(),
-                  content: createdEntity.title,
-                  position: parent.blocks.length,
-                  createdAt: now,
-                  linkedEntityId: createdEntity.id,
-                );
-                await widget.entityRepository.updateEntity(
-                  parent.copyWith(
-                    blocks: [...parent.blocks, parentBlock],
-                    updatedAt: now,
-                  ),
-                );
-              }
-            } catch (_) {}
-          }
-        }
-      }
-
-      if (!mounted) return;
-      if (widget.relationRepository != null) {
-        setState(() {
-          _isCapturing = false;
-          _submittedRootSeed = createdEntity;
-          _submittedMentions = mentions;
-        });
-      } else {
-        widget.onClose(true);
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isCapturing = false;
-          _errorMessage = 'Impossibile salvare: connessione assente o errore di rete.';
-        });
-      }
-    }
-  }
-
-  void _dismissBeforeSubmit() {
-    widget.onTextSyncedBack(_controller.text);
-    widget.onClose(false);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final safeTop = MediaQuery.paddingOf(context).top;
-    final topGap = (widget.anchorTop - safeTop).clamp(16.0, 140.0);
-
-    return AnimatedSwitcher(
-      duration: const Duration(milliseconds: 240),
-      switchInCurve: Curves.easeOutCubic,
-      switchOutCurve: Curves.easeInCubic,
-      child: _submittedRootSeed != null && widget.relationRepository != null
-          ? ChainedCaptureOverlay(
-              key: ValueKey('chained_${_submittedRootSeed!.id}'),
-              initialSeed: _submittedRootSeed!,
-              initialMentions: _submittedMentions,
-              availableEntities: widget.availableEntities,
-              entityRepository: widget.entityRepository,
-              relationRepository: widget.relationRepository!,
-              onDismiss: () => widget.onClose(true),
-            )
-          : PopScope(
-              key: const ValueKey('bento_capture_bar_stage'),
-              canPop: false,
-              onPopInvokedWithResult: (didPop, result) {
-                if (!didPop) _dismissBeforeSubmit();
-              },
-              child: Stack(
-                children: [
-                  Positioned.fill(
-                    child: GestureDetector(
-                      onTap: _dismissBeforeSubmit,
-                      behavior: HitTestBehavior.opaque,
-                      child: Container(color: const Color(0xCC09090B)),
-                    ),
-                  ),
-                  SafeArea(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          SizedBox(height: topGap),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF8B5CF6).withOpacity(0.18),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: const Row(
-                                  children: [
-                                    Icon(Icons.all_inclusive_rounded,
-                                        color: Color(0xFF8B5CF6), size: 14),
-                                    SizedBox(width: 6),
-                                    Text(
-                                      'Cattura LifeOS',
-                                      style: TextStyle(
-                                        color: Color(0xFF8B5CF6),
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              IconButton(
-                                icon: const Icon(Icons.close_rounded, color: Colors.white54),
-                                onPressed: _dismissBeforeSubmit,
-                                tooltip: 'Chiudi',
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
-                          DynamicCaptureBar(
-                            controller: _controller,
-                            focusNode: _focusNode,
-                            autofocus: true,
-                            leadingIcon: Icons.all_inclusive_rounded,
-                            leadingIconColor: const Color(0xFF8B5CF6),
-                            availableEntities: widget.availableEntities,
-                            isCapturing: _isCapturing,
-                            errorMessage: _errorMessage,
-                            onCaptureWithMentions: _handleSubmit,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
     );
   }
 }
