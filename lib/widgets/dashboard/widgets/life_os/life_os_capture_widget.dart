@@ -5,6 +5,7 @@ import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/external_capture/external_seed_changes.dart';
 import 'package:solducci/features/life_os/presentation/widgets/chained_capture_overlay.dart';
 import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
 import 'package:solducci/features/life_os/presentation/widgets/seed_capture_flow.dart';
@@ -55,12 +56,14 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
   void initState() {
     super.initState();
     _textController.addListener(_onTextChanged);
+    ExternalSeedChanges.instance.addListener(_prefetchAvailableEntities);
     _prefetchAvailableEntities();
   }
 
   @override
   void dispose() {
     _textController.removeListener(_onTextChanged);
+    ExternalSeedChanges.instance.removeListener(_prefetchAvailableEntities);
     _bannerTimer?.cancel();
     _textController.dispose();
     _focusNode.dispose();

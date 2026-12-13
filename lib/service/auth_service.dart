@@ -1,3 +1,4 @@
+import 'package:solducci/features/life_os/external_capture/main_session_host.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AuthService {
@@ -22,6 +23,7 @@ class AuthService {
   }
 
   Future<void> signOut() async {
+    await MainSessionHost.clearForSignOut();
     return await _supabaseClient.auth.signOut();
   }
 

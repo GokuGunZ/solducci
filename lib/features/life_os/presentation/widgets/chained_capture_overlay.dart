@@ -31,6 +31,11 @@ class ChainedCaptureOverlay extends StatefulWidget {
   /// Opens an entity created from the bar. Defaults to the app's own route.
   final ValueChanged<LifeEntity>? onOpenEntity;
 
+  /// Provides the writer when somebody else owns it: whoever does also reports
+  /// [failedMentions] to it and tells the user about writes missing after closing.
+  final SeedFlowWriter Function(LifeEntity root)? writerFor;
+  final String? mentionStatus;
+
   const ChainedCaptureOverlay({
     super.key,
     required this.initialSeed,
@@ -44,6 +49,8 @@ class ChainedCaptureOverlay extends StatefulWidget {
     this.onSeedAdded,
     this.onChildSeedAdded,
     this.onOpenEntity,
+    this.writerFor,
+    this.mentionStatus,
   });
 
   /// Presents [ChainedCaptureOverlay] as a full-screen translucent modal route
@@ -122,13 +129,13 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
   void initState() {
     super.initState();
     _rootSeed = widget.initialSeed;
-    _writer = SeedFlowWriter(
-      root: widget.initialSeed,
-      entityRepository: widget.entityRepository,
-      relationRepository: widget.relationRepository,
-    )
-      ..reportFailedLinks(widget.failedMentions)
-      ..addListener(_onWriterChanged);
+    _writer = widget.writerFor?.call(widget.initialSeed) ??
+        (SeedFlowWriter(
+          root: widget.initialSeed,
+          entityRepository: widget.entityRepository,
+          relationRepository: widget.relationRepository,
+        )..reportFailedLinks(widget.failedMentions));
+    _writer.addListener(_onWriterChanged);
     _loadGenealogy();
   }
 
@@ -296,7 +303,7 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
   /// something cannot be stored the user is told, wherever they are by then.
   void _close() {
     final messenger = ScaffoldMessenger.maybeOf(context);
-    if (_writer.hasPending || _writer.hasFailures) {
+    if (widget.writerFor == null && (_writer.hasPending || _writer.hasFailures)) {
       unawaited(_reportUnsaved(_writer, messenger));
     }
     widget.onDismiss();
@@ -497,6 +504,10 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
                     availableEntities: widget.availableEntities,
                     groupId: _rootSeed.groupId,
                     onOpenEntity: widget.onOpenEntity,
+                    mentionStatus: widget.mentionStatus,
+                    entityRepository: widget.entityRepository,
+                    relationRepository: widget.relationRepository,
+                    userId: _rootSeed.userId,
                     hintText: _targetParentId != null
                         ? 'Aggiungi sotto a "${_targetParentTitle ?? ''}"...'
                         : 'Aggiungi un pensiero al flusso evolutivo...',

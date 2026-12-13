@@ -9,11 +9,15 @@ class EntityMentionPicker extends StatelessWidget {
   final String query;
   final ValueChanged<LifeEntity> onSelected;
 
+  /// Why there is nothing to suggest, when it is not for lack of matches.
+  final String? status;
+
   const EntityMentionPicker({
     super.key,
     required this.entities,
     required this.query,
     required this.onSelected,
+    this.status,
   });
 
   @override
@@ -41,7 +45,7 @@ class EntityMentionPicker extends StatelessWidget {
           ],
         ),
         child: Text(
-          'Nessuna entità trovata per "@$query"',
+          status ?? 'Nessuna entità trovata per "@$query"',
           style: TextStyle(color: Colors.white.withOpacity(0.5), fontSize: 12),
         ),
       );
