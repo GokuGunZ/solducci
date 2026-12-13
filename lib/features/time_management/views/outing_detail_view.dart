@@ -287,8 +287,8 @@ class _OutingDetailBody extends StatelessWidget {
     final optionLabelController = TextEditingController();
     final List<({DateTime startTime, DateTime? endTime, String? label})>
         draftOptions = [];
-    DateTime pickedDate = scenario.startDate;
-    TimeOfDay pickedTime = TimeOfDay.fromDateTime(scenario.startDate);
+    DateTime pickedDate = scenario.startDate.toLocal();
+    TimeOfDay pickedTime = TimeOfDay.fromDateTime(scenario.startDate.toLocal());
     bool hasPickedSlotDateTime = false;
     final bloc = context.read<ScenarioDetailBloc>();
 

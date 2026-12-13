@@ -9,7 +9,10 @@ import 'package:solducci/widgets/solducci_app_bar.dart';
 import 'package:uuid/uuid.dart';
 
 class CreateEventView extends StatefulWidget {
-  const CreateEventView({super.key});
+  /// Day chosen in the calendar, if any.
+  final DateTime? initialDate;
+
+  const CreateEventView({super.key, this.initialDate});
 
   @override
   State<CreateEventView> createState() => _CreateEventViewState();
@@ -18,9 +21,9 @@ class CreateEventView extends StatefulWidget {
 class _CreateEventViewState extends State<CreateEventView> {
   final _titleController = TextEditingController();
   final _locationController = TextEditingController();
-  DateTime _selectedDate = DateTime.now();
+  late DateTime _selectedDate = widget.initialDate ?? DateTime.now();
   TimeOfDay _selectedTime = TimeOfDay.now();
-  bool _hasSelectedDateTime = false;
+  late bool _hasSelectedDateTime = widget.initialDate != null;
   bool _isLoading = false;
 
   @override

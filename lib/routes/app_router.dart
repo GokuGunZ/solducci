@@ -34,6 +34,7 @@ import 'package:solducci/views/documents/documents_home_view.dart';
 import 'package:solducci/features/time_management/views/time_management_hub.dart';
 import 'package:solducci/features/time_management/views/alarm_hub_view.dart';
 import 'package:solducci/features/time_management/views/alarm_settings_view.dart';
+import 'package:solducci/features/time_management/views/calendar_sync_view.dart';
 import 'package:solducci/features/time_management/views/routine_detail_view.dart';
 import 'package:solducci/features/time_management/views/create_scenario_view.dart';
 import 'package:solducci/features/time_management/views/create_trip_view.dart';
@@ -354,6 +355,10 @@ class AppRouter {
         builder: (context, state) => const AlarmSettingsView(),
       ),
       GoRoute(
+        path: '/space/time_management/calendar_sync',
+        builder: (context, state) => const CalendarSyncView(),
+      ),
+      GoRoute(
         path: '/space/time_management/routines/:id',
         builder: (context, state) => RoutineDetailView(
           routineId: state.pathParameters['id']!,
@@ -365,11 +370,15 @@ class AppRouter {
       ),
       GoRoute(
         path: '/space/time_management/create/trip',
-        builder: (context, state) => const CreateTripView(),
+        builder: (context, state) => CreateTripView(
+          initialDate: DateTime.tryParse(state.uri.queryParameters['date'] ?? ''),
+        ),
       ),
       GoRoute(
         path: '/space/time_management/create/event',
-        builder: (context, state) => const CreateEventView(),
+        builder: (context, state) => CreateEventView(
+          initialDate: DateTime.tryParse(state.uri.queryParameters['date'] ?? ''),
+        ),
       ),
       GoRoute(
         path: '/space/time_management/create/outing',

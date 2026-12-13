@@ -134,13 +134,13 @@ class _AlarmHubViewState extends State<AlarmHubView> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: FloatingActionButton(
         key: const Key('new_alarm_btn'),
+        tooltip: 'Nuova sveglia',
         backgroundColor: _accent,
         foregroundColor: Colors.white,
         onPressed: _edit,
-        icon: const Icon(Icons.alarm_add),
-        label: const Text('Nuova sveglia'),
+        child: const Icon(Icons.alarm_add),
       ),
       body: _buildBody(),
     );

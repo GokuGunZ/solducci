@@ -304,7 +304,7 @@ class ShellWithNavState extends State<ShellWithNav> {
               _buildNavItem(0, Icons.home_filled, 'Feed'),
               _buildNavItem(1, Icons.account_balance_wallet_rounded, 'Economia'),
               const SizedBox(width: 48), // Spazio per il FAB centrale (perfettamente bilanciato)
-              _buildNavItem(2, Icons.bolt_rounded, 'Azione'),
+              _buildNavItem(2, Icons.schedule_rounded, 'Tempo'),
               _buildNavItem(3, Icons.inventory_2_rounded, 'Spazio'),
             ],
           ),

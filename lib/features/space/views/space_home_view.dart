@@ -82,7 +82,7 @@ class SpaceHomeView extends StatelessWidget {
           const SizedBox(height: 10),
           _buildSpaceTile(
             context,
-            title: 'Time Management',
+            title: 'Bacheca',
             subtitle: 'Eventi, viaggi, uscite, sondaggi e routine',
             icon: Icons.calendar_month_rounded,
             color: const Color(0xFFEC4899),

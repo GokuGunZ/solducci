@@ -3,6 +3,7 @@ import 'package:async/async.dart';
 import 'package:flutter/foundation.dart';
 import 'package:solducci/core/context/context_query_specification.dart';
 import 'package:solducci/features/time_management/models/radar_availability.dart';
+import 'package:solducci/features/time_management/models/scenario_preview.dart';
 import 'package:solducci/features/time_management/services/alarm_platform.dart';
 import 'package:solducci/features/time_management/services/routine_alarm_scheduler.dart';
 import 'package:solducci/features/time_management/services/routine_task_link_service.dart';
@@ -136,6 +137,111 @@ class TimeManagementService {
   /// One-off read of the scenarios of the current context.
   Future<List<TimeScenario>> getTimeScenarios() =>
       _fetchScenariosForContext(_contextManager.currentContext);
+
+  /// Every scenario the user can see, in all contexts. Throws when offline.
+  Future<List<TimeScenario>> getAllTimeScenarios() async {
+    final docs = await _supabase
+        .from('documents')
+        .select('id')
+        .eq('document_type', 'time_scenario');
+    final ids = (docs as List).map((d) => d['id'] as String).toList();
+    if (ids.isEmpty) return [];
+    final data =
+        await _supabase.from('time_scenarios').select().inFilter('document_id', ids);
+    return (data as List)
+        .map((m) => TimeScenario.fromMap(m as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Active routines owned by the user, in all contexts. Throws when offline.
+  Future<List<RoutineTemplate>> getOwnActiveRoutines() async {
+    final data = await _supabase
+        .from('routine_templates')
+        .select()
+        .eq('user_id', currentUserId!)
+        .eq('is_active', true);
+    return (data as List)
+        .map((m) => RoutineTemplate.fromMap(m as Map<String, dynamic>))
+        .toList();
+  }
+
+  /// Moves [scenario] to [day], keeping its time and duration.
+  Future<void> moveScenario(TimeScenario scenario, DateTime day) async {
+    final moved = movedDates(scenario.startDate, scenario.endDate, day);
+    await updateTimeScenario(
+      scenario.copyWith(
+        startDate: moved.start,
+        endDate: moved.end,
+        metadata: {...scenario.metadata, 'date_decided': true},
+      ),
+    );
+  }
+
+  /// Shifts by whole calendar days, so daylight saving never changes the hour.
+  static ({DateTime start, DateTime? end}) movedDates(
+    DateTime start,
+    DateTime? end,
+    DateTime day,
+  ) {
+    final from = start.toLocal();
+    final days = DateTime.utc(day.year, day.month, day.day)
+        .difference(DateTime.utc(from.year, from.month, from.day))
+        .inDays;
+    DateTime shift(DateTime d) =>
+        DateTime(d.year, d.month, d.day + days, d.hour, d.minute);
+    return (start: shift(from), end: end == null ? null : shift(end.toLocal()));
+  }
+
+  /// What the Bacheca shows on each card, read in a few batched queries.
+  Future<Map<String, ScenarioPreview>> getScenarioPreviews(
+    List<TimeScenario> scenarios,
+  ) async {
+    if (scenarios.isEmpty) return {};
+    final ids = scenarios.map((s) => s.id).toList();
+    final docIds = scenarios.map((s) => s.documentId).toList();
+    final pantryIds = scenarios
+        .map((s) => s.ghostPantryDocumentId)
+        .whereType<String>()
+        .where((id) => id.isNotEmpty)
+        .toList();
+
+    // A missing detail must not hide the others.
+    Future<List<Map<String, dynamic>>> read(
+      String table,
+      String columns,
+      String key,
+      List<String> values,
+    ) async {
+      if (values.isEmpty) return [];
+      try {
+        final rows = await _supabase.from(table).select(columns).inFilter(key, values);
+        return (rows as List).cast<Map<String, dynamic>>();
+      } catch (e) {
+        debugPrint('TimeManagementService.getScenarioPreviews $table: $e');
+        return [];
+      }
+    }
+
+    final results = await Future.wait([
+      read('time_scenario_participants', '*', 'time_scenario_id', ids),
+      read('time_polls', '*, time_poll_options(*, time_poll_votes(*))', 'document_id',
+          docIds),
+      read('expenses', 'amount, time_scenario_id', 'time_scenario_id', ids),
+      read('pantry_items', 'document_id', 'document_id', pantryIds),
+    ]);
+
+    return {
+      for (final s in scenarios)
+        s.id: ScenarioPreview.fromRows(
+          s,
+          userId: currentUserId,
+          participants: results[0],
+          polls: results[1],
+          expenses: results[2],
+          pantryItems: results[3],
+        ),
+    };
+  }
 
   /// Stream of Time Scenarios based on the current context
   Stream<List<TimeScenario>> get timeScenariosStream =>
@@ -630,8 +736,8 @@ class TimeManagementService {
       final optionPayload = options
           .map((opt) => {
                 'poll_id': poll.id,
-                'proposed_start_time': opt.startTime.toIso8601String(),
-                'proposed_end_time': opt.endTime?.toIso8601String(),
+                'proposed_start_time': opt.startTime.toUtc().toIso8601String(),
+                'proposed_end_time': opt.endTime?.toUtc().toIso8601String(),
                 if (opt.label != null && opt.label!.isNotEmpty) 'label': opt.label,
               })
           .toList();
@@ -689,6 +795,13 @@ class TimeManagementService {
         location: (winningOption.label != null && winningOption.label!.isNotEmpty)
             ? winningOption.label
             : scenarioToUpdate.location,
+        metadata: {
+          ...scenarioToUpdate.metadata,
+          // Options about the place keep the placeholder date: nothing decided.
+          if (!winningOption.proposedStartTime
+              .isAtSameMomentAs(scenarioToUpdate.startDate))
+            'date_decided': true,
+        },
       );
       await updateTimeScenario(updated);
       return;

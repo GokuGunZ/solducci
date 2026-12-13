@@ -26,6 +26,9 @@ class DayClock extends StatefulWidget {
   final ValueChanged<AgendaItem> onToggleDone;
   final ValueChanged<TimeOfDay> onCreateAlarm;
 
+  /// Shown at the end of the day bar.
+  final Widget? trailing;
+
   /// Overridable in tests.
   final DateTime Function() clock;
 
@@ -38,6 +41,7 @@ class DayClock extends StatefulWidget {
     required this.onOpen,
     required this.onToggleDone,
     required this.onCreateAlarm,
+    this.trailing,
     this.clock = DateTime.now,
   });
 
@@ -270,13 +274,14 @@ class _DayClockState extends State<DayClock> with WidgetsBindingObserver {
           icon: const Icon(Icons.chevron_left, color: Colors.white70),
           onPressed: () => _shiftDay(-1),
         ),
-        SizedBox(
-          width: 180,
-          child: Text(
-            '$name, ${DateFormat('d MMMM', 'it_IT').format(widget.day)}',
-            key: const Key('day_clock_day'),
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+        Expanded(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              '$name, ${DateFormat('d MMMM', 'it_IT').format(widget.day)}',
+              key: const Key('day_clock_day'),
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+            ),
           ),
         ),
         IconButton(
@@ -285,6 +290,7 @@ class _DayClockState extends State<DayClock> with WidgetsBindingObserver {
           icon: const Icon(Icons.chevron_right, color: Colors.white70),
           onPressed: () => _shiftDay(1),
         ),
+        if (widget.trailing != null) widget.trailing!,
       ],
     );
   }
@@ -297,7 +303,7 @@ class _DayClockState extends State<DayClock> with WidgetsBindingObserver {
     if (selected?.start != null) {
       time = formatTime(TimeOfDay.fromDateTime(selected!.start!));
       caption = selected.title;
-      color = selected.kind.color;
+      color = selected.color;
     } else if (_scrubbed != null) {
       time = formatTime(TimeOfDay(hour: _scrubbed! ~/ 60, minute: _scrubbed! % 60));
       caption = _isToday ? describeDistance(_scrubbedAt, _now) : 'Momento scelto';
@@ -408,13 +414,13 @@ class _DayClockState extends State<DayClock> with WidgetsBindingObserver {
       key: const Key('day_clock_detail'),
       padding: const EdgeInsets.fromLTRB(16, 12, 8, 12),
       decoration: BoxDecoration(
-        color: item.kind.color.withOpacity(0.12),
+        color: item.color.withOpacity(0.12),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: item.kind.color.withOpacity(0.4)),
+        border: Border.all(color: item.color.withOpacity(0.4)),
       ),
       child: Row(
         children: [
-          Icon(item.kind.icon, color: item.kind.color),
+          Icon(item.kind.icon, color: item.color),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -434,7 +440,7 @@ class _DayClockState extends State<DayClock> with WidgetsBindingObserver {
               tooltip: item.isDone ? 'Segna da fare' : 'Segna come fatta',
               icon: Icon(
                 item.isDone ? Icons.check_circle : Icons.radio_button_unchecked,
-                color: item.kind.color,
+                color: item.color,
               ),
               onPressed: () => widget.onToggleDone(item),
             ),
@@ -568,7 +574,7 @@ class _DayClockPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = band - 8
           ..strokeCap = StrokeCap.round
-          ..color = item.kind.color.withOpacity(item.isDone ? 0.25 : 0.5),
+          ..color = item.color.withOpacity(item.isDone ? 0.25 : 0.5),
       );
     }
 
@@ -582,7 +588,7 @@ class _DayClockPainter extends CustomPainter {
       canvas.drawCircle(
         point,
         selected ? 11 : 7,
-        Paint()..color = item.isDone ? Color.lerp(item.kind.color, Colors.black, 0.5)! : item.kind.color,
+        Paint()..color = item.isDone ? Color.lerp(item.color, Colors.black, 0.5)! : item.color,
       );
       canvas.drawCircle(
         point,

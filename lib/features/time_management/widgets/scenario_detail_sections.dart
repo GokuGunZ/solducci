@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:intl/intl.dart';
+import 'package:solducci/features/time_management/utils/scenario_dates.dart';
 import 'package:solducci/features/time_management/widgets/scenario_responders_sheets.dart';
 import 'package:solducci/models/time_scenario.dart';
 
@@ -24,13 +25,16 @@ class ScenarioHeaderCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dateFmt = DateFormat('dd MMM yyyy · HH:mm', 'it_IT');
-    final startStr = dateFmt.format(scenario.startDate.toLocal());
-    final endStr = scenario.endDate != null
+    final startStr = scenario.isDateTentative
+        ? describeScenarioDate(scenario)
+        : dateFmt.format(scenario.startDate.toLocal());
+    final endStr = !scenario.isDateTentative && scenario.endDate != null
         ? dateFmt.format(scenario.endDate!.toLocal())
         : null;
 
     final daysLeft = scenario.startDate.difference(DateTime.now()).inDays;
-    final showCountdown = scenario.hasCountdown && daysLeft >= 0;
+    final showCountdown =
+        scenario.hasCountdown && !scenario.isDateTentative && daysLeft >= 0;
 
     return InkWell(
       onTap: onEditTap,
@@ -382,7 +386,7 @@ class ScenarioNotFoundBody extends StatelessWidget {
             const Icon(Icons.event_busy_rounded, size: 48, color: Colors.white38),
             const SizedBox(height: 16),
             const Text(
-              'Scenario non trovato',
+              'Evento non trovato',
               style: TextStyle(
                 color: Colors.white,
                 fontSize: 18,

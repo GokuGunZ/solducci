@@ -14,6 +14,20 @@ class TimeScenario {
 
   String get title => metadata['title'] as String? ?? 'Senza Titolo';
   DateTime? get targetDate => startDate;
+
+  /// Outings are born with a rough period ("Questo Weekend") and a placeholder
+  /// [startDate]: the date is real only once decided by a poll or by hand.
+  bool get isDateTentative {
+    if (scenarioType != 'outing' ||
+        metadata['timeframe'] == null ||
+        metadata['date_decided'] == true) {
+      return false;
+    }
+    // Outings decided before the flag existed: their date left the placeholder
+    // (creation + 2 days, saved 1-2 hours late by older versions).
+    final drift = startDate.difference(createdAt.add(const Duration(days: 2))).inMinutes;
+    return drift > -3 && drift < 123 && (drift + 3) % 60 < 6;
+  }
   String? get ghostPantryDocumentId => metadata['ghost_pantry_document_id'] as String?;
   bool get ghostPantryEnabled => metadata['ghost_pantry_enabled'] as bool? ?? false;
 
@@ -79,8 +93,9 @@ class TimeScenario {
     return {
       'document_id': documentId,
       'scenario_type': scenarioType,
-      'start_date': startDate.toIso8601String(),
-      'end_date': endDate?.toIso8601String(),
+      // UTC: without an offset Postgres would read local time as if it were UTC.
+      'start_date': startDate.toUtc().toIso8601String(),
+      'end_date': endDate?.toUtc().toIso8601String(),
       'location': location,
       'visibility_scope': visibilityScope,
       'has_countdown': hasCountdown,
@@ -212,8 +227,8 @@ class TimePollOption {
   Map<String, dynamic> toMap() {
     return {
       'poll_id': pollId,
-      'proposed_start_time': proposedStartTime.toIso8601String(),
-      'proposed_end_time': proposedEndTime?.toIso8601String(),
+      'proposed_start_time': proposedStartTime.toUtc().toIso8601String(),
+      'proposed_end_time': proposedEndTime?.toUtc().toIso8601String(),
       if (label != null) 'label': label,
     };
   }

@@ -1,14 +1,17 @@
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:solducci/features/time_management/widgets/routine_editor_sections.dart';
 import 'package:solducci/models/alarm_clock.dart';
 import 'package:solducci/models/routine.dart';
 import 'package:solducci/service/time_management_service.dart';
 
-/// Creates or edits a standalone [AlarmClock].
+/// Creates or edits a standalone [AlarmClock]. A new one rings on [day], when it
+/// is still ahead, unless weekdays are chosen.
 Future<void> showAlarmClockEditor(
   BuildContext context, {
   AlarmClock? clock,
   TimeOfDay? initialTime,
+  DateTime? day,
   List<RoutineTemplate> routines = const [],
   TimeManagementService? service,
 }) {
@@ -23,6 +26,7 @@ Future<void> showAlarmClockEditor(
     builder: (_) => _AlarmClockEditor(
       clock: clock,
       initialTime: initialTime,
+      day: day,
       routines: routines,
       service: service ?? TimeManagementService(),
     ),
@@ -32,12 +36,14 @@ Future<void> showAlarmClockEditor(
 class _AlarmClockEditor extends StatefulWidget {
   final AlarmClock? clock;
   final TimeOfDay? initialTime;
+  final DateTime? day;
   final List<RoutineTemplate> routines;
   final TimeManagementService service;
 
   const _AlarmClockEditor({
     this.clock,
     this.initialTime,
+    this.day,
     required this.routines,
     required this.service,
   });
@@ -76,6 +82,17 @@ class _AlarmClockEditorState extends State<_AlarmClockEditor> {
     }
   }
 
+  /// Day of a one-off alarm.
+  DateTime get _ringOn {
+    final now = DateTime.now();
+    final day = widget.day ?? widget.clock?.ringOn;
+    if (day != null &&
+        DateTime(day.year, day.month, day.day, _time.hour, _time.minute).isAfter(now)) {
+      return DateUtils.dateOnly(day);
+    }
+    return AlarmClock.nextDayFor(_time, now);
+  }
+
   Future<void> _save() => _run(() async {
         final userId = widget.service.currentUserId;
         if (userId == null) throw StateError('accedi di nuovo');
@@ -87,7 +104,7 @@ class _AlarmClockEditorState extends State<_AlarmClockEditor> {
             label: _label.text.trim(),
             time: _time,
             days: _days,
-            ringOn: _days.isEmpty ? AlarmClock.nextDayFor(_time, DateTime.now()) : null,
+            ringOn: _days.isEmpty ? _ringOn : null,
             alarmType: _type,
           ),
         );
@@ -158,7 +175,9 @@ class _AlarmClockEditorState extends State<_AlarmClockEditor> {
             ),
             const SizedBox(height: 8),
             Text(
-              _days.isEmpty ? 'Suona una volta sola' : 'Si ripete: ${describeDays(_days)}',
+              _days.isEmpty
+                  ? 'Suona una volta: ${DateFormat('EEEE d MMMM', 'it_IT').format(_ringOn)}'
+                  : 'Si ripete: ${describeDays(_days)}',
               style: const TextStyle(color: Colors.white54, fontSize: 12),
             ),
             const SizedBox(height: 12),

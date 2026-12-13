@@ -35,7 +35,7 @@ class _CreateScenarioViewState extends State<CreateScenarioView> {
 
       final target = await resolveScenarioCreationTarget(
         context,
-        title: 'Nuovo Scenario',
+        title: 'Nuovo Evento',
         subtitle: 'Scegli in quale contesto creare questo scenario',
       );
       if (target == null || !mounted) return;

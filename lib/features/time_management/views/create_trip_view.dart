@@ -8,7 +8,10 @@ import 'package:solducci/service/time_management_service.dart';
 import 'package:solducci/models/time_scenario.dart';
 
 class CreateTripView extends StatefulWidget {
-  const CreateTripView({super.key});
+  /// Day chosen in the calendar, if any.
+  final DateTime? initialDate;
+
+  const CreateTripView({super.key, this.initialDate});
 
   @override
   State<CreateTripView> createState() => _CreateTripViewState();
@@ -18,8 +21,10 @@ class _CreateTripViewState extends State<CreateTripView> {
   int _currentStep = 0;
   final _titleController = TextEditingController();
   final _destinationController = TextEditingController();
-  DateTime _startDate = DateTime.now().add(const Duration(days: 7));
-  DateTime _endDate = DateTime.now().add(const Duration(days: 14));
+  late DateTime _startDate =
+      widget.initialDate ?? DateTime.now().add(const Duration(days: 7));
+  late DateTime _endDate = (widget.initialDate ?? DateTime.now().add(const Duration(days: 7)))
+      .add(Duration(days: widget.initialDate == null ? 7 : 2));
   bool _createGhostPantry = true;
   bool _isLoading = false;
 
