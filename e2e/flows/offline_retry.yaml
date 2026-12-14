@@ -1,0 +1,28 @@
+# Without network the text survives even a forced stop, and sending it again
+# creates a single seed.
+appId: com.gokugunz.solducci
+---
+- runFlow: steps/sign_in.yaml
+- runFlow: steps/open_shortcut.yaml
+- runScript:
+    file: steps/backend.js
+    env:
+      SET: offline=true
+- inputText: Senza rete
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: Non salvato.*
+    timeout: 30000
+- stopApp
+- runScript:
+    file: steps/backend.js
+    env:
+      SET: offline=false
+- runFlow: steps/open_shortcut.yaml
+- assertVisible: Senza rete
+- pressKey: Enter
+- assertVisible: Flusso del Seme
+- runScript:
+    file: steps/backend.js
+    env:
+      EXPECT: Senza rete
