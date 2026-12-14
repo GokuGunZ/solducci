@@ -30,6 +30,15 @@ object CaptureEngineHost {
     var activity: CaptureActivity? = null
         private set
 
+    /** False also while the window is open but the user has moved to another app. */
+    var windowVisible = false
+        private set
+
+    fun setWindowVisible(visible: Boolean) {
+        windowVisible = visible
+        BubbleService.current?.onCaptureWindowChanged()
+    }
+
     fun ensure(context: Context): String {
         val cache = FlutterEngineCache.getInstance()
         if (cache.get(ENGINE_ID) == null) {

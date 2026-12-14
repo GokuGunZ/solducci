@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Where the bubble is dropped to switch it off; red when it is over it -->
+<selector xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/ic_bubble_close_on" android:state_selected="true" />
+    <item android:drawable="@drawable/ic_bubble_close_off" />
+</selector>

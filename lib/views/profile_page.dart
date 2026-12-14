@@ -8,6 +8,7 @@ import 'package:solducci/service/context_manager.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:solducci/widgets/solducci_app_bar.dart';
 import 'package:solducci/features/csv_importer/views/merchant_rules_manager_view.dart';
+import 'package:solducci/features/life_os/external_capture/capture_bridge.dart';
 import 'package:solducci/utils/app_image_helper.dart';
 import 'package:solducci/widgets/common/app_image_viewer.dart';
 
@@ -403,6 +404,16 @@ class _ProfilePageState extends State<ProfilePage> {
                       );
                     },
                   ),
+
+                  if (const CaptureBridge().isSupported)
+                    _buildListTile(
+                      context: context,
+                      icon: Icons.all_inclusive_rounded,
+                      title: 'Bolla di cattura',
+                      subtitle: 'Cattura un seme sopra le altre app',
+                      color: const Color(0xFF8B5CF6),
+                      onTap: () => context.push('/life_os/capture_bubble'),
+                    ),
 
                   const SizedBox(height: 24),
 

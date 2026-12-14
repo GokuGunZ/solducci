@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:solducci/features/life_os/external_capture/capture_bridge.dart';
 import 'package:solducci/features/life_os/external_capture/capture_store.dart';
@@ -14,6 +15,9 @@ class MainSessionHost {
   /// Longer than [CaptureSession.refreshTimeout], so that in practice the app
   /// never overtakes a refresh that may still succeed.
   static const maxLockWait = Duration(seconds: 12);
+
+  /// Notified when the bubble is switched off outside the app, e.g. on its X.
+  static final bubbleChanges = ValueNotifier<int>(0);
 
   final CaptureBridge _bridge;
   final GoTrueClient Function() _auth;
@@ -77,6 +81,8 @@ class MainSessionHost {
         return _session(refresh: call.arguments == true);
       case 'seedsChanged':
         ExternalSeedChanges.instance.report();
+      case 'bubbleChanged':
+        bubbleChanges.value++;
     }
     return null;
   }
