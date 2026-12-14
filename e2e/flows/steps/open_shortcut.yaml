@@ -1,0 +1,17 @@
+# "Cattura un seme" from the menu of the app icon, over the launcher.
+appId: com.gokugunz.solducci
+---
+- pressKey: Home
+# The launcher sometimes ignores the first swipe
+- repeat:
+    times: 4
+    while:
+      notVisible: solducci
+    commands:
+      - swipe:
+          start: 50%, 85%
+          end: 50%, 20%
+          duration: 250
+- longPressOn: solducci
+- tapOn: Cattura un seme
+- assertVisible: Cattura LifeOS
