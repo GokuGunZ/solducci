@@ -29,7 +29,8 @@ Schermate e log restano in `build/e2e`: aprirli solo se il testo non basta.
 ## Quando usarli
 
 - Una volta per consegna, e solo i percorsi della parte modificata.
-- Mai durante lo sviluppo: lì bastano i test del codice toccato.
+- Mai durante lo sviluppo: lì bastano i test collegati ai file modificati,
+  `node scripts/affected_tests.mjs`.
 - Nuovi percorsi solo per ciò che i test Dart non vedono: finestre di sistema, tastiera,
   altre app, chiusura del processo.
 
