@@ -3,6 +3,23 @@ import 'package:solducci/models/task.dart';
 import 'package:solducci/utils/task_filter_sort.dart';
 import 'package:solducci/widgets/documents/filter_sort_dialog.dart';
 
+/// Builds a task with an explicit [id].
+///
+/// `Task.create()` leaves the id empty (Supabase assigns it), so tasks built
+/// with it all collide in the id-keyed maps used by filtering and ordering.
+Task _task(String id, String title) {
+  final now = DateTime.now();
+  return Task(
+    id: id,
+    documentId: 'doc-1',
+    title: title,
+    status: TaskStatus.pending,
+    position: 0,
+    createdAt: now,
+    updatedAt: now,
+  );
+}
+
 /// Test suite for task filtering and sorting logic
 ///
 /// This is a critical path test as filtering/sorting is used extensively
@@ -218,22 +235,13 @@ void main() {
 
     setUp(() {
       testTasks = [
-        Task.create(
-          documentId: 'doc-1',
-          title: 'C Task',
-        )
+        _task('c-task', 'C Task')
           ..priority = TaskPriority.low
           ..dueDate = DateTime(2025, 1, 15),
-        Task.create(
-          documentId: 'doc-1',
-          title: 'A Task',
-        )
+        _task('a-task', 'A Task')
           ..priority = TaskPriority.urgent
           ..dueDate = DateTime(2025, 1, 10),
-        Task.create(
-          documentId: 'doc-1',
-          title: 'B Task',
-        )
+        _task('b-task', 'B Task')
           ..priority = TaskPriority.high
           ..dueDate = DateTime(2025, 1, 12),
       ];
@@ -271,20 +279,38 @@ void main() {
       expect(result[2].dueDate?.day, equals(10));
     });
 
-    test('should sort by priority (urgent first)', () {
+    test('should sort by priority (urgent first by default)', () {
       // Arrange
       final config = FilterSortConfig(
         sortBy: TaskSortOption.priority,
-        sortAscending: false, // Higher priority first
+        sortAscending: true, // Default direction in the UI
       );
 
       // Act
       final result = testTasks.applySorting(config);
 
       // Assert
-      expect(result[0].priority, equals(TaskPriority.urgent));
-      expect(result[1].priority, equals(TaskPriority.high));
-      expect(result[2].priority, equals(TaskPriority.low));
+      expect(
+        result.map((t) => t.priority),
+        [TaskPriority.urgent, TaskPriority.high, TaskPriority.low],
+      );
+    });
+
+    test('should sort by priority (low first when reversed)', () {
+      // Arrange
+      final config = FilterSortConfig(
+        sortBy: TaskSortOption.priority,
+        sortAscending: false,
+      );
+
+      // Act
+      final result = testTasks.applySorting(config);
+
+      // Assert
+      expect(
+        result.map((t) => t.priority),
+        [TaskPriority.low, TaskPriority.high, TaskPriority.urgent],
+      );
     });
 
     test('should sort by title alphabetically', () {
@@ -305,10 +331,7 @@ void main() {
 
     test('should handle tasks with null values in sorting', () {
       // Arrange
-      testTasks.add(Task.create(
-        documentId: 'doc-1',
-        title: 'Task without due date',
-      ));
+      testTasks.add(_task('task-without-due-date', 'Task without due date'));
 
       final config = FilterSortConfig(
         sortBy: TaskSortOption.dueDate,
@@ -341,16 +364,16 @@ void main() {
 
     setUp(() {
       testTasks = [
-        Task.create(documentId: 'doc-1', title: 'Task 1')
+        _task('task-1', 'Task 1')
           ..priority = TaskPriority.high
           ..dueDate = DateTime(2025, 1, 15),
-        Task.create(documentId: 'doc-1', title: 'Task 2')
+        _task('task-2', 'Task 2')
           ..priority = TaskPriority.high
           ..dueDate = DateTime(2025, 1, 10),
-        Task.create(documentId: 'doc-1', title: 'Task 3')
+        _task('task-3', 'Task 3')
           ..priority = TaskPriority.low
           ..dueDate = DateTime(2025, 1, 12),
-        Task.create(documentId: 'doc-1', title: 'Task 4')
+        _task('task-4', 'Task 4')
           ..priority = TaskPriority.urgent
           ..dueDate = DateTime(2025, 1, 8),
       ];
@@ -400,9 +423,9 @@ void main() {
     test('should apply custom order', () {
       // Arrange
       final tasks = [
-        Task.create(documentId: 'doc-1', title: 'Task A'),
-        Task.create(documentId: 'doc-1', title: 'Task B'),
-        Task.create(documentId: 'doc-1', title: 'Task C'),
+        _task('task-a', 'Task A'),
+        _task('task-b', 'Task B'),
+        _task('task-c', 'Task C'),
       ];
 
       final customOrder = [tasks[2].id, tasks[0].id, tasks[1].id];
@@ -419,9 +442,9 @@ void main() {
     test('should append new tasks not in custom order', () {
       // Arrange
       final tasks = [
-        Task.create(documentId: 'doc-1', title: 'Task A'),
-        Task.create(documentId: 'doc-1', title: 'Task B'),
-        Task.create(documentId: 'doc-1', title: 'Task C'),
+        _task('task-a', 'Task A'),
+        _task('task-b', 'Task B'),
+        _task('task-c', 'Task C'),
       ];
 
       final customOrder = [tasks[0].id]; // Only first task
@@ -437,8 +460,8 @@ void main() {
     test('should handle empty custom order', () {
       // Arrange
       final tasks = [
-        Task.create(documentId: 'doc-1', title: 'Task A'),
-        Task.create(documentId: 'doc-1', title: 'Task B'),
+        _task('task-a', 'Task A'),
+        _task('task-b', 'Task B'),
       ];
 
       final customOrder = <String>[];
@@ -457,10 +480,7 @@ void main() {
       // Arrange - Create 1000 tasks
       final largeTasks = List.generate(
         1000,
-        (i) => Task.create(
-          documentId: 'doc-1',
-          title: 'Task $i',
-        )
+        (i) => _task('task-$i', 'Task $i')
           ..priority = TaskPriority.values[i % 4]
           ..dueDate = DateTime.now().add(Duration(days: i)),
       );
