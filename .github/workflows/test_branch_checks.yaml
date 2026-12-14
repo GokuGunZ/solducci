@@ -1,0 +1,55 @@
+name: Analyze and Test
+
+on:
+  push:
+    branches:
+      - test
+
+permissions:
+  contents: read
+
+jobs:
+  analyze_and_test:
+    name: Analyze and Test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      # Single source of truth: the version pinned in the test APK workflow.
+      - name: Read Flutter version used for the APK
+        id: flutter_version
+        run: |
+          VERSION=$(sed -n "s/^ *flutter-version: *'\([0-9.]*\)'.*/\1/p" .github/workflows/build_test_apk.yaml)
+          if [ -z "$VERSION" ]; then
+            echo "::error::flutter-version not found in build_test_apk.yaml"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: ${{ steps.flutter_version.outputs.version }}
+          channel: 'stable'
+          cache: true
+
+      # assets/dev/.env is declared in pubspec.yaml but ignored by git.
+      - name: Create dummy .env file
+        run: |
+          mkdir -p assets/dev
+          touch assets/dev/.env
+
+      - name: Get Flutter dependencies
+        id: deps
+        run: flutter pub get
+
+      # Infos and warnings are reported; only errors fail the job.
+      - name: Analyze code
+        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+
+      # Run the tests even if the analysis fails, to report both at once.
+      - name: Run tests
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+        run: flutter test
