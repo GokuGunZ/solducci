@@ -11,14 +11,20 @@ class CaptureChannel(context: Context, messenger: BinaryMessenger, private val i
     val channel = MethodChannel(messenger, "com.gokugunz.solducci/capture")
 
     init {
-        if (isMain) SessionBroker.mainStarting(channel)
+        if (isMain) {
+            SessionBroker.mainStarting(channel)
+            CaptureBubble.onChanged = { channel.invokeMethod("bubbleChanged", null) }
+        }
         channel.setMethodCallHandler(::handle)
     }
 
     fun engineGone() {
         channel.setMethodCallHandler(null)
         SessionBroker.engineGone(this)
-        if (isMain) SessionBroker.mainGone(channel)
+        if (isMain) {
+            SessionBroker.mainGone(channel)
+            CaptureBubble.onChanged = null
+        }
     }
 
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
@@ -31,6 +37,10 @@ class CaptureChannel(context: Context, messenger: BinaryMessenger, private val i
                 return SessionBroker.mainSession(call.arguments == true) { result.success(it) }
             "isCurrent" -> return result.success(SessionBroker.isCurrent(call.arguments as Int))
             "captureStarted" -> return result.success(CaptureEngineHost.onStarted())
+            "bubbleState" -> return result.success(CaptureBubble.state(context))
+            "setBubbleEnabled" -> CaptureBubble.setEnabled(context, call.arguments == true)
+            "openOverlaySettings" -> CaptureBubble.openPermissionSettings(context)
+            "openAppInfo" -> CaptureBubble.openAppInfo(context)
             "release" -> SessionBroker.release(call.arguments as Int)
             "mainReady" -> SessionBroker.mainReady(channel)
             "mainUnavailable" -> SessionBroker.mainGone(channel)

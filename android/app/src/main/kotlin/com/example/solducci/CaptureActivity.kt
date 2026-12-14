@@ -22,6 +22,16 @@ class CaptureActivity : FlutterActivity() {
         CaptureEngineHost.onOpened(this)
     }
 
+    override fun onStart() {
+        super.onStart()
+        CaptureEngineHost.setWindowVisible(true)
+    }
+
+    override fun onStop() {
+        CaptureEngineHost.setWindowVisible(false)
+        super.onStop()
+    }
+
     /**
      * A warm engine asks for the keyboard before this window has focus, and
      * Android ignores it: Dart has to ask again.

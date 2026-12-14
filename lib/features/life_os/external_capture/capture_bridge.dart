@@ -1,6 +1,15 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+/// The floating bubble: what the user chose, and whether Android allows it.
+class BubbleState {
+  final bool supported;
+  final bool enabled;
+  final bool permitted;
+
+  const BubbleState({required this.supported, required this.enabled, required this.permitted});
+}
+
 /// Dart end of the native `SessionBroker` and `CaptureEngineHost`.
 ///
 /// The app and the capture window run in two Flutter engines of one process;
@@ -50,6 +59,21 @@ class CaptureBridge {
 
   /// Lets the capture engine finish, without any window, what it had left.
   Future<void> resumePending() => _call<void>('resumePending');
+
+  // --- Floating bubble, from the app's settings ----------------------------
+
+  Future<BubbleState> bubbleState() async {
+    final state = await _callMap('bubbleState', null) ?? const {};
+    return BubbleState(
+      supported: state['supported'] == true,
+      enabled: state['enabled'] == true,
+      permitted: state['permitted'] == true,
+    );
+  }
+
+  Future<void> setBubbleEnabled(bool enabled) => _call<void>('setBubbleEnabled', enabled);
+  Future<void> openOverlaySettings() => _call<void>('openOverlaySettings');
+  Future<void> openAppInfo() => _call<void>('openAppInfo');
 
   // --- Called by the capture window ---------------------------------------
 

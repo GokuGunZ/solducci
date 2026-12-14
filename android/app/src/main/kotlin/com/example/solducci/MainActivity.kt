@@ -24,6 +24,8 @@ class MainActivity: FlutterActivity() {
         super.onCreate(savedInstanceState)
         handleIntent(intent, true)
         publishCaptureShortcut()
+        // In case the system or the user had stopped the app
+        CaptureBubble.sync(this)
     }
 
     override fun onNewIntent(intent: Intent) {

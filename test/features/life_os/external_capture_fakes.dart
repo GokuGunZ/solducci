@@ -20,6 +20,8 @@ class FakeNative {
   /// What `mainSession` answers; `none` when the app is not running.
   Map<String, Object?> Function(bool refresh) main = (_) => {'who': 'none'};
 
+  Map<String, Object?> bubble = {'supported': true, 'enabled': false, 'permitted': false};
+
   /// Runs when the lock is granted, e.g. to take it over.
   void Function()? onAcquired;
 
@@ -43,6 +45,10 @@ class FakeNative {
         if (call.arguments == epoch) held = false;
       case 'mainSession':
         return main(call.arguments as bool);
+      case 'bubbleState':
+        return bubble;
+      case 'setBubbleEnabled':
+        bubble = {...bubble, 'enabled': call.arguments};
       case 'captureStarted':
         return true;
     }
