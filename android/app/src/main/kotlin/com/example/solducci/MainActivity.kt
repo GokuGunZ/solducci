@@ -30,6 +30,25 @@ class MainActivity: FlutterActivity() {
         CaptureBubble.sync(this)
     }
 
+    override fun onResume() {
+        super.onResume()
+        // An alarm is ringing: opening the app leads straight to its page, so
+        // it can always be stopped even if the notification never showed up.
+        if (AlarmRingService.ringing != null) {
+            try {
+                startActivity(AlarmRingService.alarmScreenIntent(this))
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        alarmChannel?.dispose()
+        alarmChannel = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent, false)

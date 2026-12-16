@@ -42,6 +42,7 @@ class AlarmRingService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_RING -> ring(intent)
+            ACTION_REPOST -> repost()
             ACTION_SNOOZE -> snooze(
                 intent.getIntExtra("minutes", AlarmStore.settings(this).snoozeMinutes))
             else -> finishRinging()
@@ -59,6 +60,7 @@ class AlarmRingService : Service() {
             listOf(previous.label, label).filter { it.isNotBlank() }.distinct().joinToString(" · "),
         )
         ringing = current
+        notifyListeners()
 
         val notification = buildNotification(current)
         if (Build.VERSION.SDK_INT >= 34) {
@@ -147,6 +149,20 @@ class AlarmRingService : Service() {
         }
     }
 
+    /**
+     * Android 14+ lets the user swipe away even a foreground-service
+     * notification: while ringing it comes straight back, so the alarm page
+     * stays one tap away.
+     */
+    private fun repost() {
+        val current = ringing
+        if (current == null) {
+            finishRinging()
+            return
+        }
+        notificationManager().notify(NOTIFICATION_ID, buildNotification(current))
+    }
+
     private fun snooze(minutes: Int) {
         ringing?.let {
             val at = System.currentTimeMillis() + minutes * 60_000L
@@ -187,7 +203,9 @@ class AlarmRingService : Service() {
     }
 
     private fun release() {
+        val wasRinging = ringing != null
         ringing = null
+        if (wasRinging) notifyListeners()
         handler.removeCallbacksAndMessages(null)
         player?.release()
         player = null
@@ -230,6 +248,8 @@ class AlarmRingService : Service() {
         val screen = PendingIntent.getActivity(this, 0, alarmScreenIntent(this), flags)
         val snooze = PendingIntent.getService(this, 1, snoozeIntent(this, null), flags)
         val dismiss = PendingIntent.getService(this, 2, dismissIntent(this), flags)
+        val repost = PendingIntent.getService(
+            this, 4, Intent(this, AlarmRingService::class.java).setAction(ACTION_REPOST), flags)
         val minutes = AlarmStore.settings(this).snoozeMinutes
         return builder()
             .setContentTitle(alarm.title.ifBlank { "Sveglia" })
@@ -237,6 +257,8 @@ class AlarmRingService : Service() {
             .setCategory(Notification.CATEGORY_ALARM)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .setOngoing(true)
+            .setAutoCancel(false)
+            .setDeleteIntent(repost)
             .setContentIntent(screen)
             .setFullScreenIntent(screen, true)
             .addAction(Notification.Action.Builder(0, "Posticipa $minutes min", snooze).build())
@@ -253,6 +275,14 @@ class AlarmRingService : Service() {
         private const val ACTION_RING = "ring"
         private const val ACTION_SNOOZE = "snooze"
         private const val ACTION_DISMISS = "dismiss"
+        private const val ACTION_REPOST = "repost"
+
+        /** Called on the main thread whenever an alarm starts or stops ringing. */
+        val listeners = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
+
+        private fun notifyListeners() {
+            Handler(Looper.getMainLooper()).post { listeners.forEach { it() } }
+        }
 
         /** What is ringing right now, or null. */
         @Volatile
