@@ -85,7 +85,6 @@ data class AlarmSyncConfig(
     val url: String,
     val anonKey: String,
     val accessToken: String,
-    val refreshToken: String,
 )
 
 /** Alarms persisted on the device so they survive a reboot and work offline. */
@@ -147,19 +146,21 @@ object AlarmStore {
 
     fun syncConfig(context: Context): AlarmSyncConfig? {
         val p = prefs(context)
+        if (p.contains("sync_refresh_token")) {
+            p.edit().remove("sync_refresh_token").apply()
+        }
         val url = p.getString("sync_url", null)?.takeIf { it.isNotBlank() } ?: return null
         val anonKey = p.getString("sync_anon_key", null)?.takeIf { it.isNotBlank() } ?: return null
         val access = p.getString("sync_access_token", null)?.takeIf { it.isNotBlank() } ?: return null
-        val refresh = p.getString("sync_refresh_token", null).orEmpty()
-        return AlarmSyncConfig(url, anonKey, access, refresh)
+        return AlarmSyncConfig(url, anonKey, access)
     }
 
-    fun saveSyncConfig(context: Context, url: String, anonKey: String, accessToken: String, refreshToken: String) {
+    fun saveSyncConfig(context: Context, url: String, anonKey: String, accessToken: String) {
         prefs(context).edit()
             .putString("sync_url", url.trimEnd('/'))
             .putString("sync_anon_key", anonKey)
             .putString("sync_access_token", accessToken)
-            .putString("sync_refresh_token", refreshToken)
+            .remove("sync_refresh_token")
             .apply()
     }
 

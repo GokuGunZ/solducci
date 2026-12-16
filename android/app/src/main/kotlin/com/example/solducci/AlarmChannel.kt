@@ -74,9 +74,8 @@ class AlarmChannel(private val activity: Activity, messenger: BinaryMessenger) {
                     val url = call.argument<String>("url").orEmpty()
                     val anonKey = call.argument<String>("anonKey").orEmpty()
                     val access = call.argument<String>("accessToken").orEmpty()
-                    val refresh = call.argument<String>("refreshToken").orEmpty()
                     if (url.isNotBlank() && anonKey.isNotBlank() && access.isNotBlank()) {
-                        AlarmStore.saveSyncConfig(activity, url, anonKey, access, refresh)
+                        AlarmStore.saveSyncConfig(activity, url, anonKey, access)
                     }
                     result.success(null)
                 }
