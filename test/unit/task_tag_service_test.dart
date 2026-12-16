@@ -48,7 +48,9 @@ void main() {
   group('getTaskTags', () {
     test('should return tags for a task', () async {
       // Arrange
-      final task = Task.create(documentId: 'doc-1', title: 'Test Task');
+      final task = await taskRepository.create(
+        Task.create(documentId: 'doc-1', title: 'Test Task'),
+      );
       final tag1 = createTestTag('tag-1', 'Tag 1');
       final tag2 = createTestTag('tag-2', 'Tag 2');
 
@@ -66,7 +68,9 @@ void main() {
 
     test('should return empty list if no tags', () async {
       // Arrange
-      final task = Task.create(documentId: 'doc-1', title: 'Test Task');
+      final task = await taskRepository.create(
+        Task.create(documentId: 'doc-1', title: 'Test Task'),
+      );
 
       // Act
       final tags = await service.getTaskTags(task.id);
@@ -87,10 +91,11 @@ void main() {
   group('getEffectiveTags', () {
     test('should return own tags only when no parent', () async {
       // Arrange
-      final task = Task.create(documentId: 'doc-1', title: 'Test Task');
+      final task = await taskRepository.create(
+        Task.create(documentId: 'doc-1', title: 'Test Task'),
+      );
       final tag = createTestTag('tag-1', 'Tag 1');
 
-      await taskRepository.create(task);
       tagRepository.registerTag(tag);
       await tagRepository.assignTags(task.id, [tag.id]);
 
@@ -109,8 +114,9 @@ void main() {
 
     test('should return own tags plus parent tags', () async {
       // Arrange
-      final parent = Task.create(documentId: 'doc-1', title: 'Parent');
-      await taskRepository.create(parent);
+      final parent = await taskRepository.create(
+        Task.create(documentId: 'doc-1', title: 'Parent'),
+      );
 
       final child = Task(
         id: 'child-1',
@@ -147,8 +153,9 @@ void main() {
 
     test('should avoid duplicate tags', () async {
       // Arrange
-      final parent = Task.create(documentId: 'doc-1', title: 'Parent');
-      await taskRepository.create(parent);
+      final parent = await taskRepository.create(
+        Task.create(documentId: 'doc-1', title: 'Parent'),
+      );
 
       final child = Task(
         id: 'child-1',
@@ -183,8 +190,9 @@ void main() {
 
     test('should handle task with no tags', () async {
       // Arrange
-      final task = Task.create(documentId: 'doc-1', title: 'Test Task');
-      await taskRepository.create(task);
+      final task = await taskRepository.create(
+        Task.create(documentId: 'doc-1', title: 'Test Task'),
+      );
 
       Future<Task?> taskFetcher(String id) async => await taskRepository.getById(id);
 
@@ -216,8 +224,12 @@ void main() {
   group('getEffectiveTagsForTasks', () {
     test('should batch load tags for multiple tasks', () async {
       // Arrange
-      final task1 = Task.create(documentId: 'doc-1', title: 'Task 1');
-      final task2 = Task.create(documentId: 'doc-1', title: 'Task 2');
+      final task1 = await taskRepository.create(
+        Task.create(documentId: 'doc-1', title: 'Task 1'),
+      );
+      final task2 = await taskRepository.create(
+        Task.create(documentId: 'doc-1', title: 'Task 2'),
+      );
       final tag1 = createTestTag('tag-1', 'Tag 1');
       final tag2 = createTestTag('tag-2', 'Tag 2');
 
@@ -247,7 +259,9 @@ void main() {
 
     test('should handle tasks with no tags', () async {
       // Arrange
-      final task = Task.create(documentId: 'doc-1', title: 'Task');
+      final task = await taskRepository.create(
+        Task.create(documentId: 'doc-1', title: 'Task'),
+      );
 
       // Act
       final result = await service.getEffectiveTagsForTasks([task.id]);
@@ -258,8 +272,12 @@ void main() {
 
     test('should handle shared tags efficiently', () async {
       // Arrange
-      final task1 = Task.create(documentId: 'doc-1', title: 'Task 1');
-      final task2 = Task.create(documentId: 'doc-1', title: 'Task 2');
+      final task1 = await taskRepository.create(
+        Task.create(documentId: 'doc-1', title: 'Task 1'),
+      );
+      final task2 = await taskRepository.create(
+        Task.create(documentId: 'doc-1', title: 'Task 2'),
+      );
       final sharedTag = createTestTag('shared-tag', 'Shared');
 
       tagRepository.registerTag(sharedTag);
@@ -278,8 +296,9 @@ void main() {
   group('assignTags', () {
     test('should replace all tags', () async {
       // Arrange
-      final task = Task.create(documentId: 'doc-1', title: 'Test Task');
-      await taskRepository.create(task);
+      final task = await taskRepository.create(
+        Task.create(documentId: 'doc-1', title: 'Test Task'),
+      );
 
       final oldTag = createTestTag('old-tag', 'Old Tag');
       final newTag = createTestTag('new-tag', 'New Tag');
@@ -301,8 +320,9 @@ void main() {
 
     test('should clear tags if empty list provided', () async {
       // Arrange
-      final task = Task.create(documentId: 'doc-1', title: 'Test Task');
-      await taskRepository.create(task);
+      final task = await taskRepository.create(
+        Task.create(documentId: 'doc-1', title: 'Test Task'),
+      );
 
       final tag = createTestTag('tag-1', 'Tag 1');
 
@@ -323,8 +343,9 @@ void main() {
   group('addTag', () {
     test('should add single tag', () async {
       // Arrange
-      final task = Task.create(documentId: 'doc-1', title: 'Test Task');
-      await taskRepository.create(task);
+      final task = await taskRepository.create(
+        Task.create(documentId: 'doc-1', title: 'Test Task'),
+      );
 
       final tag = createTestTag('tag-1', 'Tag 1');
 
@@ -343,8 +364,9 @@ void main() {
 
     test('should add multiple tags sequentially', () async {
       // Arrange
-      final task = Task.create(documentId: 'doc-1', title: 'Test Task');
-      await taskRepository.create(task);
+      final task = await taskRepository.create(
+        Task.create(documentId: 'doc-1', title: 'Test Task'),
+      );
 
       final tag1 = createTestTag('tag-1', 'Tag 1');
       final tag2 = createTestTag('tag-2', 'Tag 2');
@@ -368,8 +390,9 @@ void main() {
   group('removeTag', () {
     test('should remove single tag', () async {
       // Arrange
-      final task = Task.create(documentId: 'doc-1', title: 'Test Task');
-      await taskRepository.create(task);
+      final task = await taskRepository.create(
+        Task.create(documentId: 'doc-1', title: 'Test Task'),
+      );
 
       final tag1 = createTestTag('tag-1', 'Tag 1');
       final tag2 = createTestTag('tag-2', 'Tag 2');
@@ -391,8 +414,9 @@ void main() {
 
     test('should handle removing non-existent tag gracefully', () async {
       // Arrange
-      final task = Task.create(documentId: 'doc-1', title: 'Test Task');
-      await taskRepository.create(task);
+      final task = await taskRepository.create(
+        Task.create(documentId: 'doc-1', title: 'Test Task'),
+      );
 
       final tag = createTestTag('tag-1', 'Tag 1');
       tagRepository.registerTag(tag);
@@ -413,10 +437,12 @@ void main() {
   group('getTasksByTag', () {
     test('should return tasks with specific tag', () async {
       // Arrange
-      final task1 = Task.create(documentId: 'doc-1', title: 'Task 1');
-      final task2 = Task.create(documentId: 'doc-1', title: 'Task 2');
-      await taskRepository.create(task1);
-      await taskRepository.create(task2);
+      final task1 = await taskRepository.create(
+        Task.create(documentId: 'doc-1', title: 'Task 1'),
+      );
+      final task2 = await taskRepository.create(
+        Task.create(documentId: 'doc-1', title: 'Task 2'),
+      );
 
       final tag = createTestTag('tag-1', 'Tag 1');
 
@@ -440,7 +466,9 @@ void main() {
 
     test('should exclude completed tasks by default', () async {
       // Arrange
-      final pendingTask = Task.create(documentId: 'doc-1', title: 'Pending');
+      final pendingTask = await taskRepository.create(
+        Task.create(documentId: 'doc-1', title: 'Pending'),
+      );
       final completedTask = Task(
         id: 'completed-1',
         documentId: 'doc-1',
@@ -452,7 +480,6 @@ void main() {
         updatedAt: DateTime.now(),
       );
 
-      await taskRepository.create(pendingTask);
       await taskRepository.create(completedTask);
 
       final tag = createTestTag('tag-1', 'Tag 1');
@@ -479,7 +506,9 @@ void main() {
 
     test('should include completed tasks when requested', () async {
       // Arrange
-      final pendingTask = Task.create(documentId: 'doc-1', title: 'Pending');
+      final pendingTask = await taskRepository.create(
+        Task.create(documentId: 'doc-1', title: 'Pending'),
+      );
       final completedTask = Task(
         id: 'completed-1',
         documentId: 'doc-1',
@@ -491,7 +520,6 @@ void main() {
         updatedAt: DateTime.now(),
       );
 
-      await taskRepository.create(pendingTask);
       await taskRepository.create(completedTask);
 
       final tag = createTestTag('tag-1', 'Tag 1');

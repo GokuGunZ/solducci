@@ -11,6 +11,22 @@ class MockTaskOrderPersistenceService extends Mock
 
 class MockTaskListDataSource extends Mock implements TaskListDataSource {}
 
+/// Builds a task with an explicit [id]: `Task.create()` leaves it empty, and
+/// both filtering and `Task` equality are based on the id.
+Task _task(String id, String title, {TaskPriority? priority}) {
+  final now = DateTime.now();
+  return Task(
+    id: id,
+    documentId: 'doc123',
+    title: title,
+    status: TaskStatus.pending,
+    priority: priority,
+    position: 0,
+    createdAt: now,
+    updatedAt: now,
+  );
+}
+
 void main() {
   group('UnifiedTaskListBloc', () {
     late UnifiedTaskListBloc bloc;
@@ -39,14 +55,8 @@ void main() {
 
     group('TaskListLoadRequested', () {
       final mockTasks = [
-        Task.create(
-          title: 'Test Task 1',
-          documentId: 'doc123',
-        ),
-        Task.create(
-          title: 'Test Task 2',
-          documentId: 'doc123',
-        ),
+        _task('test-task-1', 'Test Task 1'),
+        _task('test-task-2', 'Test Task 2'),
       ];
 
       setUp(() {
@@ -92,16 +102,8 @@ void main() {
 
     group('TaskListFilterChanged', () {
       final mockTasks = [
-        Task.create(
-          title: 'Task 1',
-          documentId: 'doc123',
-          priority: TaskPriority.high,
-        ),
-        Task.create(
-          title: 'Task 2',
-          documentId: 'doc123',
-          priority: TaskPriority.low,
-        ),
+        _task('task-1', 'Task 1', priority: TaskPriority.high),
+        _task('task-2', 'Task 2', priority: TaskPriority.low),
       ];
 
       setUp(() {
@@ -141,7 +143,7 @@ void main() {
     });
 
     group('TaskListTaskCreationStarted/Completed', () {
-      final mockTasks = [Task.create(title: 'Task', documentId: 'doc123')];
+      final mockTasks = [_task('task', 'Task')];
 
       setUp(() {
         when(() => mockDataSource.loadTasks())
@@ -191,10 +193,10 @@ void main() {
     });
 
     group('TaskListRefreshRequested', () {
-      final initialTasks = [Task.create(title: 'Task 1', documentId: 'doc')];
+      final initialTasks = [_task('task-1', 'Task 1')];
       final refreshedTasks = [
-        Task.create(title: 'Task 1', documentId: 'doc'),
-        Task.create(title: 'Task 2', documentId: 'doc'),
+        _task('task-1', 'Task 1'),
+        _task('task-2', 'Task 2'),
       ];
 
       setUp(() {
@@ -239,6 +241,10 @@ void main() {
         bloc.add(const TaskListTaskCreationStarted());
         await Future.delayed(const Duration(milliseconds: 100));
 
+        // A refresh returning identical data would emit no state at all
+        when(() => mockDataSource.loadTasks())
+            .thenAnswer((_) async => refreshedTasks);
+
         // Act - Refresh while creating
         bloc.add(const TaskListRefreshRequested());
 
@@ -248,6 +254,7 @@ void main() {
           emitsInOrder([
             predicate<TaskListLoaded>(
               (state) =>
+                  state.tasks.length == 2 &&
                   state.isCreatingTask == true, // Preserved during refresh
             ),
           ]),
