@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:solducci/features/time_management/services/alarm_platform.dart';
 import 'package:solducci/features/time_management/services/routine_alarm_scheduler.dart';
 import 'package:solducci/features/time_management/views/alarm_ringing_screen.dart';
 import 'package:solducci/routes/app_router.dart';
@@ -77,9 +78,29 @@ Future<void> alarmMain() async {
   runApp(const AlarmRingingApp());
 }
 
+<<<<<<< HEAD
 /// Entrypoint of the native `CaptureActivity`: the seed bar shown over other apps.
 @pragma('vm:entry-point')
 Future<void> captureMain() => runCaptureApp();
+=======
+Future<void> _syncNativeAlarmAuth(String url, String anonKey, Session? session) async {
+  try {
+    const platform = AlarmPlatform();
+    if (session == null) {
+      await platform.clearSyncConfig();
+    } else {
+      await platform.setSyncConfig(
+        url: url,
+        anonKey: anonKey,
+        accessToken: session.accessToken,
+        refreshToken: session.refreshToken ?? '',
+      );
+    }
+  } catch (e) {
+    debugPrint('Native alarm sync config warning: $e');
+  }
+}
+>>>>>>> fix/alarm-online-sync
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -112,6 +133,7 @@ void main() async {
 
     // Initialize ContextManager if user is already logged in
     final session = Supabase.instance.client.auth.currentSession;
+    await _syncNativeAlarmAuth(supabaseUrl, supabaseKey, session);
     if (session != null) {
       await ContextManager().initialize();
       // Fire-and-forget: re-register routine alarms on this device.
@@ -121,15 +143,17 @@ void main() async {
     // Listen to auth state changes
     Supabase.instance.client.auth.onAuthStateChange.listen((data) async {
       final session = data.session;
+      await _syncNativeAlarmAuth(supabaseUrl!, supabaseKey!, session);
       if (session != null) {
-        // User logged in
+        // User logged in or token refreshed
         await ContextManager().initialize();
         if (data.event == AuthChangeEvent.signedIn) {
           unawaited(TimeManagementService().resyncAllRoutineAlarms());
         }
       } else {
-        // User logged out
+        // User logged out: clear context and device alarms so stale alarms never ring.
         ContextManager().clear();
+        unawaited(RoutineAlarmScheduler().replaceAll(const []));
       }
     });
   } catch (e, stackTrace) {
@@ -221,14 +245,16 @@ class SolducciApp extends StatefulWidget {
   State<SolducciApp> createState() => _SolducciAppState();
 }
 
-class _SolducciAppState extends State<SolducciApp> {
+class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
   static const platform = MethodChannel('com.gokugunz.solducci/intent');
+  DateTime? _lastAlarmResync;
 
   StreamSubscription<AuthState>? _signInSubscription;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _handleInitialIntent();
     _handleInitialEntity();
     platform.setMethodCallHandler(_handleMethodCall);
@@ -236,8 +262,22 @@ class _SolducciAppState extends State<SolducciApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _signInSubscription?.cancel();
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    final now = DateTime.now();
+    if (_lastAlarmResync != null && now.difference(_lastAlarmResync!) < const Duration(seconds: 30)) {
+      return;
+    }
+    _lastAlarmResync = now;
+    if (Supabase.instance.client.auth.currentSession != null) {
+      unawaited(TimeManagementService().resyncAllRoutineAlarms());
+    }
   }
 
   /// An entity to open, asked from the capture window while the app was closed.

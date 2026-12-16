@@ -70,6 +70,20 @@ class AlarmChannel(private val activity: Activity, messenger: BinaryMessenger) {
                         AlarmRingService.snoozeIntent(activity, call.arguments as? Int))
                     result.success(null)
                 }
+                "setSyncConfig" -> {
+                    val url = call.argument<String>("url").orEmpty()
+                    val anonKey = call.argument<String>("anonKey").orEmpty()
+                    val access = call.argument<String>("accessToken").orEmpty()
+                    val refresh = call.argument<String>("refreshToken").orEmpty()
+                    if (url.isNotBlank() && anonKey.isNotBlank() && access.isNotBlank()) {
+                        AlarmStore.saveSyncConfig(activity, url, anonKey, access, refresh)
+                    }
+                    result.success(null)
+                }
+                "clearSyncConfig" -> {
+                    AlarmStore.clearSyncConfig(activity)
+                    result.success(null)
+                }
                 "test" -> {
                     val at = System.currentTimeMillis() + (call.arguments as Int) * 1000L
                     AlarmClockScheduler.replace(
