@@ -208,14 +208,12 @@ class AlarmPlatform {
     required String url,
     required String anonKey,
     required String accessToken,
-    required String refreshToken,
   }) async {
     if (!isSupported) return;
     await _channel.invokeMethod('setSyncConfig', {
       'url': url,
       'anonKey': anonKey,
       'accessToken': accessToken,
-      'refreshToken': refreshToken,
     });
   }
 

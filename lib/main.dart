@@ -86,7 +86,6 @@ Future<void> _syncNativeAlarmAuth(String url, String anonKey, Session? session) 
         url: url,
         anonKey: anonKey,
         accessToken: session.accessToken,
-        refreshToken: session.refreshToken ?? '',
       );
     }
   } catch (e) {
@@ -169,9 +168,10 @@ void main() async {
           unawaited(TimeManagementService().resyncAllRoutineAlarms());
         }
       } else {
-        // User logged out: clear context and device alarms so stale alarms never ring.
+        // Session dropped on its own: keep scheduled alarms on the device so
+        // the user is not left without an alarm; intentional sign-out clears
+        // them in AuthService.signOut().
         ContextManager().clear();
-        unawaited(RoutineAlarmScheduler().replaceAll(const []));
       }
     });
   } catch (e, stackTrace) {

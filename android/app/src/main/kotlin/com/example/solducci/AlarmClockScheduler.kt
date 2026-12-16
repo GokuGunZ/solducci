@@ -6,8 +6,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Registers [AlarmEntry]s with `AlarmManager.setAlarmClock`, like the system clock app does. */
 object AlarmClockScheduler {
@@ -110,18 +114,38 @@ class AlarmReceiver : BroadcastReceiver() {
         }
         val appContext = context.applicationContext
         val pending = goAsync()
+        val handled = AtomicBoolean(false)
+        val mainHandler = Handler(Looper.getMainLooper())
         val wakeLock = (appContext.getSystemService(Context.POWER_SERVICE) as PowerManager)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "solducci:alarm_check")
-            .apply { acquire(5_000L) }
-        Thread {
+            .apply { acquire(AlarmOnlineCheck.TOTAL_TIMEOUT_MS + 3_000L) }
+
+        fun finishOnce(shouldRing: Boolean) {
+            if (!handled.compareAndSet(false, true)) return
+            mainHandler.removeCallbacksAndMessages(null)
             try {
-                if (AlarmOnlineCheck.isStillActive(appContext, entry)) {
-                    startRinging(appContext, entry)
-                }
+                if (shouldRing) startRinging(appContext, entry)
             } finally {
                 if (wakeLock.isHeld) wakeLock.release()
                 pending.finish()
             }
+        }
+
+        val deadlineMs = SystemClock.elapsedRealtime() + AlarmOnlineCheck.TOTAL_TIMEOUT_MS
+        mainHandler.postDelayed({ finishOnce(true) }, AlarmOnlineCheck.TOTAL_TIMEOUT_MS)
+
+        Thread {
+            val shouldRing = try {
+                AlarmOnlineCheck.isStillActive(
+                    appContext,
+                    entry,
+                    deadlineMs = deadlineMs,
+                    isCancelled = { handled.get() },
+                )
+            } catch (_: Exception) {
+                true
+            }
+            finishOnce(shouldRing)
         }.start()
     }
 
