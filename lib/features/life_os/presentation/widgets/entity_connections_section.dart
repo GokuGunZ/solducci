@@ -55,6 +55,10 @@ class EntityConnectionsPropertyRow extends StatelessWidget {
   }
 
   String _relationBadge(ConnectedEntityItem item) {
+    final propLabel = item.relation.metadata['property_label'] as String?;
+    if (propLabel != null && propLabel.isNotEmpty) {
+      return propLabel;
+    }
     if (item.relation.relationType == RelationType.partOf) {
       return item.isOutgoing ? '↑' : '↳';
     }
@@ -63,6 +67,8 @@ class EntityConnectionsPropertyRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (connections.isEmpty) return const SizedBox.shrink();
+
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),

@@ -54,6 +54,7 @@ class EntityCurrentAndChildrenHeroSection extends StatelessWidget {
   final List<ConnectedEntityItem> parents;
   final List<ConnectedEntityItem> children;
   final VoidCallback onTapCurrentEntity;
+  final VoidCallback? onAddConnection;
   final VoidCallback? onEntityReturned;
   final bool reserveParentArrowSlot;
 
@@ -63,6 +64,7 @@ class EntityCurrentAndChildrenHeroSection extends StatelessWidget {
     required this.parents,
     required this.children,
     required this.onTapCurrentEntity,
+    this.onAddConnection,
     this.onEntityReturned,
     this.reserveParentArrowSlot = true,
   });
@@ -114,6 +116,7 @@ class EntityCurrentAndChildrenHeroSection extends StatelessWidget {
               HapticFeedback.selectionClick();
               onTapCurrentEntity();
             },
+            onAddConnection: onAddConnection,
           ),
         ),
 
@@ -166,6 +169,7 @@ class EntityGenealogyHeroColumn extends StatelessWidget {
   final List<ConnectedEntityItem> children;
   final GlobalKey? parentsSectionKey;
   final VoidCallback onTapCurrentEntity;
+  final VoidCallback? onAddConnection;
   final VoidCallback? onEntityReturned;
 
   const EntityGenealogyHeroColumn({
@@ -175,6 +179,7 @@ class EntityGenealogyHeroColumn extends StatelessWidget {
     required this.children,
     this.parentsSectionKey,
     required this.onTapCurrentEntity,
+    this.onAddConnection,
     this.onEntityReturned,
   });
 
@@ -198,6 +203,7 @@ class EntityGenealogyHeroColumn extends StatelessWidget {
           children: children,
           reserveParentArrowSlot: false,
           onTapCurrentEntity: onTapCurrentEntity,
+          onAddConnection: onAddConnection,
           onEntityReturned: onEntityReturned,
         ),
       ],
@@ -210,10 +216,12 @@ class EntityGenealogyHeroColumn extends StatelessWidget {
 class _CurrentEntityHeroChip extends StatelessWidget {
   final LifeEntity entity;
   final VoidCallback onTap;
+  final VoidCallback? onAddConnection;
 
   const _CurrentEntityHeroChip({
     required this.entity,
     required this.onTap,
+    this.onAddConnection,
   });
 
   @override
@@ -221,9 +229,9 @@ class _CurrentEntityHeroChip extends StatelessWidget {
     final color = LifeOsRoleStyle.roleColor(entity.semanticRole);
     final icon = LifeOsRoleStyle.roleIcon(entity.semanticRole);
 
-    return ConstrainedBox(
+    final chip = ConstrainedBox(
       constraints: BoxConstraints(
-        maxWidth: MediaQuery.sizeOf(context).width - 40,
+        maxWidth: MediaQuery.sizeOf(context).width - (onAddConnection != null ? 72 : 40),
         minWidth: 160,
       ),
       child: InkWell(
@@ -232,7 +240,10 @@ class _CurrentEntityHeroChip extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
           decoration: BoxDecoration(
-            color: color.withOpacity(0.16),
+            color: const Color(0xFF121216),
+            gradient: LinearGradient(
+              colors: [color.withOpacity(0.18), color.withOpacity(0.12)],
+            ),
             borderRadius: BorderRadius.circular(26),
             border: Border.all(
               color: color.withOpacity(0.75),
@@ -287,6 +298,55 @@ class _CurrentEntityHeroChip extends StatelessWidget {
           ),
         ),
       ),
+    );
+
+    if (onAddConnection == null) return chip;
+
+    // Semicircle "+ link" action peeking out from behind the right edge of the hero chip.
+    // Symmetric horizontal padding keeps the hero chip centered while keeping
+    // the protruding semicircle inside the Stack's hit-test bounds.
+    return Stack(
+      alignment: Alignment.center,
+      children: [
+        Positioned(
+          right: 0,
+          child: Tooltip(
+            message: 'Aggiungi collegamento',
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                key: const Key('hero_add_connection_btn'),
+                customBorder: const CircleBorder(),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  onAddConnection!();
+                },
+                child: Container(
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: const Color(0xFF18181F),
+                    border: Border.all(color: color.withOpacity(0.65), width: 1.3),
+                    boxShadow: [
+                      BoxShadow(
+                        color: color.withOpacity(0.25),
+                        blurRadius: 10,
+                      ),
+                    ],
+                  ),
+                  alignment: const Alignment(0.52, 0),
+                  child: Icon(Icons.add_rounded, size: 17, color: color),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: chip,
+        ),
+      ],
     );
   }
 }

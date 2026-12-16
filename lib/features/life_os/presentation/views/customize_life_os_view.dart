@@ -46,9 +46,30 @@ class _CustomizeLifeOsViewState extends State<CustomizeLifeOsView> {
     await _packService.saveTemplatesForRole(_selectedRole, _templates);
   }
 
-  Future<void> _showAddTemplateDialog() async {
-    final labelCtrl = TextEditingController();
-    PropertyType selectedType = PropertyType.text;
+  String _typeLabel(PropertyType type) {
+    switch (type) {
+      case PropertyType.text:
+        return 'Testo';
+      case PropertyType.date:
+        return 'Data';
+      case PropertyType.number:
+        return 'Numero';
+      case PropertyType.url:
+        return 'Link URL';
+      case PropertyType.collection:
+        return 'Collezione entità';
+    }
+  }
+
+  Future<void> _showAddTemplateDialog() => _showTemplateDialog();
+
+  Future<void> _showEditTemplateDialog(int index) => _showTemplateDialog(editIndex: index);
+
+  Future<void> _showTemplateDialog({int? editIndex}) async {
+    final existing = editIndex != null ? _templates[editIndex] : null;
+    final labelCtrl = TextEditingController(text: existing?.label ?? '');
+    PropertyType selectedType = existing?.defaultType ?? PropertyType.text;
+    SemanticRole? selectedTargetRole = existing?.targetRole;
 
     await showDialog(
       context: context,
@@ -59,7 +80,9 @@ class _CustomizeLifeOsViewState extends State<CustomizeLifeOsView> {
               backgroundColor: const Color(0xFF1E1E24),
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
               title: Text(
-                'Aggiungi al pacchetto ${_roleLabel(_selectedRole)}',
+                existing == null
+                    ? 'Aggiungi al pacchetto ${_roleLabel(_selectedRole)}'
+                    : 'Modifica Suggerimento',
                 style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
               ),
               content: Column(
@@ -69,10 +92,12 @@ class _CustomizeLifeOsViewState extends State<CustomizeLifeOsView> {
                     controller: labelCtrl,
                     autofocus: true,
                     style: const TextStyle(color: Colors.white, fontSize: 14),
-                    decoration: const InputDecoration(
-                      hintText: 'Nome suggerimento (es. Obiettivo)',
-                      hintStyle: TextStyle(color: Colors.white38, fontSize: 13),
-                      border: UnderlineInputBorder(),
+                    decoration: InputDecoration(
+                      hintText: existing == null
+                          ? 'Nome suggerimento (es. Idee, Obiettivo)'
+                          : 'Etichetta visualizzata',
+                      hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
+                      border: const UnderlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 16),
@@ -80,110 +105,59 @@ class _CustomizeLifeOsViewState extends State<CustomizeLifeOsView> {
                     children: [
                       const Text('Tipo: ', style: TextStyle(color: Colors.white54, fontSize: 13)),
                       const SizedBox(width: 8),
-                      DropdownButton<PropertyType>(
-                        value: selectedType,
-                        dropdownColor: const Color(0xFF27272A),
-                        style: const TextStyle(color: Colors.white, fontSize: 13),
-                        underline: const SizedBox(),
-                        items: PropertyType.values.map((t) {
-                          return DropdownMenuItem(value: t, child: Text(t.name));
-                        }).toList(),
-                        onChanged: (val) {
-                          if (val != null) {
-                            setDialogState(() => selectedType = val);
-                          }
-                        },
+                      Expanded(
+                        child: DropdownButton<PropertyType>(
+                          isExpanded: true,
+                          value: selectedType,
+                          dropdownColor: const Color(0xFF27272A),
+                          style: const TextStyle(color: Colors.white, fontSize: 13),
+                          underline: const SizedBox(),
+                          items: PropertyType.values.map((t) {
+                            return DropdownMenuItem(value: t, child: Text(_typeLabel(t)));
+                          }).toList(),
+                          onChanged: (val) {
+                            if (val != null) {
+                              setDialogState(() {
+                                selectedType = val;
+                                if (val != PropertyType.collection) {
+                                  selectedTargetRole = null;
+                                }
+                              });
+                            }
+                          },
+                        ),
                       ),
                     ],
                   ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialogCtx),
-                  child: const Text('Annulla', style: TextStyle(color: Colors.white54)),
-                ),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: AppTheme.primary),
-                  onPressed: () {
-                    final label = labelCtrl.text.trim();
-                    if (label.isNotEmpty) {
-                      String key = label.toLowerCase().replaceAll(RegExp(r'\s+'), '_').replaceAll(RegExp(r'[^a-z0-9_]'), '');
-                      if (key.isEmpty) key = 'prop_${DateTime.now().millisecondsSinceEpoch}';
-
-                      setState(() {
-                        _templates.add(PropertyTemplate(
-                          key: key,
-                          label: label,
-                          placeholder: 'Valore per $label...',
-                          defaultType: selectedType,
-                        ));
-                      });
-                      _saveCurrentList();
-                    }
-                    Navigator.pop(dialogCtx);
-                  },
-                  child: const Text('Aggiungi', style: TextStyle(color: Colors.white)),
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-  }
-
-  Future<void> _showEditTemplateDialog(int index) async {
-    final current = _templates[index];
-    final labelCtrl = TextEditingController(text: current.label);
-    PropertyType selectedType = current.defaultType;
-
-    await showDialog(
-      context: context,
-      builder: (dialogCtx) {
-        return StatefulBuilder(
-          builder: (context, setDialogState) {
-            return AlertDialog(
-              backgroundColor: const Color(0xFF1E1E24),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-              title: const Text(
-                'Modifica Suggerimento',
-                style: TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
-              ),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    controller: labelCtrl,
-                    autofocus: true,
-                    style: const TextStyle(color: Colors.white, fontSize: 14),
-                    decoration: const InputDecoration(
-                      hintText: 'Etichetta visualizzata',
-                      hintStyle: TextStyle(color: Colors.white38, fontSize: 13),
-                      border: UnderlineInputBorder(),
+                  if (selectedType == PropertyType.collection) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        const Text('Natura: ', style: TextStyle(color: Colors.white54, fontSize: 13)),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: DropdownButton<SemanticRole?>(
+                            isExpanded: true,
+                            value: selectedTargetRole,
+                            dropdownColor: const Color(0xFF27272A),
+                            style: const TextStyle(color: Colors.white, fontSize: 13),
+                            underline: const SizedBox(),
+                            items: [
+                              const DropdownMenuItem<SemanticRole?>(
+                                value: null,
+                                child: Text('Qualsiasi entità'),
+                              ),
+                              ...SemanticRole.values.map((r) => DropdownMenuItem<SemanticRole?>(
+                                    value: r,
+                                    child: Text(_roleLabel(r)),
+                                  )),
+                            ],
+                            onChanged: (val) => setDialogState(() => selectedTargetRole = val),
+                          ),
+                        ),
+                      ],
                     ),
-                  ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: [
-                      const Text('Tipo: ', style: TextStyle(color: Colors.white54, fontSize: 13)),
-                      const SizedBox(width: 8),
-                      DropdownButton<PropertyType>(
-                        value: selectedType,
-                        dropdownColor: const Color(0xFF27272A),
-                        style: const TextStyle(color: Colors.white, fontSize: 13),
-                        underline: const SizedBox(),
-                        items: PropertyType.values.map((t) {
-                          return DropdownMenuItem(value: t, child: Text(t.name));
-                        }).toList(),
-                        onChanged: (val) {
-                          if (val != null) {
-                            setDialogState(() => selectedType = val);
-                          }
-                        },
-                      ),
-                    ],
-                  ),
+                  ],
                 ],
               ),
               actions: [
@@ -197,19 +171,37 @@ class _CustomizeLifeOsViewState extends State<CustomizeLifeOsView> {
                     final label = labelCtrl.text.trim();
                     if (label.isNotEmpty) {
                       setState(() {
-                        // Preserve original stable key to maintain semantic identity!
-                        _templates[index] = PropertyTemplate(
-                          key: current.key,
-                          label: label,
-                          placeholder: current.placeholder,
-                          defaultType: selectedType,
-                        );
+                        if (existing != null && editIndex != null) {
+                          _templates[editIndex] = PropertyTemplate(
+                            key: existing.key,
+                            label: label,
+                            placeholder: existing.placeholder,
+                            defaultType: selectedType,
+                            targetRole: selectedTargetRole,
+                          );
+                        } else {
+                          String key = label
+                              .toLowerCase()
+                              .replaceAll(RegExp(r'\s+'), '_')
+                              .replaceAll(RegExp(r'[^a-z0-9_]'), '');
+                          if (key.isEmpty) key = 'prop_${DateTime.now().millisecondsSinceEpoch}';
+                          _templates.add(PropertyTemplate(
+                            key: key,
+                            label: label,
+                            placeholder: 'Valore per $label...',
+                            defaultType: selectedType,
+                            targetRole: selectedTargetRole,
+                          ));
+                        }
                       });
                       _saveCurrentList();
                     }
                     Navigator.pop(dialogCtx);
                   },
-                  child: const Text('Salva', style: TextStyle(color: Colors.white)),
+                  child: Text(
+                    existing == null ? 'Aggiungi' : 'Salva',
+                    style: const TextStyle(color: Colors.white),
+                  ),
                 ),
               ],
             );
@@ -380,7 +372,9 @@ class _CustomizeLifeOsViewState extends State<CustomizeLifeOsView> {
                                 style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
                               ),
                               subtitle: Text(
-                                'Tipo: ${template.defaultType.name} • key: ${template.key}',
+                                template.isCollection
+                                    ? 'Collezione (${template.targetRole != null ? _roleLabel(template.targetRole!) : "Qualsiasi"}) • key: ${template.key}'
+                                    : 'Tipo: ${_typeLabel(template.defaultType)} • key: ${template.key}',
                                 style: const TextStyle(color: Colors.white38, fontSize: 11),
                               ),
                               trailing: Row(
