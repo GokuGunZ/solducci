@@ -640,6 +640,7 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
         LifeEntity(
           id: _uuid.v4(),
           userId: userId,
+          groupId: state.entity?.groupId,
           title: trimmed,
           semanticRole: role,
           createdAt: now,

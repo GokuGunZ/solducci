@@ -1,23 +1,58 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mocktail/mocktail.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
+import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_cubit.dart';
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_collections_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connection_capture_sheet.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connections_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_genealogy_hero.dart';
 
+class _MockLifeEntityRepo extends Mock implements LifeEntityRepository {}
+
+class _MockEntityRelationRepo extends Mock implements EntityRelationRepository {}
+
+class _MockUserEntityOverlayRepo extends Mock
+    implements UserEntityOverlayRepository {}
+
 void main() {
+  setUpAll(() {
+    registerFallbackValue(
+      LifeEntity(
+        id: 'fallback',
+        userId: 'u1',
+        title: 'fallback',
+        createdAt: DateTime(2026),
+        updatedAt: DateTime(2026),
+      ),
+    );
+    registerFallbackValue(
+      EntityRelation(
+        id: 'rel-fallback',
+        userId: 'u1',
+        sourceId: 'e1',
+        targetType: TargetType.entity,
+        targetId: 'e2',
+        relationType: RelationType.relatesTo,
+        createdAt: DateTime(2026),
+      ),
+    );
+  });
+
   final now = DateTime(2026, 12, 16);
 
   LifeEntity makeEntity(
     String id,
     String title, {
     SemanticRole role = SemanticRole.project,
+    String? groupId,
   }) =>
       LifeEntity(
         id: id,
         userId: 'u1',
+        groupId: groupId,
         title: title,
         semanticRole: role,
         createdAt: now,
@@ -245,6 +280,57 @@ void main() {
       expect(result!.newRole, SemanticRole.idea);
       expect(result!.option.isCollection, isTrue);
       expect(result!.option.metadata['property_key'], 'ideas');
+    });
+  });
+
+  group('EntityVitrineCubit.createAndConnectEntity context inheritance', () {
+    Future<LifeEntity?> runCreate({String? parentGroupId}) async {
+      final entityRepo = _MockLifeEntityRepo();
+      final relationRepo = _MockEntityRelationRepo();
+      final overlayRepo = _MockUserEntityOverlayRepo();
+      final parent = makeEntity('p1', 'Parent', groupId: parentGroupId);
+
+      LifeEntity? createdArg;
+      when(() => entityRepo.getEntityById('p1')).thenAnswer((_) async => parent);
+      when(() => relationRepo.getRelationsForSource('p1'))
+          .thenAnswer((_) async => []);
+      when(() => relationRepo.getRelationsForTarget('p1', TargetType.entity))
+          .thenAnswer((_) async => []);
+      when(() => overlayRepo.getOverlay('p1')).thenAnswer((_) async => null);
+      when(() => entityRepo.createEntity(any())).thenAnswer((inv) async {
+        createdArg = inv.positionalArguments.first as LifeEntity;
+        return createdArg!;
+      });
+      when(() => relationRepo.createRelation(any()))
+          .thenAnswer((inv) async => inv.positionalArguments.first as EntityRelation);
+
+      final cubit = EntityVitrineCubit(
+        entityId: 'p1',
+        entityRepository: entityRepo,
+        relationRepository: relationRepo,
+        overlayRepository: overlayRepo,
+        initialEntity: parent,
+      );
+      await cubit.createAndConnectEntity(
+        title: 'Nuovo figlio',
+        role: SemanticRole.idea,
+      );
+      await cubit.close();
+      return createdArg;
+    }
+
+    test('inherits groupId from group parent entity', () async {
+      final created = await runCreate(parentGroupId: 'grp-123');
+      expect(created, isNotNull);
+      expect(created!.groupId, 'grp-123');
+      expect(created.isPersonal, isFalse);
+    });
+
+    test('stays personal (groupId null) from personal parent entity', () async {
+      final created = await runCreate(parentGroupId: null);
+      expect(created, isNotNull);
+      expect(created!.groupId, isNull);
+      expect(created.isPersonal, isTrue);
     });
   });
 }
