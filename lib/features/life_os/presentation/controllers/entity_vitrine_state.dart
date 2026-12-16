@@ -35,6 +35,7 @@ class EntityVitrineState extends Equatable {
   final List<EntityRelation> relations;
   final List<EntityRelation> incomingRelations;
   final List<ConnectedEntityItem> connectedEntities;
+  final List<LifeEntity> siblingEntities;
   final Map<String, List<LifeEntity>> subChildrenByChildId;
   final bool isSaving;
   final String? errorMessage;
@@ -47,6 +48,7 @@ class EntityVitrineState extends Equatable {
     this.relations = const [],
     this.incomingRelations = const [],
     this.connectedEntities = const [],
+    this.siblingEntities = const [],
     this.subChildrenByChildId = const {},
     this.isSaving = false,
     this.errorMessage,
@@ -86,6 +88,7 @@ class EntityVitrineState extends Equatable {
     List<EntityRelation>? relations,
     List<EntityRelation>? incomingRelations,
     List<ConnectedEntityItem>? connectedEntities,
+    List<LifeEntity>? siblingEntities,
     Map<String, List<LifeEntity>>? subChildrenByChildId,
     bool? isSaving,
     String? Function()? errorMessage,
@@ -98,6 +101,7 @@ class EntityVitrineState extends Equatable {
       relations: relations ?? this.relations,
       incomingRelations: incomingRelations ?? this.incomingRelations,
       connectedEntities: connectedEntities ?? this.connectedEntities,
+      siblingEntities: siblingEntities ?? this.siblingEntities,
       subChildrenByChildId: subChildrenByChildId ?? this.subChildrenByChildId,
       isSaving: isSaving ?? this.isSaving,
       errorMessage: errorMessage != null ? errorMessage() : this.errorMessage,
@@ -113,6 +117,7 @@ class EntityVitrineState extends Equatable {
         relations,
         incomingRelations,
         connectedEntities,
+        siblingEntities,
         subChildrenByChildId,
         isSaving,
         errorMessage,

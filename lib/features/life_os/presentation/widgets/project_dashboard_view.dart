@@ -17,6 +17,9 @@ class ProjectDashboardView extends StatefulWidget {
   final LifeEntity rootProject;
   final List<ConnectedEntityItem> parents;
   final List<ConnectedEntityItem> children;
+  final List<LifeEntity> siblings;
+  final bool isSiblingCarouselActive;
+  final VoidCallback? onToggleSiblingCarousel;
   final List<ConnectedEntityItem> connections;
   final List<PropertyTemplate> roleTemplates;
   final VoidCallback? onTapCurrentEntity;
@@ -39,6 +42,9 @@ class ProjectDashboardView extends StatefulWidget {
     required this.rootProject,
     this.parents = const [],
     this.children = const [],
+    this.siblings = const [],
+    this.isSiblingCarouselActive = false,
+    this.onToggleSiblingCarousel,
     this.connections = const [],
     this.roleTemplates = const [],
     this.onTapCurrentEntity,
@@ -154,6 +160,7 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
                   child: EntityParentsHeroSection(
                     parents: widget.parents,
                     onEntityReturned: widget.onConnectionReturned,
+                    onLongPressParent: widget.onToggleSiblingCarousel,
                   ),
                 ),
               ),
@@ -169,6 +176,9 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
                   parents: widget.parents,
                   children: widget.children,
                   reserveParentArrowSlot: true,
+                  siblings: widget.siblings,
+                  isSiblingCarouselActive: widget.isSiblingCarouselActive,
+                  onToggleSiblingCarousel: widget.onToggleSiblingCarousel,
                   onTapCurrentEntity: widget.onTapCurrentEntity ?? () {},
                   onAddConnection: widget.onAddConnection,
                   onEntityReturned: widget.onConnectionReturned,
