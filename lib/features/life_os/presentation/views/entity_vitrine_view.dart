@@ -76,6 +76,12 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
   final FocusNode _composerFocusNode = FocusNode();
 
   bool _isTechnicalDetailsExpanded = false;
+  bool _isSiblingCarouselActive = false;
+
+  void _toggleSiblingCarousel() {
+    HapticFeedback.mediumImpact();
+    setState(() => _isSiblingCarouselActive = !_isSiblingCarouselActive);
+  }
 
   @override
   void initState() {
@@ -276,6 +282,7 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                             child: EntityParentsHeroSection(
                               parents: state.parentEntities,
                               onEntityReturned: () => context.read<EntityVitrineCubit>().load(),
+                              onLongPressParent: _toggleSiblingCarousel,
                             ),
                           ),
                         ),
@@ -292,6 +299,9 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                               parents: state.parentEntities,
                               children: state.childEntities,
                               reserveParentArrowSlot: true,
+                              siblings: state.siblingEntities,
+                              isSiblingCarouselActive: _isSiblingCarouselActive,
+                              onToggleSiblingCarousel: _toggleSiblingCarousel,
                               onTapCurrentEntity: () => _openIdentityAndRoleSheet(context, entity),
                               onAddConnection: () => _handleAddConnection(context, entity, state),
                               onEntityReturned: () => context.read<EntityVitrineCubit>().load(),
@@ -1104,6 +1114,9 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
           rootProject: entity,
           parents: state.parentEntities,
           children: state.childEntities,
+          siblings: state.siblingEntities,
+          isSiblingCarouselActive: _isSiblingCarouselActive,
+          onToggleSiblingCarousel: _toggleSiblingCarousel,
           connections: state.nonHierarchicalConnections,
           roleTemplates: templateList,
           topHeaderHeight: headerHeight,

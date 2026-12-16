@@ -84,7 +84,18 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
           .where((c) => !c.isOutgoing && c.relation.relationType == RelationType.partOf)
           .map((c) => c.entity.id)
           .toList();
-      final subChildrenByChildId = await _resolveFirstLevelSubChildren(directChildIds);
+      final primaryParentId = connectedEntities
+          .where((c) => c.isOutgoing && c.relation.relationType == RelationType.partOf)
+          .map((c) => c.entity.id)
+          .firstOrNull;
+      final extra = await Future.wait<dynamic>([
+        _resolveFirstLevelSubChildren(directChildIds),
+        primaryParentId != null
+            ? _resolveSiblings(primaryParentId, entity)
+            : Future.value(const <LifeEntity>[]),
+      ]);
+      final subChildrenByChildId = extra[0] as Map<String, List<LifeEntity>>;
+      final siblingEntities = extra[1] as List<LifeEntity>;
 
       emit(state.copyWith(
         status: VitrineStatus.success,
@@ -92,6 +103,7 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
         relations: relations,
         incomingRelations: incomingRelations,
         connectedEntities: connectedEntities,
+        siblingEntities: siblingEntities,
         subChildrenByChildId: subChildrenByChildId,
         overlay: overlay,
         errorMessage: () => null,
@@ -101,6 +113,30 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
         status: VitrineStatus.failure,
         errorMessage: () => 'Errore durante il caricamento: $e',
       ));
+    }
+  }
+
+  Future<List<LifeEntity>> _resolveSiblings(
+    String parentId,
+    LifeEntity current,
+  ) async {
+    try {
+      final parentIncoming = await _relationRepository.getRelationsForTarget(
+        parentId,
+        TargetType.entity,
+      );
+      final siblingIds = parentIncoming
+          .where((r) => r.relationType == RelationType.partOf && r.sourceId != current.id)
+          .map((r) => r.sourceId)
+          .toSet();
+      if (siblingIds.isEmpty) return [current];
+      final fetched = await Future.wait(
+        siblingIds.map((id) => _entityRepository.getEntityById(id)),
+      );
+      final others = fetched.whereType<LifeEntity>().where((e) => e.isActive).toList();
+      return [current, ...others];
+    } catch (_) {
+      return [current];
     }
   }
 

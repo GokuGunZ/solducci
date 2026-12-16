@@ -138,6 +138,59 @@ void main() {
       await tester.pump();
       expect(tapped, isTrue);
     });
+
+    testWidgets('triggers 3D sibling carousel on parent arrow tap and parent chip long press',
+        (tester) async {
+      final parent = makeEntity('p0', 'Parent Project');
+      final current = makeEntity('c1', 'Child One', role: SemanticRole.idea);
+      final sibling2 = makeEntity('c2', 'Child Two', role: SemanticRole.idea);
+      final parentItem = ConnectedEntityItem(
+        entity: parent,
+        relation: EntityRelation(
+          id: 'rel-p',
+          userId: 'u1',
+          sourceId: 'c1',
+          targetType: TargetType.entity,
+          targetId: 'p0',
+          relationType: RelationType.partOf,
+          createdAt: now,
+        ),
+        isOutgoing: true,
+      );
+
+      bool active = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => EntityGenealogyHeroColumn(
+                currentEntity: current,
+                parents: [parentItem],
+                children: const [],
+                onTapCurrentEntity: () {},
+                onLongPressParent: () => setState(() => active = !active),
+                siblings: [current, sibling2],
+                isSiblingCarouselActive: active,
+                onToggleSiblingCarousel: () => setState(() => active = !active),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byKey(const Key('sibling_3d_carousel')), findsNothing);
+
+      // 1. Tap parent downward arrow -> activates 3D carousel
+      await tester.tap(find.byKey(const Key('parent_arrow_carousel_trigger')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('sibling_3d_carousel')), findsOneWidget);
+      expect(find.byKey(const Key('carousel_sibling_c2')), findsOneWidget);
+
+      // 2. Long-press parent chip -> toggles it back off
+      await tester.longPress(find.text('Parent Project'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('sibling_3d_carousel')), findsNothing);
+    });
   });
 
   group('EntityConnectionCaptureSheet', () {
