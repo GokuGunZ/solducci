@@ -27,16 +27,20 @@ import 'package:solducci/features/space/views/shopping_hub_view.dart';
 import 'package:solducci/features/space/views/notes_hub_view.dart';
 import 'package:solducci/features/space/views/asterisks_hub_view.dart';
 import 'package:solducci/features/space/views/resources_hub_view.dart';
+import 'package:solducci/features/space/models/space_connection.dart';
+import 'package:solducci/features/space/views/parallel_space_world_view.dart';
 import 'package:solducci/features/space/views/pantry_hub_view.dart';
 import 'package:solducci/views/documents/documents_home_view.dart';
 import 'package:solducci/features/time_management/views/time_management_hub.dart';
-import 'package:solducci/features/time_management/views/routine_hub.dart';
+import 'package:solducci/features/time_management/views/alarm_hub_view.dart';
+import 'package:solducci/features/time_management/views/alarm_settings_view.dart';
+import 'package:solducci/features/time_management/views/calendar_sync_view.dart';
+import 'package:solducci/features/time_management/views/routine_detail_view.dart';
 import 'package:solducci/features/time_management/views/create_scenario_view.dart';
 import 'package:solducci/features/time_management/views/create_trip_view.dart';
 import 'package:solducci/features/time_management/views/create_event_view.dart';
 import 'package:solducci/features/time_management/views/create_outing_view.dart';
 import 'package:solducci/features/time_management/views/create_availability_view.dart';
-import 'package:solducci/features/time_management/views/create_routine_view.dart';
 import 'package:solducci/features/time_management/views/trip_detail_view.dart';
 import 'package:solducci/features/time_management/views/event_detail_view.dart';
 import 'package:solducci/features/time_management/views/outing_detail_view.dart';
@@ -327,6 +331,16 @@ class AppRouter {
         builder: (context, state) => ShoppingListDetailView(documentId: state.pathParameters['id']!),
       ),
 
+      GoRoute(
+        path: '/space/parallel/:docType',
+        builder: (context, state) {
+          final docType = state.pathParameters['docType'] ?? 'note';
+          final space = SolducciSpaceType.fromDocumentType(docType) ??
+              SolducciSpaceType.notes;
+          return ParallelSpaceWorldView(spaceType: space);
+        },
+      ),
+
       // Time Management
       GoRoute(
         path: '/space/time_management',
@@ -334,7 +348,21 @@ class AppRouter {
       ),
       GoRoute(
         path: '/space/time_management/routines',
-        builder: (context, state) => const RoutineHub(),
+        builder: (context, state) => const AlarmHubView(),
+      ),
+      GoRoute(
+        path: '/space/time_management/alarm_settings',
+        builder: (context, state) => const AlarmSettingsView(),
+      ),
+      GoRoute(
+        path: '/space/time_management/calendar_sync',
+        builder: (context, state) => const CalendarSyncView(),
+      ),
+      GoRoute(
+        path: '/space/time_management/routines/:id',
+        builder: (context, state) => RoutineDetailView(
+          routineId: state.pathParameters['id']!,
+        ),
       ),
       GoRoute(
         path: '/space/time_management/create',
@@ -342,11 +370,15 @@ class AppRouter {
       ),
       GoRoute(
         path: '/space/time_management/create/trip',
-        builder: (context, state) => const CreateTripView(),
+        builder: (context, state) => CreateTripView(
+          initialDate: DateTime.tryParse(state.uri.queryParameters['date'] ?? ''),
+        ),
       ),
       GoRoute(
         path: '/space/time_management/create/event',
-        builder: (context, state) => const CreateEventView(),
+        builder: (context, state) => CreateEventView(
+          initialDate: DateTime.tryParse(state.uri.queryParameters['date'] ?? ''),
+        ),
       ),
       GoRoute(
         path: '/space/time_management/create/outing',
@@ -370,7 +402,7 @@ class AppRouter {
       ),
       GoRoute(
         path: '/space/time_management/create_routine',
-        builder: (context, state) => const CreateRoutineView(),
+        builder: (context, state) => const RoutineDetailView(),
       ),
 
       // Group Management Routes

@@ -1,11 +1,16 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:solducci/features/time_management/services/routine_alarm_scheduler.dart';
+import 'package:solducci/features/time_management/views/alarm_ringing_screen.dart';
 import 'package:solducci/routes/app_router.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/task_service.dart';
+import 'package:solducci/service/time_management_service.dart';
 import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/core/cache/cache_manager.dart';
 import 'package:solducci/core/cache/persistent/hive_adapters.dart';
@@ -62,11 +67,22 @@ Future<void> _initializeCaching() async {
   }
 }
 
+/// Entrypoint of the native `AlarmActivity`: the page shown while ringing.
+@pragma('vm:entry-point')
+Future<void> alarmMain() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await initializeDateFormatting('it_IT', null);
+  runApp(const AlarmRingingApp());
+}
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   // Initialize date formatting for Italian locale
   await initializeDateFormatting('it_IT', null);
+
+  // Initialize native routine notifications/alarms (non-blocking)
+  await RoutineAlarmScheduler().initialize();
 
   try {
     // Try loading from dart-define first (production builds)
@@ -118,6 +134,8 @@ void main() async {
     final session = Supabase.instance.client.auth.currentSession;
     if (session != null) {
       await ContextManager().initialize();
+      // Fire-and-forget: re-register routine alarms on this device.
+      unawaited(TimeManagementService().resyncAllRoutineAlarms());
     }
 
     // Listen to auth state changes
@@ -126,6 +144,9 @@ void main() async {
       if (session != null) {
         // User logged in
         await ContextManager().initialize();
+        if (data.event == AuthChangeEvent.signedIn) {
+          unawaited(TimeManagementService().resyncAllRoutineAlarms());
+        }
       } else {
         // User logged out
         ContextManager().clear();
