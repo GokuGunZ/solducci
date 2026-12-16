@@ -84,7 +84,18 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
           .where((c) => !c.isOutgoing && c.relation.relationType == RelationType.partOf)
           .map((c) => c.entity.id)
           .toList();
-      final subChildrenByChildId = await _resolveFirstLevelSubChildren(directChildIds);
+      final primaryParentId = connectedEntities
+          .where((c) => c.isOutgoing && c.relation.relationType == RelationType.partOf)
+          .map((c) => c.entity.id)
+          .firstOrNull;
+      final extra = await Future.wait<dynamic>([
+        _resolveFirstLevelSubChildren(directChildIds),
+        primaryParentId != null
+            ? _resolveSiblings(primaryParentId, entity)
+            : Future.value(const <LifeEntity>[]),
+      ]);
+      final subChildrenByChildId = extra[0] as Map<String, List<LifeEntity>>;
+      final siblingEntities = extra[1] as List<LifeEntity>;
 
       emit(state.copyWith(
         status: VitrineStatus.success,
@@ -92,6 +103,7 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
         relations: relations,
         incomingRelations: incomingRelations,
         connectedEntities: connectedEntities,
+        siblingEntities: siblingEntities,
         subChildrenByChildId: subChildrenByChildId,
         overlay: overlay,
         errorMessage: () => null,
@@ -101,6 +113,30 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
         status: VitrineStatus.failure,
         errorMessage: () => 'Errore durante il caricamento: $e',
       ));
+    }
+  }
+
+  Future<List<LifeEntity>> _resolveSiblings(
+    String parentId,
+    LifeEntity current,
+  ) async {
+    try {
+      final parentIncoming = await _relationRepository.getRelationsForTarget(
+        parentId,
+        TargetType.entity,
+      );
+      final siblingIds = parentIncoming
+          .where((r) => r.relationType == RelationType.partOf && r.sourceId != current.id)
+          .map((r) => r.sourceId)
+          .toSet();
+      if (siblingIds.isEmpty) return [current];
+      final fetched = await Future.wait(
+        siblingIds.map((id) => _entityRepository.getEntityById(id)),
+      );
+      final others = fetched.whereType<LifeEntity>().where((e) => e.isActive).toList();
+      return [current, ...others];
+    } catch (_) {
+      return [current];
     }
   }
 
@@ -539,36 +575,87 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
     }
   }
 
-  /// Creates a bilateral connection from this entity to [targetEntity]
+  /// Creates a connection between this entity and [targetEntity].
+  ///
+  /// When [relationType] is [RelationType.partOf], [targetEntity] becomes a
+  /// child (`sourceId: targetEntity.id -> targetId: entityId`) so genealogy and
+  /// graph views stay consistent. Otherwise the edge goes from `entityId` to
+  /// `targetEntity.id` with optional [metadata] (e.g. property/collection info).
   Future<bool> addConnection(
     LifeEntity targetEntity, {
     RelationType relationType = RelationType.relatesTo,
+    Map<String, dynamic> metadata = const {},
   }) async {
     if (targetEntity.id == entityId) return false;
     final userId = _currentUserId ?? '';
 
     emit(state.copyWith(isSaving: true, errorMessage: () => null));
     try {
+      final isChild = relationType == RelationType.partOf;
       final rel = EntityRelation(
         id: _uuid.v4(),
         userId: userId,
-        sourceId: entityId,
+        sourceId: isChild ? targetEntity.id : entityId,
         targetType: TargetType.entity,
-        targetId: targetEntity.id,
+        targetId: isChild ? entityId : targetEntity.id,
         relationType: relationType,
+        metadata: metadata,
         createdAt: DateTime.now(),
       );
       await _relationRepository.createRelation(rel);
       await load();
+      final label = metadata['property_label'] as String?;
       emit(state.copyWith(
         isSaving: false,
-        successMessage: () => 'Connessione aggiunta con "${targetEntity.title}".',
+        successMessage: () => label != null && label.isNotEmpty
+            ? 'Collegato "${targetEntity.title}" come $label.'
+            : 'Connessione aggiunta con "${targetEntity.title}".',
       ));
       return true;
     } catch (e) {
       emit(state.copyWith(
         isSaving: false,
         errorMessage: () => 'Impossibile creare la connessione.',
+      ));
+      return false;
+    }
+  }
+
+  /// Creates a new [LifeEntity] with [title] and [role] and connects it to this
+  /// entity with [relationType] and [metadata].
+  Future<bool> createAndConnectEntity({
+    required String title,
+    required SemanticRole role,
+    RelationType relationType = RelationType.relatesTo,
+    Map<String, dynamic> metadata = const {},
+  }) async {
+    final trimmed = title.trim();
+    if (trimmed.isEmpty) return false;
+    final userId = _currentUserId ?? '';
+    final now = DateTime.now();
+
+    emit(state.copyWith(isSaving: true, errorMessage: () => null));
+    try {
+      final created = await _entityRepository.createEntity(
+        LifeEntity(
+          id: _uuid.v4(),
+          userId: userId,
+          groupId: state.entity?.groupId,
+          title: trimmed,
+          semanticRole: role,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
+      return await addConnection(
+        created,
+        relationType: relationType,
+        metadata: metadata,
+      );
+    } catch (e) {
+      emit(state.copyWith(
+        isSaving: false,
+        errorMessage: () => 'Impossibile creare e collegare "$trimmed".',
       ));
       return false;
     }

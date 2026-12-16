@@ -99,16 +99,6 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
         ),
         actions: [
           IconButton(
-            tooltip: 'Esplora LifeOS',
-            icon: const Icon(Icons.explore_outlined, color: Colors.white70),
-            onPressed: () async {
-              await context.push('/life_os/explore');
-              if (context.mounted) {
-                context.read<LifeOsCenterCubit>().loadEntities();
-              }
-            },
-          ),
-          IconButton(
             tooltip: 'Personalizza Nature e Proprietà',
             icon: const Icon(Icons.tune_rounded, color: Colors.white70),
             onPressed: () => context.push('/life_os/customize'),
@@ -269,39 +259,54 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
   }
 
   Widget _buildSystemOrientationHeader(LifeOsCenterState state) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFF18181B),
+    return Material(
+      color: const Color(0xFF18181B),
+      borderRadius: BorderRadius.circular(16),
+      child: InkWell(
+        key: const Key('life_os_orientation_banner'),
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: Colors.white.withOpacity(0.06)),
-      ),
-      child: Row(
-        children: [
-          Container(
-            width: 10,
-            height: 10,
-            decoration: BoxDecoration(
-              color: state.isLoading
-                  ? const Color(0xFFF59E0B)
-                  : const Color(0xFF10B981),
-              shape: BoxShape.circle,
-            ),
+        onTap: () async {
+          await context.push('/life_os/explore');
+          if (mounted) {
+            context.read<LifeOsCenterCubit>().loadEntities();
+          }
+        },
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: Colors.white.withOpacity(0.06)),
           ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              state.isLoading
-                  ? 'Sincronizzazione in corso...'
-                  : '${state.seedCount} ${state.seedCount == 1 ? "Seme" : "Semi"} in attesa · ${state.activeEntityCount} ${state.activeEntityCount == 1 ? "Attiva" : "Attive"}',
-              style: const TextStyle(
-                color: Colors.white70,
-                fontSize: 13,
-                fontWeight: FontWeight.w500,
+          child: Row(
+            children: [
+              Container(
+                width: 10,
+                height: 10,
+                decoration: BoxDecoration(
+                  color: state.isLoading
+                      ? const Color(0xFFF59E0B)
+                      : const Color(0xFF10B981),
+                  shape: BoxShape.circle,
+                ),
               ),
-            ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  state.isLoading
+                      ? 'Sincronizzazione in corso...'
+                      : '${state.seedCount} ${state.seedCount == 1 ? "Seme" : "Semi"} in attesa · ${state.activeEntityCount} ${state.activeEntityCount == 1 ? "Attiva" : "Attive"}',
+                  style: const TextStyle(
+                    color: Colors.white70,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Icon(Icons.explore_outlined, size: 18, color: Colors.white70),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }

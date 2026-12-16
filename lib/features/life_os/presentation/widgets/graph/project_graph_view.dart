@@ -352,9 +352,13 @@ class ProjectGraphViewState extends State<ProjectGraphView> {
       ));
     }
 
-    // 3. Immediate Children arranged orbitally + optional expanded sub-nodes
+    // 3. Immediate Children arranged orbitally + recursive expanded descendants
     final childCount = _immediateChildren.length;
     final orbitRadius = childCount > 5 ? 160.0 : 130.0;
+    final visited = <String>{
+      _currentFocalEntity.id,
+      ..._immediateChildren.map((c) => c.id),
+    };
 
     for (int i = 0; i < childCount; i++) {
       final child = _immediateChildren[i];
@@ -380,43 +384,90 @@ class ProjectGraphViewState extends State<ProjectGraphView> {
       ));
 
       if (_expandedNodeIds.contains(child.id)) {
-        final subChildren =
-            _expandedChildrenByParent[child.id] ?? const <LifeEntity>[];
-        final subCount = subChildren.length;
-        if (subCount > 0) {
-          final spread = math.min(math.pi * 0.85, subCount * 0.48);
-          final subRadius = subCount > 4 ? 105.0 : 88.0;
-          for (int j = 0; j < subCount; j++) {
-            final sub = subChildren[j];
-            final offsetAngle = subCount == 1
-                ? 0.0
-                : -spread / 2 + (spread / (subCount - 1)) * j;
-            final subAngle = angle + offsetAngle;
-            final subGraphPos = Offset(
-              childGraphPos.dx + subRadius * math.cos(subAngle),
-              childGraphPos.dy + subRadius * math.sin(subAngle),
-            );
-            final subPos = _applyTransform(subGraphPos, baseCenter);
-            final isSubSelected = _selectedEntity?.id == sub.id;
-
-            nodes.add(VisualGraphNode(
-              entity: sub,
-              position: subPos,
-              radius: 19 * _scale,
-              childCount: _childCounts[sub.id] ?? 0,
-              isSelected: isSubSelected,
-            ));
-            edges.add(VisualGraphEdge(
-              from: childPos,
-              to: subPos,
-              isHighlighted: isChildSelected || isSubSelected,
-            ));
-          }
-        }
+        _appendExpandedDescendants(
+          parent: child,
+          parentGraphPos: childGraphPos,
+          parentScreenPos: childPos,
+          baseAngle: angle,
+          depth: 2,
+          baseCenter: baseCenter,
+          isParentSelected: isChildSelected,
+          visited: visited,
+          nodes: nodes,
+          edges: edges,
+        );
       }
     }
 
     return (nodes: nodes, edges: edges, center: transformedCenter);
+  }
+
+  void _appendExpandedDescendants({
+    required LifeEntity parent,
+    required Offset parentGraphPos,
+    required Offset parentScreenPos,
+    required double baseAngle,
+    required int depth,
+    required Offset baseCenter,
+    required bool isParentSelected,
+    required Set<String> visited,
+    required List<VisualGraphNode> nodes,
+    required List<VisualGraphEdge> edges,
+  }) {
+    final subChildren =
+        _expandedChildrenByParent[parent.id] ?? const <LifeEntity>[];
+    final subCount = subChildren.length;
+    if (subCount == 0) return;
+
+    final maxSpread = math.max(0.55, math.pi * 0.85 - (depth - 2) * 0.14);
+    final spread = math.min(maxSpread, subCount * 0.48);
+    final decay = math.max(0.62, 1.0 - (depth - 2) * 0.08);
+    final subRadius = (subCount > 4 ? 105.0 : 88.0) * decay;
+    final nodeRadius = math.max(14.0, 19.0 - (depth - 2) * 1.8) * _scale;
+
+    for (int j = 0; j < subCount; j++) {
+      final sub = subChildren[j];
+      if (!visited.add(sub.id)) continue;
+
+      final offsetAngle = subCount == 1
+          ? 0.0
+          : -spread / 2 + (spread / (subCount - 1)) * j;
+      final subAngle = baseAngle + offsetAngle;
+      final subGraphPos = Offset(
+        parentGraphPos.dx + subRadius * math.cos(subAngle),
+        parentGraphPos.dy + subRadius * math.sin(subAngle),
+      );
+      final subPos = _applyTransform(subGraphPos, baseCenter);
+      final isSubSelected = _selectedEntity?.id == sub.id;
+
+      nodes.add(VisualGraphNode(
+        entity: sub,
+        position: subPos,
+        radius: nodeRadius,
+        childCount: _childCounts[sub.id] ?? 0,
+        isSelected: isSubSelected,
+      ));
+      edges.add(VisualGraphEdge(
+        from: parentScreenPos,
+        to: subPos,
+        isHighlighted: isParentSelected || isSubSelected,
+      ));
+
+      if (_expandedNodeIds.contains(sub.id)) {
+        _appendExpandedDescendants(
+          parent: sub,
+          parentGraphPos: subGraphPos,
+          parentScreenPos: subPos,
+          baseAngle: subAngle,
+          depth: depth + 1,
+          baseCenter: baseCenter,
+          isParentSelected: isSubSelected,
+          visited: visited,
+          nodes: nodes,
+          edges: edges,
+        );
+      }
+    }
   }
 
   @override

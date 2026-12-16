@@ -8,6 +8,8 @@ import 'package:solducci/features/life_os/domain/services/user_property_pack_ser
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_cubit.dart';
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_action_dialogs.dart';
+import 'package:solducci/features/life_os/presentation/widgets/entity_collections_section.dart';
+import 'package:solducci/features/life_os/presentation/widgets/entity_connection_capture_sheet.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connections_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_genealogy_hero.dart';
 import 'package:solducci/features/life_os/presentation/widgets/human_intention_action_sheet.dart';
@@ -74,6 +76,12 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
   final FocusNode _composerFocusNode = FocusNode();
 
   bool _isTechnicalDetailsExpanded = false;
+  bool _isSiblingCarouselActive = false;
+
+  void _toggleSiblingCarousel() {
+    HapticFeedback.mediumImpact();
+    setState(() => _isSiblingCarouselActive = !_isSiblingCarouselActive);
+  }
 
   @override
   void initState() {
@@ -202,7 +210,7 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
             ? getIt<UserPropertyPackService>().getCachedTemplatesForRole(entity.semanticRole)
             : RolePropertyPacks.getSuggestionsForRole(entity.semanticRole);
         final suggestedTemplates = templateList
-            .where((t) => !entity.properties.any((p) => p.key == t.key))
+            .where((t) => !t.isCollection && !entity.properties.any((p) => p.key == t.key))
             .toList();
 
         final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
@@ -274,6 +282,7 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                             child: EntityParentsHeroSection(
                               parents: state.parentEntities,
                               onEntityReturned: () => context.read<EntityVitrineCubit>().load(),
+                              onLongPressParent: _toggleSiblingCarousel,
                             ),
                           ),
                         ),
@@ -290,7 +299,11 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                               parents: state.parentEntities,
                               children: state.childEntities,
                               reserveParentArrowSlot: true,
+                              siblings: state.siblingEntities,
+                              isSiblingCarouselActive: _isSiblingCarouselActive,
+                              onToggleSiblingCarousel: _toggleSiblingCarousel,
                               onTapCurrentEntity: () => _openIdentityAndRoleSheet(context, entity),
+                              onAddConnection: () => _handleAddConnection(context, entity, state),
                               onEntityReturned: () => context.read<EntityVitrineCubit>().load(),
                             ),
                             const SizedBox(height: 22),
@@ -372,9 +385,27 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                             ),
                             const SizedBox(height: 10),
 
-                            // Base Property: Bilateral Connections (excludes Parents & Children shown in hero column)
-                            EntityConnectionsPropertyRow(
+                            // Special Collection Connections (e.g. "Idee")
+                            EntityCollectionsSection(
                               connections: state.nonHierarchicalConnections,
+                              roleTemplates: templateList,
+                              onAddToCollection: (optionId) => _handleAddConnection(
+                                context,
+                                entity,
+                                state,
+                                initialOptionId: optionId,
+                              ),
+                              onEntityReturned: () => context.read<EntityVitrineCubit>().load(),
+                            ),
+
+                            // Base Property: Bilateral Connections (hidden when empty)
+                            EntityConnectionsPropertyRow(
+                              connections: state.nonHierarchicalConnections
+                                  .where((c) => !EntityCollectionsSection.isCollectionConnection(
+                                        c,
+                                        {for (final t in templateList) if (t.isCollection) t.key},
+                                      ))
+                                  .toList(),
                               onAddConnection: () => _handleAddConnection(context, entity, state),
                               onConnectionReturned: () => context.read<EntityVitrineCubit>().load(),
                             ),
@@ -792,8 +823,9 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
   Future<void> _handleAddConnection(
     BuildContext context,
     LifeEntity currentEntity,
-    EntityVitrineState state,
-  ) async {
+    EntityVitrineState state, {
+    String? initialOptionId,
+  }) async {
     final cubit = context.read<EntityVitrineCubit>();
     try {
       final repo = getIt<LifeEntityRepository>();
@@ -810,13 +842,33 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
           .toList()
         ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 
+      final roleTemplates = getIt.isRegistered<UserPropertyPackService>()
+          ? await getIt<UserPropertyPackService>().getTemplatesForRole(currentEntity.semanticRole)
+          : RolePropertyPacks.getSuggestionsForRole(currentEntity.semanticRole);
+
       if (!mounted) return;
-      final selected = await showEntityConnectionPickerSheet(
+      final result = await EntityConnectionCaptureSheet.show(
         context,
-        candidates: candidates,
+        parentEntity: currentEntity,
+        candidateEntities: candidates,
+        roleTemplates: roleTemplates,
+        initialOptionId: initialOptionId,
       );
-      if (selected != null && mounted) {
-        await cubit.addConnection(selected);
+      if (result == null || !mounted) return;
+
+      if (result.existingEntity != null) {
+        await cubit.addConnection(
+          result.existingEntity!,
+          relationType: result.option.relationType,
+          metadata: result.option.metadata,
+        );
+      } else if (result.newTitle != null && result.newTitle!.isNotEmpty) {
+        await cubit.createAndConnectEntity(
+          title: result.newTitle!,
+          role: result.newRole,
+          relationType: result.option.relationType,
+          metadata: result.option.metadata,
+        );
       }
     } catch (_) {}
   }
@@ -1055,15 +1107,28 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
     final floatingNavBottomOffset = (safeBottom > 0 ? safeBottom + 8 : 14.0) + 64.0;
     switch (_projectTabMode) {
       case ProjectTabMode.panoramica:
+        final templateList = getIt.isRegistered<UserPropertyPackService>()
+            ? getIt<UserPropertyPackService>().getCachedTemplatesForRole(entity.semanticRole)
+            : RolePropertyPacks.getSuggestionsForRole(entity.semanticRole);
         return ProjectDashboardView(
           rootProject: entity,
           parents: state.parentEntities,
           children: state.childEntities,
+          siblings: state.siblingEntities,
+          isSiblingCarouselActive: _isSiblingCarouselActive,
+          onToggleSiblingCarousel: _toggleSiblingCarousel,
           connections: state.nonHierarchicalConnections,
+          roleTemplates: templateList,
           topHeaderHeight: headerHeight,
           bottomInset: floatingNavBottomOffset,
           onTapCurrentEntity: () => _openIdentityAndRoleSheet(context, entity),
           onAddConnection: () => _handleAddConnection(context, entity, state),
+          onAddToCollection: (optionId) => _handleAddConnection(
+            context,
+            entity,
+            state,
+            initialOptionId: optionId,
+          ),
           onConnectionReturned: () => cubit.load(),
           onSwitchToFolders: () => setState(() => _projectTabMode = ProjectTabMode.cartelle),
           onSwitchToGraph: () => setState(() => _projectTabMode = ProjectTabMode.grafo),

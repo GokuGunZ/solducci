@@ -2,7 +2,7 @@ import 'package:equatable/equatable.dart';
 import 'package:solducci/features/life_os/domain/models/enums.dart';
 
 /// Data type of an EntityProperty.
-enum PropertyType { text, date, number, url }
+enum PropertyType { text, date, number, url, collection }
 
 /// Pure domain representation of a progressive property attached to a [LifeEntity].
 class EntityProperty extends Equatable {
@@ -61,6 +61,7 @@ class EntityProperty extends Equatable {
         return d != null ? d.toIso8601String() : value.toString();
       case PropertyType.text:
       case PropertyType.url:
+      case PropertyType.collection:
         return value.toString();
     }
   }
@@ -101,6 +102,7 @@ class EntityProperty extends Equatable {
         break;
       case PropertyType.text:
       case PropertyType.url:
+      case PropertyType.collection:
         typedVal = rawVal?.toString() ?? '';
         break;
     }
@@ -124,32 +126,46 @@ class PropertyTemplate extends Equatable {
   final String placeholder;
   final PropertyType defaultType;
 
+  /// Optional target [SemanticRole] when [defaultType] is [PropertyType.collection]
+  /// (e.g. "Idee" collection on a Project targets [SemanticRole.idea]).
+  final SemanticRole? targetRole;
+
   const PropertyTemplate({
     required this.key,
     required this.label,
     required this.placeholder,
     this.defaultType = PropertyType.text,
+    this.targetRole,
   });
+
+  bool get isCollection => defaultType == PropertyType.collection;
 
   Map<String, dynamic> toJson() => {
         'key': key,
         'label': label,
         'placeholder': placeholder,
         'type': defaultType.name,
+        if (targetRole != null) 'target_role': targetRole!.name,
       };
 
-  factory PropertyTemplate.fromJson(Map<String, dynamic> json) => PropertyTemplate(
-        key: json['key'] as String? ?? '',
-        label: json['label'] as String? ?? '',
-        placeholder: json['placeholder'] as String? ?? '',
-        defaultType: PropertyType.values.firstWhere(
-          (t) => t.name == json['type'],
-          orElse: () => PropertyType.text,
-        ),
-      );
+  factory PropertyTemplate.fromJson(Map<String, dynamic> json) {
+    final rawRole = json['target_role'] as String?;
+    return PropertyTemplate(
+      key: json['key'] as String? ?? '',
+      label: json['label'] as String? ?? '',
+      placeholder: json['placeholder'] as String? ?? '',
+      defaultType: PropertyType.values.firstWhere(
+        (t) => t.name == json['type'],
+        orElse: () => PropertyType.text,
+      ),
+      targetRole: rawRole != null && rawRole.isNotEmpty
+          ? SemanticRole.fromString(rawRole)
+          : null,
+    );
+  }
 
   @override
-  List<Object?> get props => [key, label, placeholder, defaultType];
+  List<Object?> get props => [key, label, placeholder, defaultType, targetRole];
 }
 
 /// Suggested, non-prescriptive Property Packs per [SemanticRole].
@@ -173,6 +189,13 @@ class RolePropertyPacks {
             label: 'Scadenza / Orizzonte',
             placeholder: 'Entro quale orizzonte temporale o data target?',
             defaultType: PropertyType.date,
+          ),
+          PropertyTemplate(
+            key: 'ideas',
+            label: 'Idee',
+            placeholder: 'Collezione di idee collegate',
+            defaultType: PropertyType.collection,
+            targetRole: SemanticRole.idea,
           ),
         ];
 

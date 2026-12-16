@@ -4,6 +4,7 @@ import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/models/project_scope_context.dart';
 import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
+import 'package:solducci/features/life_os/presentation/widgets/entity_collections_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connections_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_genealogy_hero.dart';
 import 'package:solducci/features/life_os/presentation/widgets/living_block_card.dart';
@@ -16,9 +17,14 @@ class ProjectDashboardView extends StatefulWidget {
   final LifeEntity rootProject;
   final List<ConnectedEntityItem> parents;
   final List<ConnectedEntityItem> children;
+  final List<LifeEntity> siblings;
+  final bool isSiblingCarouselActive;
+  final VoidCallback? onToggleSiblingCarousel;
   final List<ConnectedEntityItem> connections;
+  final List<PropertyTemplate> roleTemplates;
   final VoidCallback? onTapCurrentEntity;
   final VoidCallback? onAddConnection;
+  final void Function(String optionId)? onAddToCollection;
   final VoidCallback? onConnectionReturned;
   final VoidCallback onSwitchToFolders;
   final VoidCallback onSwitchToGraph;
@@ -36,9 +42,14 @@ class ProjectDashboardView extends StatefulWidget {
     required this.rootProject,
     this.parents = const [],
     this.children = const [],
+    this.siblings = const [],
+    this.isSiblingCarouselActive = false,
+    this.onToggleSiblingCarousel,
     this.connections = const [],
+    this.roleTemplates = const [],
     this.onTapCurrentEntity,
     this.onAddConnection,
+    this.onAddToCollection,
     this.onConnectionReturned,
     required this.onSwitchToFolders,
     required this.onSwitchToGraph,
@@ -149,6 +160,7 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
                   child: EntityParentsHeroSection(
                     parents: widget.parents,
                     onEntityReturned: widget.onConnectionReturned,
+                    onLongPressParent: widget.onToggleSiblingCarousel,
                   ),
                 ),
               ),
@@ -164,7 +176,11 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
                   parents: widget.parents,
                   children: widget.children,
                   reserveParentArrowSlot: true,
+                  siblings: widget.siblings,
+                  isSiblingCarouselActive: widget.isSiblingCarouselActive,
+                  onToggleSiblingCarousel: widget.onToggleSiblingCarousel,
                   onTapCurrentEntity: widget.onTapCurrentEntity ?? () {},
+                  onAddConnection: widget.onAddConnection,
                   onEntityReturned: widget.onConnectionReturned,
                 ),
                 if (widget.rootProject.description != null &&
@@ -179,9 +195,20 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
                 const SizedBox(height: 16),
               ],
 
-              // 1b. Bilateral Connections Base Property (non-hierarchical links only)
-              EntityConnectionsPropertyRow(
+              // 1b. Special Collections (e.g. "Idee") & non-hierarchical Connections
+              EntityCollectionsSection(
                 connections: widget.connections,
+                roleTemplates: widget.roleTemplates,
+                onAddToCollection: widget.onAddToCollection,
+                onEntityReturned: widget.onConnectionReturned,
+              ),
+              EntityConnectionsPropertyRow(
+                connections: widget.connections
+                    .where((c) => !EntityCollectionsSection.isCollectionConnection(
+                          c,
+                          {for (final t in widget.roleTemplates) if (t.isCollection) t.key},
+                        ))
+                    .toList(),
                 onAddConnection: widget.onAddConnection,
                 onConnectionReturned: widget.onConnectionReturned,
               ),
