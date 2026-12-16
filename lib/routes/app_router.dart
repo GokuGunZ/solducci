@@ -63,6 +63,7 @@ import 'package:solducci/features/wallets/views/wallets_management_view.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/presentation/views/life_os_center_view.dart';
 import 'package:solducci/features/life_os/presentation/views/entity_vitrine_view.dart';
+import 'package:solducci/features/life_os/external_capture/capture_bubble_view.dart';
 import 'package:solducci/features/life_os/presentation/views/customize_life_os_view.dart';
 import 'package:solducci/features/life_os/presentation/views/life_os_explorer_view.dart';
 
@@ -493,6 +494,10 @@ class AppRouter {
       GoRoute(
         path: '/life_os/customize',
         builder: (context, state) => const CustomizeLifeOsView(),
+      ),
+      GoRoute(
+        path: '/life_os/capture_bubble',
+        builder: (context, state) => const CaptureBubbleView(),
       ),
       GoRoute(
         path: '/life_os/entity/:id',

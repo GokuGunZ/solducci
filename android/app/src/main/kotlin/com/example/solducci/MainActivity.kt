@@ -1,23 +1,33 @@
 package com.gokugunz.solducci
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import androidx.core.content.pm.ShortcutInfoCompat
+import androidx.core.content.pm.ShortcutManagerCompat
+import androidx.core.graphics.drawable.IconCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileOutputStream
+import java.util.UUID
 
 class MainActivity: FlutterActivity() {
     private val CHANNEL = "com.gokugunz.solducci/intent"
     private var initialFilePath: String? = null
     private var alarmChannel: AlarmChannel? = null
     private var calendarChannel: CalendarChannel? = null
+    private var initialEntityId: String? = null
+    private var captureChannel: CaptureChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         handleIntent(intent, true)
+        publishCaptureShortcut()
+        // In case the system or the user had stopped the app
+        CaptureBubble.sync(this)
     }
 
     override fun onResume() {
@@ -33,18 +43,24 @@ class MainActivity: FlutterActivity() {
         }
     }
 
-    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
-        alarmChannel?.dispose()
-        alarmChannel = null
-        super.cleanUpFlutterEngine(flutterEngine)
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent, false)
     }
 
     private fun handleIntent(intent: Intent?, isInitial: Boolean) {
+        if (intent?.action == ACTION_OPEN_ENTITY) {
+            // This activity is exported: accept nothing but an id.
+            val entityId = intent.getStringExtra(EXTRA_ENTITY_ID)
+                ?.let { runCatching { UUID.fromString(it).toString() }.getOrNull() } ?: return
+            if (isInitial) {
+                initialEntityId = entityId
+            } else {
+                flutterEngine?.dartExecutor?.binaryMessenger?.let {
+                    MethodChannel(it, CHANNEL).invokeMethod("openEntity", entityId)
+                }
+            }
+        }
         if (intent?.action == Intent.ACTION_VIEW) {
             intent.data?.let { uri ->
                 val filePath = copyUriToCache(uri)
@@ -57,6 +73,16 @@ class MainActivity: FlutterActivity() {
                 }
             }
         }
+    }
+
+    /** "Cattura un seme", in the menu shown by long-pressing the app icon. */
+    private fun publishCaptureShortcut() {
+        val shortcut = ShortcutInfoCompat.Builder(this, "capture_seed")
+            .setShortLabel(getString(R.string.capture_shortcut))
+            .setIcon(IconCompat.createWithResource(this, R.drawable.ic_capture_seed))
+            .setIntent(Intent(this, CaptureActivity::class.java).setAction(Intent.ACTION_VIEW))
+            .build()
+        runCatching { ShortcutManagerCompat.pushDynamicShortcut(this, shortcut) }
     }
 
     private fun copyUriToCache(uri: Uri): String? {
@@ -94,14 +120,43 @@ class MainActivity: FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         alarmChannel = AlarmChannel(this, flutterEngine.dartExecutor.binaryMessenger)
         calendarChannel = CalendarChannel(this, flutterEngine.dartExecutor.binaryMessenger)
+        captureChannel =
+            CaptureChannel(this, flutterEngine.dartExecutor.binaryMessenger, isMain = true)
         
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, CHANNEL).setMethodCallHandler { call, result ->
             if (call.method == "getInitialFile") {
                 result.success(initialFilePath)
                 initialFilePath = null // consume it
+            } else if (call.method == "getInitialEntity") {
+                result.success(initialEntityId)
+                initialEntityId = null
             } else {
                 result.notImplemented()
             }
         }
+    }
+
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        alarmChannel?.dispose()
+        alarmChannel = null
+        captureChannel?.engineGone()
+        captureChannel = null
+        super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    companion object {
+        private const val ACTION_OPEN_ENTITY = "com.gokugunz.solducci.OPEN_ENTITY"
+        private const val EXTRA_ENTITY_ID = "entityId"
+
+        /** Opens the app, on the given entity if any. */
+        fun openIntent(context: Context, entityId: String? = null): Intent =
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .apply {
+                    if (entityId != null) {
+                        action = ACTION_OPEN_ENTITY
+                        putExtra(EXTRA_ENTITY_ID, entityId)
+                    }
+                }
     }
 }

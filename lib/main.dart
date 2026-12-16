@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:solducci/features/time_management/services/alarm_platform.dart';
 import 'package:solducci/features/time_management/services/routine_alarm_scheduler.dart';
@@ -12,7 +11,10 @@ import 'package:solducci/routes/app_router.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/task_service.dart';
 import 'package:solducci/service/time_management_service.dart';
+import 'package:solducci/core/config/supabase_config.dart';
 import 'package:solducci/core/di/service_locator.dart';
+import 'package:solducci/features/life_os/external_capture/capture_app.dart';
+import 'package:solducci/features/life_os/external_capture/main_session_host.dart';
 import 'package:solducci/core/cache/cache_manager.dart';
 import 'package:solducci/core/cache/persistent/hive_adapters.dart';
 import 'package:solducci/service/expense_service_cached.dart';
@@ -76,6 +78,10 @@ Future<void> alarmMain() async {
   runApp(const AlarmRingingApp());
 }
 
+/// Entrypoint of the native `CaptureActivity`: the seed bar shown over other apps.
+@pragma('vm:entry-point')
+Future<void> captureMain() => runCaptureApp();
+
 Future<void> _syncNativeAlarmAuth(String url, String anonKey, Session? session) async {
   try {
     const platform = AlarmPlatform();
@@ -103,41 +109,15 @@ void main() async {
   await RoutineAlarmScheduler().initialize();
 
   try {
-    // Try loading from dart-define first (production builds)
-    const supabaseUrlFromDefine = String.fromEnvironment('SUPABASE_URL');
-    const supabaseKeyFromDefine = String.fromEnvironment('SUPABASE_ANON_KEY');
+    final config = await SupabaseConfig.load();
 
-    String? supabaseUrl = supabaseUrlFromDefine.isNotEmpty
-        ? supabaseUrlFromDefine
-        : null;
-    String? supabaseKey = supabaseKeyFromDefine.isNotEmpty
-        ? supabaseKeyFromDefine
-        : null;
-
-    // Fallback to .env file for local development (flutter run)
-    if (supabaseUrl == null || supabaseKey == null) {
-      try {
-        await dotenv.load(fileName: "assets/dev/.env");
-        supabaseUrl = dotenv.env['SUPABASE_URL'];
-        supabaseKey = dotenv.env['SUPABASE_ANON_KEY'];
-      } catch (e) {
-        // .env file not found or can't be loaded - will check credentials below
-      }
-    }
-
-    // Validate that we have the required credentials
-    if (supabaseUrl == null ||
-        supabaseKey == null ||
-        supabaseUrl.isEmpty ||
-        supabaseKey.isEmpty) {
-      throw Exception(
-        'Missing Supabase credentials.\n\n'
-        'For local development: Create assets/dev/.env with SUPABASE_URL and SUPABASE_ANON_KEY\n'
-        'For production builds: Use --dart-define to pass credentials',
-      );
-    }
-
-    await Supabase.initialize(url: supabaseUrl, anonKey: supabaseKey);
+    // The capture window may be refreshing the same session in another engine
+    final sessionHost = MainSessionHost();
+    await sessionHost.initializeSession(
+      () => Supabase.initialize(url: config.url, anonKey: config.anonKey),
+    );
+    sessionHost.watchAuth();
+    unawaited(sessionHost.resumePendingCaptures());
 
     // Initialize caching framework
     await _initializeCaching();
@@ -150,7 +130,7 @@ void main() async {
 
     // Initialize ContextManager if user is already logged in
     final session = Supabase.instance.client.auth.currentSession;
-    await _syncNativeAlarmAuth(supabaseUrl, supabaseKey, session);
+    await _syncNativeAlarmAuth(config.url, config.anonKey, session);
     if (session != null) {
       await ContextManager().initialize();
       // Fire-and-forget: re-register routine alarms on this device.
@@ -160,7 +140,7 @@ void main() async {
     // Listen to auth state changes
     Supabase.instance.client.auth.onAuthStateChange.listen((data) async {
       final session = data.session;
-      await _syncNativeAlarmAuth(supabaseUrl!, supabaseKey!, session);
+      await _syncNativeAlarmAuth(config.url, config.anonKey, session);
       if (session != null) {
         // User logged in or token refreshed
         await ContextManager().initialize();
@@ -267,17 +247,21 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
   static const platform = MethodChannel('com.gokugunz.solducci/intent');
   DateTime? _lastAlarmResync;
 
+  StreamSubscription<AuthState>? _signInSubscription;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _handleInitialIntent();
+    _handleInitialEntity();
     platform.setMethodCallHandler(_handleMethodCall);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _signInSubscription?.cancel();
     super.dispose();
   }
 
@@ -292,6 +276,38 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
     if (Supabase.instance.client.auth.currentSession != null) {
       unawaited(TimeManagementService().resyncAllRoutineAlarms());
     }
+  }
+
+  /// An entity to open, asked from the capture window while the app was closed.
+  Future<void> _handleInitialEntity() async {
+    try {
+      final entityId = await platform.invokeMethod<String>('getInitialEntity');
+      if (entityId == null) return;
+      // Lets the first route settle, as for files
+      await Future<void>.delayed(const Duration(milliseconds: 500));
+      _openEntity(entityId);
+    } on MissingPluginException {
+      // Only Android has it
+    }
+  }
+
+  /// Opens the entity now, or right after the user signs in.
+  void _openEntity(String entityId) {
+    if (!mounted) return;
+    final auth = Supabase.instance.client.auth;
+    _signInSubscription?.cancel();
+    if (auth.currentSession != null) {
+      AppRouter.router.push('/life_os/entity/$entityId');
+      return;
+    }
+    _signInSubscription = auth.onAuthStateChange.listen((data) {
+      if (data.event != AuthChangeEvent.signedIn) return;
+      _signInSubscription?.cancel();
+      // After the router has left the login page
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) AppRouter.router.push('/life_os/entity/$entityId');
+      });
+    });
   }
 
   Future<void> _handleInitialIntent() async {
@@ -311,6 +327,8 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
     if (call.method == "onNewFile") {
       final String filePath = call.arguments;
       if (mounted) AppRouter.router.push('/markdown-viewer', extra: filePath);
+    } else if (call.method == 'openEntity') {
+      _openEntity(call.arguments as String);
     }
   }
 

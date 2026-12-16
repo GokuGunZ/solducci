@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="capture_shortcut">Cattura un seme</string>
+    <string name="bubble_channel">Bolla di cattura</string>
+    <string name="bubble_notification_title">Bolla di cattura attiva</string>
+    <string name="bubble_notification_text">Tocca per catturare un seme</string>
+    <string name="bubble_hide">Nascondi bolla</string>
+    <string name="bubble_switched_off">Bolla spenta. Puoi riaccenderla dal Profilo di Solducci.</string>
+    <string name="bubble_special_use">Shows a floating icon, switched on by the user, that opens the seed capture bar over other apps.</string>
+</resources>

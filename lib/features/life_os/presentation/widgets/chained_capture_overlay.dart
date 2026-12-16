@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/services/seed_flow_writer.dart';
 import 'package:solducci/features/life_os/presentation/widgets/dynamic_capture_bar.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:uuid/uuid.dart';
@@ -14,6 +17,9 @@ import 'package:uuid/uuid.dart';
 class ChainedCaptureOverlay extends StatefulWidget {
   final LifeEntity initialSeed;
   final List<SeedMention> initialMentions;
+
+  /// Links of [initialSeed] that could not be stored, offered here for retry.
+  final List<SeedMention> failedMentions;
   final List<LifeEntity> availableEntities;
   final LifeEntityRepository entityRepository;
   final EntityRelationRepository relationRepository;
@@ -22,10 +28,19 @@ class ChainedCaptureOverlay extends StatefulWidget {
   final void Function(LifeEntity newSeed)? onSeedAdded;
   final void Function(LifeEntity newSeed, String parentId)? onChildSeedAdded;
 
+  /// Opens an entity created from the bar. Defaults to the app's own route.
+  final ValueChanged<LifeEntity>? onOpenEntity;
+
+  /// Provides the writer when somebody else owns it: whoever does also reports
+  /// [failedMentions] to it and tells the user about writes missing after closing.
+  final SeedFlowWriter Function(LifeEntity root)? writerFor;
+  final String? mentionStatus;
+
   const ChainedCaptureOverlay({
     super.key,
     required this.initialSeed,
     this.initialMentions = const [],
+    this.failedMentions = const [],
     this.availableEntities = const [],
     required this.entityRepository,
     required this.relationRepository,
@@ -33,6 +48,9 @@ class ChainedCaptureOverlay extends StatefulWidget {
     this.onSeedUpdated,
     this.onSeedAdded,
     this.onChildSeedAdded,
+    this.onOpenEntity,
+    this.writerFor,
+    this.mentionStatus,
   });
 
   /// Presents [ChainedCaptureOverlay] as a full-screen translucent modal route
@@ -105,17 +123,26 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
   final TextEditingController _editController = TextEditingController();
 
   final ScrollController _scrollController = ScrollController();
-  bool _isSaving = false;
+  late final SeedFlowWriter _writer;
 
   @override
   void initState() {
     super.initState();
     _rootSeed = widget.initialSeed;
+    _writer = widget.writerFor?.call(widget.initialSeed) ??
+        (SeedFlowWriter(
+          root: widget.initialSeed,
+          entityRepository: widget.entityRepository,
+          relationRepository: widget.relationRepository,
+        )..reportFailedLinks(widget.failedMentions));
+    _writer.addListener(_onWriterChanged);
     _loadGenealogy();
   }
 
   @override
   void dispose() {
+    // Not disposed: it may still be writing. It is collected once idle.
+    _writer.removeListener(_onWriterChanged);
     _editController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -175,7 +202,7 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
     });
   }
 
-  Future<void> _saveEdit(LifeEntity entity) async {
+  void _saveEdit(LifeEntity entity) {
     final clean = _editController.text.trim();
     if (clean.isEmpty) return;
 
@@ -185,26 +212,17 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
       updatedAt: DateTime.now(),
     );
 
-    try {
-      await widget.entityRepository.updateEntity(updated);
+    setState(() {
       if (entity.id == _rootSeed.id) {
-        setState(() {
-          _rootSeed = updated;
-          _editingEntityId = null;
-        });
-        widget.onSeedUpdated?.call(updated);
+        _rootSeed = updated;
       } else {
         final idx = _childSeeds.indexWhere((s) => s.id == entity.id);
-        if (idx != -1) {
-          setState(() {
-            _childSeeds[idx] = updated;
-            _editingEntityId = null;
-          });
-        }
+        if (idx != -1) _childSeeds[idx] = updated;
       }
-    } catch (_) {
-      setState(() => _editingEntityId = null);
-    }
+      _editingEntityId = null;
+    });
+    if (entity.id == _rootSeed.id) widget.onSeedUpdated?.call(updated);
+    _writer.updateTitle(entity.id, clean);
   }
 
   void _setTargetParent(LifeEntity entity) {
@@ -272,61 +290,55 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
     widget.onSeedAdded?.call(newChild);
     widget.onChildSeedAdded?.call(newChild, activeTargetId);
 
-    // 4. Background persistence: asynchronously persist to repositories without blocking UI
-    () async {
-      try {
-        await widget.entityRepository.createEntity(newChild);
+    // 4. Ordered background persistence, without blocking the UI
+    _writer.addChild(
+      newChild,
+      parentId: activeTargetId,
+      orderIndex: _childSeeds.length,
+      mentions: mentions,
+    );
+  }
 
-        final relation = EntityRelation(
-          id: _uuid.v4(),
-          userId: _rootSeed.userId ?? '',
-          sourceId: newChild.id,
-          targetType: TargetType.entity,
-          targetId: activeTargetId,
-          relationType: RelationType.partOf,
-          metadata: {
-            'chain_root_id': _rootSeed.id,
-            'order_index': _childSeeds.length,
+  /// Closes at once. What is still being written completes on its own; if
+  /// something cannot be stored the user is told, wherever they are by then.
+  void _close() {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    if (widget.writerFor == null && (_writer.hasPending || _writer.hasFailures)) {
+      unawaited(_reportUnsaved(_writer, messenger));
+    }
+    widget.onDismiss();
+  }
+
+  static Future<void> _reportUnsaved(
+    SeedFlowWriter writer,
+    ScaffoldMessengerState? messenger,
+  ) async {
+    await writer.drain();
+    if (!writer.hasFailures || messenger == null || !messenger.mounted) return;
+    final count = writer.failedCount;
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          count == 1
+              ? 'Una modifica al flusso non è stata salvata.'
+              : '$count modifiche al flusso non sono state salvate.',
+        ),
+        backgroundColor: AppTheme.error,
+        duration: const Duration(seconds: 20),
+        action: SnackBarAction(
+          label: 'Riprova',
+          textColor: Colors.white,
+          onPressed: () async {
+            await writer.retryFailed();
+            await _reportUnsaved(writer, messenger);
           },
-          createdAt: now,
-        );
-        await widget.relationRepository.createRelation(relation);
+        ),
+      ),
+    );
+  }
 
-        for (final m in mentions) {
-          final mentionRel = EntityRelation(
-            id: _uuid.v4(),
-            userId: _rootSeed.userId ?? '',
-            sourceId: newChild.id,
-            targetType: TargetType.entity,
-            targetId: m.entityId,
-            relationType: m.relationType,
-            createdAt: now,
-          );
-          await widget.relationRepository.createRelation(mentionRel);
-        }
-
-        if (activeTargetId == _rootSeed.id) {
-          await widget.entityRepository.updateEntity(updatedRoot);
-        } else {
-          LifeEntity? targetChild;
-          for (final s in _childSeeds) {
-            if (s.id == activeTargetId) {
-              targetChild = s;
-              break;
-            }
-          }
-          if (targetChild != null) {
-            final updatedChild = targetChild.copyWith(
-              blocks: [...targetChild.blocks, newBlock],
-              updatedAt: now,
-            );
-            await widget.entityRepository.updateEntity(updatedChild);
-          }
-        }
-      } catch (e) {
-        debugPrint('Errore durante il salvataggio in background del seme concatenato: $e');
-      }
-    }();
+  void _onWriterChanged() {
+    if (mounted) setState(() {});
   }
 
   @override
@@ -348,14 +360,14 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
           });
           return;
         }
-        widget.onDismiss();
+        _close();
       },
       child: Stack(
       children: [
         // 1. Dimmed Background Scrim (80% opacity)
         Positioned.fill(
           child: GestureDetector(
-            onTap: widget.onDismiss,
+            onTap: _close,
             behavior: HitTestBehavior.opaque,
             child: Container(
               color: const Color(0xCC09090B),
@@ -398,7 +410,7 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
                       ),
                     ),
                     TextButton.icon(
-                      onPressed: widget.onDismiss,
+                      onPressed: _close,
                       style: TextButton.styleFrom(
                         foregroundColor: Colors.white70,
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
@@ -490,7 +502,12 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
                   child: DynamicCaptureBar(
                     onCaptureWithMentions: _handleThoughtCapture,
                     availableEntities: widget.availableEntities,
-                    isCapturing: _isSaving,
+                    groupId: _rootSeed.groupId,
+                    onOpenEntity: widget.onOpenEntity,
+                    mentionStatus: widget.mentionStatus,
+                    entityRepository: widget.entityRepository,
+                    relationRepository: widget.relationRepository,
+                    userId: _rootSeed.userId,
                     hintText: _targetParentId != null
                         ? 'Aggiungi sotto a "${_targetParentTitle ?? ''}"...'
                         : 'Aggiungi un pensiero al flusso evolutivo...',
@@ -797,6 +814,35 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
                 height: 1.35,
               ),
             ),
+          if (_writer.hasFailed(_rootSeed.id))
+            _buildUnsavedNotice('Seme salvato, ma una modifica o un collegamento manca.'),
+        ],
+      ),
+    );
+  }
+
+  /// Shown on an item whose latest change is not stored.
+  Widget _buildUnsavedNotice(String label) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        children: [
+          const Icon(Icons.cloud_off_rounded, color: AppTheme.error, size: 13),
+          const SizedBox(width: 5),
+          Expanded(
+            child: Text(label, style: const TextStyle(color: AppTheme.error, fontSize: 11)),
+          ),
+          InkWell(
+            onTap: _writer.retryFailed,
+            borderRadius: BorderRadius.circular(6),
+            child: const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              child: Text(
+                'Riprova',
+                style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -963,6 +1009,7 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
                 height: 1.35,
               ),
             ),
+          if (_writer.hasFailed(entity.id)) _buildUnsavedNotice('Non salvato.'),
         ],
       ),
     );

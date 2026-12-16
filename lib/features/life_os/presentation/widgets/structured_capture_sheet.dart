@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -11,12 +12,20 @@ import 'package:uuid/uuid.dart';
 /// with immediate nested child thoughts/ideas connected via 'part_of' relations.
 class StructuredCaptureSheet extends StatefulWidget {
   final String? initialTitle;
+
+  /// Group that owns the project and its children; null means personal.
+  final String? groupId;
+
+  /// Owner of what is created; defaults to the signed-in user.
+  final String? userId;
   final LifeEntityRepository? entityRepository;
   final EntityRelationRepository? relationRepository;
 
   const StructuredCaptureSheet({
     super.key,
     this.initialTitle,
+    this.groupId,
+    this.userId,
     this.entityRepository,
     this.relationRepository,
   });
@@ -24,6 +33,8 @@ class StructuredCaptureSheet extends StatefulWidget {
   static Future<LifeEntity?> show(
     BuildContext context, {
     String? initialTitle,
+    String? groupId,
+    String? userId,
     LifeEntityRepository? entityRepository,
     EntityRelationRepository? relationRepository,
   }) {
@@ -33,6 +44,8 @@ class StructuredCaptureSheet extends StatefulWidget {
       backgroundColor: Colors.transparent,
       builder: (context) => StructuredCaptureSheet(
         initialTitle: initialTitle,
+        groupId: groupId,
+        userId: userId,
         entityRepository: entityRepository,
         relationRepository: relationRepository,
       ),
@@ -50,7 +63,12 @@ class _StructuredCaptureSheetState extends State<StructuredCaptureSheet> {
   final FocusNode _subIdeaFocusNode = FocusNode();
 
   SemanticRole _selectedRole = SemanticRole.project;
-  final List<String> _subIdeas = [];
+  final List<({String id, String text})> _subIdeas = [];
+
+  // Fixed identities, so that retrying after a partial failure completes the
+  // same project instead of creating a second one.
+  late final String _rootId = _uuid.v4();
+  bool _hasAttempted = false;
   bool _isSaving = false;
   String? _errorMessage;
 
@@ -73,7 +91,7 @@ class _StructuredCaptureSheetState extends State<StructuredCaptureSheet> {
     if (text.isEmpty) return;
     HapticFeedback.lightImpact();
     setState(() {
-      _subIdeas.add(text);
+      _subIdeas.add((id: _uuid.v4(), text: text));
       _subIdeaController.clear();
     });
     _subIdeaFocusNode.requestFocus();
@@ -103,20 +121,28 @@ class _StructuredCaptureSheetState extends State<StructuredCaptureSheet> {
     try {
       final entityRepo = widget.entityRepository ?? getIt<LifeEntityRepository>();
       final relationRepo = widget.relationRepository ?? getIt<EntityRelationRepository>();
+      final service = SeedCaptureService(
+        entityRepository: entityRepo,
+        relationRepository: relationRepo,
+      );
+      final verifyFirst = _hasAttempted;
+      _hasAttempted = true;
 
-      String targetUserId = 'local-user';
-      try {
-        final currentId = Supabase.instance.client.auth.currentUser?.id;
-        if (currentId != null) targetUserId = currentId;
-      } catch (_) {}
+      String targetUserId = widget.userId ?? 'local-user';
+      if (widget.userId == null) {
+        try {
+          final currentId = Supabase.instance.client.auth.currentUser?.id;
+          if (currentId != null) targetUserId = currentId;
+        } catch (_) {}
+      }
 
       final now = DateTime.now();
-      final rootId = _uuid.v4();
 
       // 1. Create root Project entity
       final rootEntity = LifeEntity(
-        id: rootId,
+        id: _rootId,
         userId: targetUserId,
+        groupId: widget.groupId,
         title: title,
         semanticRole: _selectedRole,
         lifecycleState: LifecycleState.active,
@@ -125,16 +151,17 @@ class _StructuredCaptureSheetState extends State<StructuredCaptureSheet> {
         updatedAt: now,
       );
 
-      final createdRoot = await entityRepo.createEntity(rootEntity);
+      final createdRoot = await service.ensureEntity(rootEntity, verifyFirst: verifyFirst);
 
       // 2. Create child sub-ideas and link via 'part_of' relations
       for (int i = 0; i < _subIdeas.length; i++) {
-        final childText = _subIdeas[i];
+        final subIdea = _subIdeas[i];
 
         final childEntity = LifeEntity(
-          id: _uuid.v4(),
+          id: subIdea.id,
           userId: targetUserId,
-          title: childText,
+          groupId: widget.groupId,
+          title: subIdea.text,
           semanticRole: SemanticRole.seed,
           lifecycleState: LifecycleState.active,
           currentMode: OperationMode.exploration,
@@ -142,7 +169,7 @@ class _StructuredCaptureSheetState extends State<StructuredCaptureSheet> {
           updatedAt: now.add(Duration(milliseconds: (i + 1) * 10)),
         );
 
-        final createdChild = await entityRepo.createEntity(childEntity);
+        final createdChild = await service.ensureEntity(childEntity, verifyFirst: verifyFirst);
 
         final relation = EntityRelation(
           id: _uuid.v4(),
@@ -155,7 +182,7 @@ class _StructuredCaptureSheetState extends State<StructuredCaptureSheet> {
           createdAt: now.add(Duration(milliseconds: (i + 1) * 10)),
         );
 
-        await relationRepo.createRelation(relation);
+        await service.ensureRelation(relation, verifyFirst: verifyFirst);
       }
 
       if (mounted) {
@@ -345,7 +372,7 @@ class _StructuredCaptureSheetState extends State<StructuredCaptureSheet> {
                 runSpacing: 8,
                 children: _subIdeas.asMap().entries.map((entry) {
                   final idx = entry.key;
-                  final text = entry.value;
+                  final text = entry.value.text;
                   return Container(
                     padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                     decoration: BoxDecoration(
