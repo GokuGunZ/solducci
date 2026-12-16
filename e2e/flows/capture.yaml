@@ -1,0 +1,24 @@
+# A seed with two thoughts, captured over another app.
+appId: com.gokugunz.solducci
+---
+- runFlow: steps/sign_in.yaml
+- runFlow: steps/open_shortcut.yaml
+- assertVisible: "Destinazione: Personale.*"
+- inputText: Idea viva
+- pressKey: Enter
+- assertVisible: Flusso del Seme
+- tapOn: Aggiungi un pensiero.*
+- inputText: uno
+- pressKey: Enter
+- assertVisible: .*1 aggiunt.*
+# The bar loses the focus after every thought sent from the keyboard
+- tapOn: Aggiungi un pensiero.*
+- inputText: due
+- pressKey: Enter
+- assertVisible: .*2 aggiunti.*
+- tapOn: Fatto
+- assertNotVisible: Flusso del Seme
+- runScript:
+    file: steps/backend.js
+    env:
+      EXPECT: Idea viva,uno,due

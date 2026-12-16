@@ -1,0 +1,15 @@
+# From a clean app to its home page, as the fake backend's only user.
+appId: com.gokugunz.solducci
+---
+- runScript:
+    file: backend.js
+    env:
+      SET: reset=1
+- launchApp:
+    clearState: true
+- tapOn: eMail
+- inputText: spike@example.test
+- tapOn: Password
+- inputText: spike-only
+- tapOn: Login
+- assertVisible: Economia.*
