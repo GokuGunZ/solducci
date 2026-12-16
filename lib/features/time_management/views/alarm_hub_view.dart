@@ -58,7 +58,7 @@ class _AlarmHubViewState extends State<AlarmHubView> {
     final id = ++_loadId;
     try {
       final clocks = await _service.getAlarmClocks();
-      final routines = await _service.getRoutines();
+      final routines = await _service.getRoutines(allContexts: true);
       final ids = routines.map((r) => r.id).toList();
       final schedules = await _service.getSchedulesForTemplates(ids);
       final alarms = await _service.getAlarmsForTemplates(ids);

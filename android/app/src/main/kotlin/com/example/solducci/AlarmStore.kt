@@ -80,6 +80,14 @@ data class AlarmSettings(
     val autoSilenceMinutes: Int = 10,
 )
 
+/** Supabase connection details cached locally so alarms can verify online state before ringing. */
+data class AlarmSyncConfig(
+    val url: String,
+    val anonKey: String,
+    val accessToken: String,
+    val refreshToken: String,
+)
+
 /** Alarms persisted on the device so they survive a reboot and work offline. */
 object AlarmStore {
     const val SNOOZE_PREFIX = "snooze:"
@@ -135,5 +143,32 @@ object AlarmStore {
         } catch (e: Exception) {
             "Suono personalizzato"
         }
+    }
+
+    fun syncConfig(context: Context): AlarmSyncConfig? {
+        val p = prefs(context)
+        val url = p.getString("sync_url", null)?.takeIf { it.isNotBlank() } ?: return null
+        val anonKey = p.getString("sync_anon_key", null)?.takeIf { it.isNotBlank() } ?: return null
+        val access = p.getString("sync_access_token", null)?.takeIf { it.isNotBlank() } ?: return null
+        val refresh = p.getString("sync_refresh_token", null).orEmpty()
+        return AlarmSyncConfig(url, anonKey, access, refresh)
+    }
+
+    fun saveSyncConfig(context: Context, url: String, anonKey: String, accessToken: String, refreshToken: String) {
+        prefs(context).edit()
+            .putString("sync_url", url.trimEnd('/'))
+            .putString("sync_anon_key", anonKey)
+            .putString("sync_access_token", accessToken)
+            .putString("sync_refresh_token", refreshToken)
+            .apply()
+    }
+
+    fun clearSyncConfig(context: Context) {
+        prefs(context).edit()
+            .remove("sync_url")
+            .remove("sync_anon_key")
+            .remove("sync_access_token")
+            .remove("sync_refresh_token")
+            .apply()
     }
 }

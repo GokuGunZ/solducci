@@ -201,4 +201,26 @@ class AlarmPlatform {
   /// [minutes] null = the snooze length chosen in the settings.
   Future<void> snoozeRinging([int? minutes]) =>
       _channel.invokeMethod('snoozeRinging', minutes);
+
+  /// Stores the Supabase session details natively so cached alarms can verify
+  /// online state right before ringing, even in background.
+  Future<void> setSyncConfig({
+    required String url,
+    required String anonKey,
+    required String accessToken,
+    required String refreshToken,
+  }) async {
+    if (!isSupported) return;
+    await _channel.invokeMethod('setSyncConfig', {
+      'url': url,
+      'anonKey': anonKey,
+      'accessToken': accessToken,
+      'refreshToken': refreshToken,
+    });
+  }
+
+  Future<void> clearSyncConfig() async {
+    if (!isSupported) return;
+    await _channel.invokeMethod('clearSyncConfig');
+  }
 }
