@@ -78,11 +78,10 @@ Future<void> alarmMain() async {
   runApp(const AlarmRingingApp());
 }
 
-<<<<<<< HEAD
 /// Entrypoint of the native `CaptureActivity`: the seed bar shown over other apps.
 @pragma('vm:entry-point')
 Future<void> captureMain() => runCaptureApp();
-=======
+
 Future<void> _syncNativeAlarmAuth(String url, String anonKey, Session? session) async {
   try {
     const platform = AlarmPlatform();
@@ -100,7 +99,6 @@ Future<void> _syncNativeAlarmAuth(String url, String anonKey, Session? session) 
     debugPrint('Native alarm sync config warning: $e');
   }
 }
->>>>>>> fix/alarm-online-sync
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -133,7 +131,7 @@ void main() async {
 
     // Initialize ContextManager if user is already logged in
     final session = Supabase.instance.client.auth.currentSession;
-    await _syncNativeAlarmAuth(supabaseUrl, supabaseKey, session);
+    await _syncNativeAlarmAuth(config.url, config.anonKey, session);
     if (session != null) {
       await ContextManager().initialize();
       // Fire-and-forget: re-register routine alarms on this device.
@@ -143,7 +141,7 @@ void main() async {
     // Listen to auth state changes
     Supabase.instance.client.auth.onAuthStateChange.listen((data) async {
       final session = data.session;
-      await _syncNativeAlarmAuth(supabaseUrl!, supabaseKey!, session);
+      await _syncNativeAlarmAuth(config.url, config.anonKey, session);
       if (session != null) {
         // User logged in or token refreshed
         await ContextManager().initialize();
