@@ -865,15 +865,16 @@ class TimeManagementService {
   Stream<List<RoutineTemplate>> get routinesStream =>
       watchRoutinesForContext(_contextManager.currentContext);
 
-  /// One-off read of the routines of the current context.
-  Future<List<RoutineTemplate>> getRoutines() async {
+  /// One-off read of the routines of the current context (or all user
+  /// contexts when [allContexts] is true, e.g. for the device alarm hub).
+  Future<List<RoutineTemplate>> getRoutines({bool allContexts = false}) async {
     final userId = _supabase.auth.currentUser?.id;
     if (userId == null) return const [];
-    final data = await _supabase
-        .from('routine_templates')
-        .select()
-        .filterByContext(_contextManager.currentContext, currentUserId: userId)
-        .order('name', ascending: true);
+    final base = _supabase.from('routine_templates').select();
+    final filtered = allContexts
+        ? base.eq('user_id', userId)
+        : base.filterByContext(_contextManager.currentContext, currentUserId: userId);
+    final data = await filtered.order('name', ascending: true);
     return (data as List)
         .map((m) => RoutineTemplate.fromMap(m as Map<String, dynamic>))
         .toList();

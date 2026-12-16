@@ -6,7 +6,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
 import android.util.Log
+import java.util.concurrent.atomic.AtomicBoolean
 
 /** Registers [AlarmEntry]s with `AlarmManager.setAlarmClock`, like the system clock app does. */
 object AlarmClockScheduler {
@@ -42,6 +47,11 @@ object AlarmClockScheduler {
         val (removed, kept) = AlarmStore.load(context).partition { it.key == key }
         removed.forEach { unregister(context, it) }
         AlarmStore.save(context, kept)
+    }
+
+    @Synchronized
+    fun removePrefix(context: Context, prefix: String) {
+        replace(context, prefix, emptyList())
     }
 
     /** Re-registers everything after a reboot, an app update or a clock/timezone change. */
@@ -98,6 +108,48 @@ class AlarmReceiver : BroadcastReceiver() {
         } else {
             AlarmClockScheduler.register(context, entry)
         }
+        if (!AlarmOnlineCheck.shouldCheck(context, entry)) {
+            startRinging(context, entry)
+            return
+        }
+        val appContext = context.applicationContext
+        val pending = goAsync()
+        val handled = AtomicBoolean(false)
+        val mainHandler = Handler(Looper.getMainLooper())
+        val wakeLock = (appContext.getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "solducci:alarm_check")
+            .apply { acquire(AlarmOnlineCheck.TOTAL_TIMEOUT_MS + 3_000L) }
+
+        fun finishOnce(shouldRing: Boolean) {
+            if (!handled.compareAndSet(false, true)) return
+            mainHandler.removeCallbacksAndMessages(null)
+            try {
+                if (shouldRing) startRinging(appContext, entry)
+            } finally {
+                if (wakeLock.isHeld) wakeLock.release()
+                pending.finish()
+            }
+        }
+
+        val deadlineMs = SystemClock.elapsedRealtime() + AlarmOnlineCheck.TOTAL_TIMEOUT_MS
+        mainHandler.postDelayed({ finishOnce(true) }, AlarmOnlineCheck.TOTAL_TIMEOUT_MS)
+
+        Thread {
+            val shouldRing = try {
+                AlarmOnlineCheck.isStillActive(
+                    appContext,
+                    entry,
+                    deadlineMs = deadlineMs,
+                    isCancelled = { handled.get() },
+                )
+            } catch (_: Exception) {
+                true
+            }
+            finishOnce(shouldRing)
+        }.start()
+    }
+
+    private fun startRinging(context: Context, entry: AlarmEntry) {
         val service = AlarmRingService.ringIntent(context, entry)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             context.startForegroundService(service)

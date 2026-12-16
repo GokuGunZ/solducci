@@ -6,6 +6,7 @@ import 'package:mocktail/mocktail.dart';
 import 'package:solducci/features/time_management/services/alarm_platform.dart';
 import 'package:solducci/features/time_management/views/alarm_ringing_screen.dart';
 import 'package:solducci/features/time_management/views/alarm_settings_view.dart';
+import 'package:solducci/features/time_management/widgets/active_alarm_banner.dart';
 
 class MockAlarmPlatform extends Mock implements AlarmPlatform {}
 
@@ -99,5 +100,64 @@ void main() {
       await tester.tap(find.byKey(const Key('alarm_overlay_tile')));
       verify(() => platform.openPermission('overlay')).called(1);
     });
+  });
+
+  group('active alarm banner', () {
+    const channel = MethodChannel('com.gokugunz.solducci/alarms');
+
+    testWidgets(
+      'is hidden when nothing is ringing',
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+      (tester) async {
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          (call) async => null,
+        );
+        addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
+        await tester.pumpWidget(const MaterialApp(home: Scaffold(body: ActiveAlarmBanner())));
+        await tester.pump();
+        expect(find.byKey(const Key('active_alarm_banner')), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'shows ringing alarm and forwards open, snooze and dismiss',
+      variant: TargetPlatformVariant.only(TargetPlatform.android),
+      (tester) async {
+        final calls = <MethodCall>[];
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          channel,
+          (call) async {
+            calls.add(call);
+            if (call.method == 'getRinging') {
+              return {'title': 'Sveglia notte', 'label': 'Alzati', 'snoozeMinutes': 5};
+            }
+            return null;
+          },
+        );
+        addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+
+        await tester.pumpWidget(const MaterialApp(home: Scaffold(body: ActiveAlarmBanner())));
+        await tester.pump();
+
+        expect(find.byKey(const Key('active_alarm_banner')), findsOneWidget);
+        expect(find.text('Sveglia in corso: Sveglia notte'), findsOneWidget);
+        expect(find.text('Alzati'), findsOneWidget);
+        expect(find.text('Posticipa 5 min'), findsOneWidget);
+
+        await tester.tap(find.byKey(const Key('active_alarm_snooze')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('active_alarm_dismiss')));
+        await tester.pump();
+        await tester.tap(find.byKey(const Key('active_alarm_banner')));
+        await tester.pump();
+
+        expect(
+          calls.where((c) => c.method != 'getRinging').map((c) => c.method).toList(),
+          ['snoozeRinging', 'dismissRinging', 'openRinging'],
+        );
+      },
+    );
   });
 }

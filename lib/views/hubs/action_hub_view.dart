@@ -8,6 +8,7 @@ import 'package:solducci/features/time_management/services/day_agenda.dart';
 import 'package:solducci/features/time_management/services/calendar_sync_service.dart';
 import 'package:solducci/features/time_management/services/device_calendar.dart';
 import 'package:solducci/features/time_management/utils/scenario_dates.dart';
+import 'package:solducci/features/time_management/widgets/active_alarm_banner.dart';
 import 'package:solducci/features/time_management/widgets/alarm_clock_editor_sheet.dart';
 import 'package:solducci/features/time_management/widgets/calendar_picker.dart';
 import 'package:solducci/features/time_management/widgets/day_clock.dart';
@@ -385,6 +386,7 @@ class _ActionHubViewState extends State<ActionHubView> with WidgetsBindingObserv
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          const ActiveAlarmBanner(),
           Row(
             children: [
               for (final (i, (label, icon, color, route)) in const [

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solducci/features/time_management/services/alarm_platform.dart';
+import 'package:solducci/features/time_management/widgets/active_alarm_banner.dart';
 import 'package:solducci/features/time_management/widgets/alarm_clock_editor_sheet.dart';
 import 'package:solducci/features/time_management/widgets/routine_editor_sections.dart';
 import 'package:solducci/models/alarm_clock.dart';
@@ -57,7 +58,7 @@ class _AlarmHubViewState extends State<AlarmHubView> {
     final id = ++_loadId;
     try {
       final clocks = await _service.getAlarmClocks();
-      final routines = await _service.getRoutines();
+      final routines = await _service.getRoutines(allContexts: true);
       final ids = routines.map((r) => r.id).toList();
       final schedules = await _service.getSchedulesForTemplates(ids);
       final alarms = await _service.getAlarmsForTemplates(ids);
@@ -169,6 +170,7 @@ class _AlarmHubViewState extends State<AlarmHubView> {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
         children: [
+          const ActiveAlarmBanner(),
           if (data.next != null) _buildNext(data.next!),
           _title('Sveglie'),
           if (data.clocks.isEmpty)

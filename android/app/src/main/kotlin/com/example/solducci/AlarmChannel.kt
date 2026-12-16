@@ -17,9 +17,28 @@ import io.flutter.plugin.common.MethodChannel
 /** Dart <-> native bridge for scheduling alarms and editing how they ring. */
 class AlarmChannel(private val activity: Activity, messenger: BinaryMessenger) {
     private var pendingSoundResult: MethodChannel.Result? = null
+    private val channel = MethodChannel(messenger, "com.gokugunz.solducci/alarms")
+    private val ringingListener: () -> Unit = {
+        channel.invokeMethod("ringingChanged", ringingMap())
+    }
 
     init {
-        MethodChannel(messenger, "com.gokugunz.solducci/alarms").setMethodCallHandler(::onCall)
+        channel.setMethodCallHandler(::onCall)
+        AlarmRingService.listeners.add(ringingListener)
+    }
+
+    fun dispose() {
+        AlarmRingService.listeners.remove(ringingListener)
+        channel.setMethodCallHandler(null)
+    }
+
+    private fun ringingMap(): Map<String, Any?>? {
+        val ringing = AlarmRingService.ringing ?: return null
+        return mapOf(
+            "title" to ringing.title,
+            "label" to ringing.label,
+            "snoozeMinutes" to AlarmStore.settings(activity).snoozeMinutes,
+        )
     }
 
     private fun onCall(call: MethodCall, result: MethodChannel.Result) {
@@ -35,6 +54,35 @@ class AlarmChannel(private val activity: Activity, messenger: BinaryMessenger) {
                     result.success(null)
                 }
                 "nextAlarm" -> result.success(nextAlarm())
+                "getRinging" -> result.success(ringingMap())
+                "openRinging" -> {
+                    if (AlarmRingService.ringing != null) {
+                        activity.startActivity(AlarmRingService.alarmScreenIntent(activity))
+                    }
+                    result.success(null)
+                }
+                "dismissRinging" -> {
+                    activity.startService(AlarmRingService.dismissIntent(activity))
+                    result.success(null)
+                }
+                "snoozeRinging" -> {
+                    activity.startService(
+                        AlarmRingService.snoozeIntent(activity, call.arguments as? Int))
+                    result.success(null)
+                }
+                "setSyncConfig" -> {
+                    val url = call.argument<String>("url").orEmpty()
+                    val anonKey = call.argument<String>("anonKey").orEmpty()
+                    val access = call.argument<String>("accessToken").orEmpty()
+                    if (url.isNotBlank() && anonKey.isNotBlank() && access.isNotBlank()) {
+                        AlarmStore.saveSyncConfig(activity, url, anonKey, access)
+                    }
+                    result.success(null)
+                }
+                "clearSyncConfig" -> {
+                    AlarmStore.clearSyncConfig(activity)
+                    result.success(null)
+                }
                 "test" -> {
                     val at = System.currentTimeMillis() + (call.arguments as Int) * 1000L
                     AlarmClockScheduler.replace(
