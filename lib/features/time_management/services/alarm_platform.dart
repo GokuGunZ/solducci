@@ -105,6 +105,18 @@ class AlarmSoundSettings {
 
 typedef NextAlarm = ({DateTime at, String title, String label});
 
+/// The alarm ringing right now.
+typedef RingingAlarm = ({String title, String label, int snoozeMinutes});
+
+RingingAlarm? _ringingFromMap(Object? raw) {
+  if (raw is! Map) return null;
+  return (
+    title: raw['title'] as String? ?? '',
+    label: raw['label'] as String? ?? '',
+    snoozeMinutes: raw['snoozeMinutes'] as int? ?? 10,
+  );
+}
+
 /// Bridge to the native Android alarm clock (see `AlarmChannel.kt`).
 class AlarmPlatform {
   static const _channel = MethodChannel('com.gokugunz.solducci/alarms');
@@ -153,4 +165,40 @@ class AlarmPlatform {
 
   /// Rings a real alarm after [seconds].
   Future<void> test({int seconds = 5}) => _channel.invokeMethod('test', seconds);
+
+  static final _ringing = ValueNotifier<RingingAlarm?>(null);
+  static bool _listening = false;
+
+  /// The alarm ringing right now (null = silence), kept up to date by the
+  /// native side. Call [refreshRinging] when the app comes back to the front.
+  ValueListenable<RingingAlarm?> get ringing {
+    if (!_listening && isSupported) {
+      _listening = true;
+      _channel.setMethodCallHandler((call) async {
+        if (call.method == 'ringingChanged') {
+          _ringing.value = _ringingFromMap(call.arguments);
+        }
+      });
+      refreshRinging();
+    }
+    return _ringing;
+  }
+
+  Future<void> refreshRinging() async {
+    if (!isSupported) return;
+    try {
+      _ringing.value = _ringingFromMap(await _channel.invokeMethod('getRinging'));
+    } catch (e) {
+      debugPrint('AlarmPlatform.refreshRinging: $e');
+    }
+  }
+
+  /// Opens the full-screen page of the ringing alarm.
+  Future<void> openRinging() => _channel.invokeMethod('openRinging');
+
+  Future<void> dismissRinging() => _channel.invokeMethod('dismissRinging');
+
+  /// [minutes] null = the snooze length chosen in the settings.
+  Future<void> snoozeRinging([int? minutes]) =>
+      _channel.invokeMethod('snoozeRinging', minutes);
 }
