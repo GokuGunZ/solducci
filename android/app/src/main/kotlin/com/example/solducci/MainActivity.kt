@@ -43,12 +43,6 @@ class MainActivity: FlutterActivity() {
         }
     }
 
-    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
-        alarmChannel?.dispose()
-        alarmChannel = null
-        super.cleanUpFlutterEngine(flutterEngine)
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent, false)
@@ -143,6 +137,8 @@ class MainActivity: FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        alarmChannel?.dispose()
+        alarmChannel = null
         captureChannel?.engineGone()
         captureChannel = null
         super.cleanUpFlutterEngine(flutterEngine)
