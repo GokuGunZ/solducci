@@ -37,7 +37,8 @@ class AlarmActivity : FlutterActivity() {
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
-        super.configureFlutterEngine(flutterEngine)
+        // No super: it registers every plugin, and this page uses none. Some of
+        // them open storage that is not available before the first unlock.
         channel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger, "com.gokugunz.solducci/alarm_screen"
         ).apply {

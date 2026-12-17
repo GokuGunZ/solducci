@@ -92,7 +92,10 @@ class AlarmRingService : Service() {
     private fun startSound(settings: AlarmSettings) {
         val candidates = listOfNotNull(
             settings.soundUri?.let { Uri.parse(it) },
-            RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM),
+            runCatching {
+                RingtoneManager.getActualDefaultRingtoneUri(this, RingtoneManager.TYPE_ALARM)
+            }.getOrNull(),
+            // Cached by the system, so it also plays before the first unlock.
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE),
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
