@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
@@ -230,14 +231,36 @@ class _LivingBlockCardState extends State<LivingBlockCard> {
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
                         color: const Color(0xFF222228),
-                        onSelected: (val) {
-                          if (val == 'edit') {
+                        onSelected: (val) async {
+                          if (val == 'copy') {
+                            await Clipboard.setData(ClipboardData(text: widget.block.content));
+                            HapticFeedback.mediumImpact();
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('Contenuto copiato'),
+                                  duration: Duration(seconds: 2),
+                                ),
+                              );
+                            }
+                          } else if (val == 'edit') {
                             setState(() => _isEditing = true);
                           } else if (val == 'delete') {
                             widget.onDelete();
                           }
                         },
                         itemBuilder: (context) => [
+                          const PopupMenuItem(
+                            value: 'copy',
+                            child: Row(
+                              children: [
+                                Icon(Icons.copy_rounded, size: 15, color: Colors.white70),
+                                SizedBox(width: 8),
+                                Text('Copia contenuto',
+                                    style: TextStyle(color: Colors.white, fontSize: 13)),
+                              ],
+                            ),
+                          ),
                           const PopupMenuItem(
                             value: 'edit',
                             child: Text('Modifica blocco',
