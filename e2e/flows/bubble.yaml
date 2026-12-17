@@ -23,6 +23,23 @@ appId: com.gokugunz.solducci
     file: steps/backend.js
     env:
       EXPECT: Dalla bolla
+# The icon closes what it has opened, and gives its place back
+- tapOn: Cattura un seme
+- assertVisible: Cattura LifeOS
+- tapOn: Chiudi la cattura.*
+- assertNotVisible: Cattura LifeOS
+# Held down it chooses another mode
+- tapOn: Cattura un seme
+- assertVisible: Cattura LifeOS
+- longPressOn: Chiudi la cattura.*
+- tapOn: Modalità Recenti.*
+- tapOn: Conferma la modalità.*
+- assertVisible: 'Riprendi il filo[\s\S]*'
+- assertVisible: 'Dalla bolla[\s\S]*'
+- pressKey: Back
+- assertVisible: Cattura LifeOS
+- tapOn: Chiudi la cattura.*
+- assertVisible: Cattura un seme
 # Dropped on the X
 - swipe:
     start: 94%, 36%

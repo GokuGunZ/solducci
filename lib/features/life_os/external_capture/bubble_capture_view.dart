@@ -1,0 +1,551 @@
+import 'dart:math' as math;
+import 'dart:ui' show lerpDouble;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:solducci/features/life_os/domain/models/models.dart';
+import 'package:solducci/features/life_os/external_capture/capture_bridge.dart';
+import 'package:solducci/features/life_os/external_capture/capture_controller.dart';
+import 'package:solducci/features/life_os/external_capture/capture_modes.dart';
+import 'package:solducci/features/life_os/presentation/widgets/ring_carousel.dart';
+import 'package:solducci/features/life_os/presentation/widgets/seed_capture_flow.dart';
+
+const _size = 48.0;
+const _gap = 8.0;
+const _margin = 12.0;
+
+/// From the bar to the middle of the icon.
+const _behindIcon = _gap + _size / 2;
+
+/// Room the open wheel takes above and below the front mode.
+const _wheelReach = 92.0;
+
+/// The capture window as a continuation of the floating icon: the bar slides out
+/// of it, and the icon stays to close everything, to be moved, or, held down, to
+/// choose another [CaptureMode] on a wheel.
+///
+/// The icon here takes the place of the native one, drawn the same way and on the
+/// same spot, so that the change cannot be seen.
+class BubbleCaptureView extends StatefulWidget {
+  final CaptureController controller;
+  final BubbleAnchor anchor;
+  final Widget destination;
+  final Widget? notice;
+
+  const BubbleCaptureView({
+    super.key,
+    required this.controller,
+    required this.anchor,
+    required this.destination,
+    this.notice,
+  });
+
+  @override
+  State<BubbleCaptureView> createState() => _BubbleCaptureViewState();
+}
+
+class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProviderStateMixin {
+  late final _open = _animation(280);
+  late final _pick = _animation(240);
+
+  /// From the place of the icon to beside the composer of the flow.
+  late final _flow = _animation(280);
+  late final _spin = RingSpin(vsync: this, count: CaptureMode.values.length)
+    ..addListener(_onTurned);
+  late final _changes = Listenable.merge([_open, _pick, _flow, _spin]);
+  final _focusNode = FocusNode();
+
+  late double _height = widget.anchor.height;
+
+  /// Exact place of the native icon, valid until it or the screen changes.
+  late Offset? _measured = widget.anchor.offset;
+  Size? _measuredFor;
+
+  CaptureMode _mode = CaptureMode.capture;
+  int _front = 0;
+  bool _picking = false;
+  bool _closing = false;
+
+  /// The bar that has already become a flow.
+  int? _storedBar;
+  double _heldFrom = 0;
+  bool _turnedWhileHeld = false;
+
+  CaptureController get _controller => widget.controller;
+  bool get _inFlow => _storedBar == _controller.barId;
+
+  AnimationController _animation(int ms) =>
+      AnimationController(vsync: this, duration: Duration(milliseconds: ms));
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      if (MediaQuery.disableAnimationsOf(context)) {
+        for (final animation in [_open, _pick, _flow]) {
+          animation.duration = Duration.zero;
+        }
+      }
+      _open.forward();
+      // One frame later ours is certainly on screen
+      await WidgetsBinding.instance.endOfFrame;
+      await _controller.bubbleTaken();
+    });
+  }
+
+  @override
+  void didUpdateWidget(BubbleCaptureView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!_inFlow && _flow.value > 0) _flow.reverse();
+  }
+
+  @override
+  void dispose() {
+    _open.dispose();
+    _pick.dispose();
+    _flow.dispose();
+    _spin.dispose();
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  // --- Actions -------------------------------------------------------------
+
+  Future<void> _close() async {
+    if (_closing) return;
+    _closing = true;
+    FocusManager.instance.primaryFocus?.unfocus();
+    try {
+      await _open.reverse().orCancel;
+    } on TickerCanceled {
+      return; // The window went away by itself
+    }
+    await _controller.close();
+  }
+
+  /// One step back: from the wheel, then from a mode, then out.
+  void _back() {
+    if (_picking) {
+      _enter(_mode);
+    } else if (_mode != CaptureMode.capture) {
+      _enter(CaptureMode.capture);
+    } else {
+      _close();
+    }
+  }
+
+  void _tapBubble() {
+    // The second tap of a double one must not undo the first
+    if (_open.status == AnimationStatus.forward) return;
+    _picking ? _enter(CaptureMode.values[_spin.front]) : _close();
+  }
+
+  void _startPicking() {
+    if (_picking || _closing) return;
+    HapticFeedback.mediumImpact();
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _picking = true);
+    _pick.forward();
+  }
+
+  void _enter(CaptureMode mode) {
+    _spin.bringToFront(mode.index);
+    setState(() {
+      _mode = mode;
+      _picking = false;
+    });
+    _pick.reverse();
+    // Once the field accepts the focus again
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && !_inFlow && !_picking && _mode == CaptureMode.capture) {
+        _focusNode.requestFocus();
+      }
+    });
+  }
+
+  void _tapMode(CaptureMode mode) {
+    if (!_picking) {
+      _startPicking();
+    } else if (mode.index == _spin.front) {
+      _enter(mode);
+    } else {
+      _spin.bringToFront(mode.index);
+    }
+  }
+
+  void _onTurned() {
+    if (_spin.front == _front) return;
+    _front = _spin.front;
+    if (_picking) HapticFeedback.selectionClick();
+  }
+
+  /// The wheel follows the finger.
+  void _turn(double dy) => _spin.turn(-dy / 60);
+
+  void _addTo(LifeEntity entity) {
+    _enter(CaptureMode.capture);
+    _controller.linkTo(entity);
+  }
+
+  void _moveBubble(DragUpdateDetails details, MediaQueryData screen, double room) {
+    if (_picking) return _turn(details.delta.dy);
+    if (room <= 0 || (_inFlow && _mode == CaptureMode.capture)) return;
+    final measured = _measured;
+    final from = measured == null
+        ? _height
+        : (measured.dy / screen.devicePixelRatio - screen.viewPadding.top) / room;
+    setState(() {
+      _measured = null;
+      _height = (from + details.delta.dy / room).clamp(0.0, 1.0);
+    });
+  }
+
+  // --- Layout --------------------------------------------------------------
+
+  static double _between(double value, double low, double high) =>
+      value.clamp(low, math.max(low, high));
+
+  @override
+  Widget build(BuildContext context) {
+    // The Scaffold around has already taken the keyboard away from the body
+    final screen = MediaQueryData.fromView(View.of(context));
+    final padding = MediaQuery.paddingOf(context);
+    return LayoutBuilder(
+      builder: (context, constraints) => AnimatedBuilder(
+        animation: _changes,
+        builder: (context, _) => _buildAt(screen, padding, constraints.biggest),
+      ),
+    );
+  }
+
+  Widget _buildAt(MediaQueryData screen, EdgeInsets padding, Size size) {
+    if (_measured != null && (_measuredFor ??= screen.size) != screen.size) _measured = null;
+    final insets = screen.viewPadding;
+    final room = math.max(0.0, screen.size.height - insets.vertical - _size);
+    final onRight = widget.anchor.onRight;
+    final docked = _measured != null
+        ? _measured! / screen.devicePixelRatio
+        : Offset(
+            onRight ? screen.size.width - insets.right - _size : insets.left,
+            insets.top + _height * room,
+          );
+
+    final open = _open.value;
+    final pick = Curves.easeOutCubic.transform(_pick.value);
+    final isCapture = _mode == CaptureMode.capture;
+    final top = padding.top;
+    final bottom = size.height - padding.bottom;
+
+    final restY = lerpDouble(
+      _between(docked.dy, top, bottom - _gap - _size),
+      bottom - _margin - _size,
+      isCapture ? Curves.easeInOutCubic.transform(_flow.value) : 0,
+    )!;
+    final pickY = _between(docked.dy, top + _wheelReach, bottom - _wheelReach - _size);
+    final y = lerpDouble(docked.dy, lerpDouble(restY, pickY, pick), open)!;
+
+    final left = onRight ? _margin : docked.dx + _size + _gap;
+    final right = onRight ? size.width - docked.dx + _gap : _margin;
+    final panelBelow = docked.dy + _size / 2 < screen.size.height / 2;
+    final panelGap = lerpDouble(_margin, _wheelReach, pick)!;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        GestureDetector(
+          key: const Key('capture_scrim'),
+          onTap: _back,
+          behavior: HitTestBehavior.opaque,
+          child: ColoredBox(color: const Color(0xFF09090B).withOpacity(0.8 * open)),
+        ),
+        _Presence(
+          opacity: isCapture ? 1 - pick : 0,
+          active: isCapture && !_picking,
+          child: _buildCapture(
+            y: y,
+            left: left,
+            right: right,
+            top: top,
+            bottom: bottom,
+            below: docked.dy - insets.top < 220,
+            onRight: onRight,
+            reveal: Curves.easeOutCubic.transform(open),
+            hidden: size.width - left - right + _behindIcon,
+          ),
+        ),
+        if (!isCapture || pick > 0) ...[
+          Positioned(
+            left: _margin,
+            right: _margin,
+            top: panelBelow ? y + _size + panelGap : top + _gap,
+            bottom: panelBelow ? size.height - bottom + _gap : size.height - y + panelGap,
+            child: Opacity(opacity: open, child: _buildPanels(panelBelow, pick)),
+          ),
+          Positioned(
+            left: left,
+            right: right,
+            top: y + _size / 2 - 100,
+            height: 200,
+            child: Opacity(
+              opacity: (isCapture ? pick : 1) * open,
+              child: _buildWheel(pick),
+            ),
+          ),
+        ],
+        Positioned(
+          // Keeps a press going while the wheel appears underneath
+          key: const ValueKey('bubble'),
+          left: docked.dx,
+          top: y,
+          child: _buildBubble(screen, room, open),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCapture({
+    required double y,
+    required double left,
+    required double right,
+    required double top,
+    required double bottom,
+    required bool below,
+    required bool onRight,
+    required double reveal,
+    required double hidden,
+  }) {
+    return SeedCaptureFlow(
+      key: ValueKey(_controller.barId),
+      initialText: '',
+      initialDraft: _controller.draft,
+      anchorTop: 0,
+      availableEntities: _controller.entities,
+      mentionStatus: _controller.mentionStatus,
+      entityRepository: _controller.entityRepository,
+      relationRepository: _controller.relationRepository,
+      targetUserId: _controller.userId,
+      targetGroupId: _controller.groupId,
+      host: _controller,
+      focusNode: _focusNode,
+      suggestionsBelow: below,
+      // Beyond the margin the flow already has
+      composerInset: EdgeInsets.only(
+        left: onRight ? 0 : math.max(0, left - 16),
+        right: onRight ? math.max(0, right - 16) : 0,
+      ),
+      onTextSyncedBack: (_) {},
+      onOpenEntity: _controller.openEntity,
+      onStored: () {
+        _storedBar = _controller.barId;
+        _flow.forward();
+      },
+      onClose: (_) => _back(),
+      destination: widget.destination,
+      notice: widget.notice,
+      stageBuilder: (context, {required header, required bar, notice}) {
+        final sliding = ClipRect(
+          clipper: _BesideBubble(onRight: onRight),
+          child: Transform.translate(
+            offset: Offset((1 - reveal) * (onRight ? hidden : -hidden), 0),
+            child: bar,
+          ),
+        );
+        final extras = [
+          Opacity(opacity: reveal, child: header),
+          if (notice != null) Opacity(opacity: reveal, child: notice),
+          const SizedBox(height: 8),
+        ];
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            Positioned(
+              left: left,
+              right: right,
+              top: below ? y : top,
+              height: math.max(_size, below ? bottom - y : y + _size - top),
+              child: Align(
+                alignment: below ? Alignment.topCenter : Alignment.bottomCenter,
+                child: SingleChildScrollView(
+                  reverse: !below,
+                  clipBehavior: Clip.none,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: below ? [sliding, ...extras.reversed] : [...extras, sliding],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+
+  /// The panels follow the wheel: one fades out before the next comes in.
+  Widget _buildPanels(bool below, double pick) {
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        for (final mode in CaptureMode.values)
+          if (_spin.distanceOf(mode.index) case final distance when distance.abs() < 1)
+            _Presence(
+              key: ValueKey(mode),
+              opacity: (1 - 1.8 * distance.abs()) * (mode == CaptureMode.capture ? pick : 1),
+              active: !_picking && mode == _mode,
+              child: Transform.translate(
+                offset: Offset(0, distance * 56),
+                child: Align(
+                  alignment: below ? Alignment.topCenter : Alignment.bottomCenter,
+                  child: CaptureModePanel(
+                    mode: mode,
+                    controller: _controller,
+                    onAddTo: _addTo,
+                  ),
+                ),
+              ),
+            ),
+      ],
+    );
+  }
+
+  Widget _buildWheel(double pick) {
+    return GestureDetector(
+      onVerticalDragUpdate: _picking ? (details) => _turn(details.delta.dy) : null,
+      onVerticalDragEnd: _picking ? (_) => _spin.settle() : null,
+      child: RingCarousel(
+        key: const Key('capture_mode_wheel'),
+        spin: _spin,
+        axis: Axis.vertical,
+        radius: 84,
+        tilt: 0.9,
+        hideBack: true,
+        spread: pick,
+        itemBuilder: (context, index, isFront) => CaptureModeCard(
+          mode: CaptureMode.values[index],
+          isFront: isFront,
+          onTap: () => _tapMode(CaptureMode.values[index]),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBubble(MediaQueryData screen, double room, double open) {
+    final color = _picking || _mode != CaptureMode.capture
+        ? CaptureMode.values[_spin.front].color
+        : CaptureMode.capture.color;
+    return Semantics(
+      button: true,
+      label: _picking ? 'Conferma la modalità' : 'Chiudi la cattura',
+      hint: _picking ? null : 'Tieni premuto per scegliere la modalità',
+      child: GestureDetector(
+        key: const Key('capture_bubble'),
+        onTap: _tapBubble,
+        onLongPressStart: (_) {
+          _heldFrom = 0;
+          _turnedWhileHeld = false;
+          _startPicking();
+        },
+        onLongPressMoveUpdate: (details) {
+          // From the screen, because the icon itself may be moving
+          final dy = details.offsetFromOrigin.dy;
+          if (dy.abs() > 12) _turnedWhileHeld = true;
+          _turn(dy - _heldFrom);
+          _heldFrom = dy;
+        },
+        // Held and turned in one gesture: letting go chooses. Otherwise the wheel
+        // stays, to be turned calmly.
+        onLongPressEnd: (_) =>
+            _turnedWhileHeld ? _enter(CaptureMode.values[_spin.front]) : _spin.settle(),
+        onVerticalDragUpdate: (details) => _moveBubble(details, screen, room),
+        onVerticalDragEnd: (_) => _picking
+            ? _spin.settle()
+            : _controller.moveBubble(widget.anchor.onRight, _height),
+        child: CustomPaint(
+          size: const Size.square(_size),
+          painter: _BubblePainter(ring: color.withOpacity(open)),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shows or hides [child] without losing what it holds, e.g. a text half written.
+class _Presence extends StatelessWidget {
+  final double opacity;
+  final bool active;
+  final Widget child;
+
+  const _Presence({super.key, required this.opacity, required this.active, required this.child});
+
+  @override
+  Widget build(BuildContext context) {
+    return IgnorePointer(
+      ignoring: !active,
+      child: ExcludeFocus(
+        excluding: !active,
+        child: ExcludeSemantics(
+          excluding: !active,
+          child: Opacity(opacity: opacity.clamp(0.0, 1.0), child: child),
+        ),
+      ),
+    );
+  }
+}
+
+/// Hides the bar only on the side of the icon, from behind which it comes out.
+class _BesideBubble extends CustomClipper<Rect> {
+  final bool onRight;
+  const _BesideBubble({required this.onRight});
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTRB(
+        onRight ? -40 : -_behindIcon,
+        -40,
+        size.width + (onRight ? _behindIcon : 40),
+        size.height + 40,
+      );
+
+  @override
+  bool shouldReclip(_BesideBubble oldClipper) => oldClipper.onRight != onRight;
+}
+
+/// The same drawing as the native `ic_capture_seed`, plus the border of the bar.
+class _BubblePainter extends CustomPainter {
+  final Color ring;
+  const _BubblePainter({required this.ring});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const center = Offset(_size / 2, _size / 2);
+    canvas.drawCircle(center, _size / 2, Paint()..color = const Color(0xFF18181B));
+    canvas.drawCircle(
+      center,
+      _size / 2 - 0.6,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.2
+        ..color = ring,
+    );
+    final sign = Path()
+      ..moveTo(24, 24)
+      ..cubicTo(20, 18, 17, 17, 15.5, 17)
+      ..arcToPoint(const Offset(15.5, 31), radius: const Radius.circular(7), clockwise: false)
+      ..cubicTo(17, 31, 20, 30, 24, 24)
+      ..cubicTo(28, 18, 31, 17, 32.5, 17)
+      ..arcToPoint(const Offset(32.5, 31), radius: const Radius.circular(7))
+      ..cubicTo(31, 31, 28, 30, 24, 24);
+    canvas.drawPath(
+      sign,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = const Color(0xFF8B5CF6),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_BubblePainter oldDelegate) => oldDelegate.ring != ring;
+}
