@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import androidx.core.view.OneShotPreDrawListener
 import io.flutter.FlutterInjector
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.engine.FlutterEngineCache
@@ -34,6 +35,28 @@ object CaptureEngineHost {
     var windowVisible = false
         private set
 
+    /** The window draws the icon itself, or does without: ours has to hide. */
+    var bubbleTaken = false
+        private set
+
+    fun setBubbleTaken(taken: Boolean) {
+        bubbleTaken = taken
+        BubbleService.current?.onCaptureWindowChanged()
+    }
+
+    /** Where the icon is within the window, once the window has its place. */
+    fun bubbleAnchor(answer: (Map<String, Any>?) -> Unit) {
+        val window = activity?.window?.decorView ?: return answer(null)
+        val reply = { answer(BubbleService.current?.anchorIn(window)) }
+        if (window.isLaidOut) reply() else OneShotPreDrawListener.add(window, reply)
+    }
+
+    /** Our icon comes back before the window goes, not after. */
+    fun close() {
+        setBubbleTaken(false)
+        activity?.finish()
+    }
+
     fun setWindowVisible(visible: Boolean) {
         windowVisible = visible
         BubbleService.current?.onCaptureWindowChanged()
@@ -58,6 +81,7 @@ object CaptureEngineHost {
 
     fun onOpened(opened: CaptureActivity) {
         activity = opened
+        setBubbleTaken(false)
         handler.removeCallbacks(destroyTask)
         // Otherwise Dart learns it from onStarted.
         if (listening) channel?.channel?.invokeMethod("opened", null)

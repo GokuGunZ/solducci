@@ -47,6 +47,9 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
   CaptureDraft draft = const CaptureDraft();
   String? notice;
 
+  /// The floating icon this window grows from; null when opened another way.
+  BubbleAnchor? anchor;
+
   List<LifeEntity> entities = const [];
   LoadStatus entitiesStatus = LoadStatus.loading;
   List<CaptureDestination> destinations = const [];
@@ -58,6 +61,9 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
   bool _resuming = false;
   bool _busy = false;
   int _openings = 0;
+
+  /// Identifies the window on screen.
+  int get windowId => _openings;
   bool _windowFocused = false;
 
   CaptureController({
@@ -82,6 +88,11 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     }
     return 'Gruppo';
   }
+
+  List<LifeEntity> get recentEntities =>
+      (List.of(entities)..sort((a, b) => b.updatedAt.compareTo(a.updatedAt))).take(20).toList();
+
+  List<LifeEntity> get favoriteEntities => entities.where((e) => e.isFavorite).toList();
 
   /// Changes to earlier flows that could not be stored.
   int get failedCount => _writers.values.fold(0, (sum, w) => sum + w.failedCount);
@@ -128,16 +139,20 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     final opening = ++_openings;
     _session.reset();
     notice = null;
+    final anchoring = _findAnchor();
     final user = await _session.currentUserId();
     if (opening != _openings) return;
     if (user == null) {
       phase = CapturePhase.signedOut;
       notifyListeners();
+      unawaited(_bridge.bubbleTaken());
       return;
     }
     await _flushDraft();
     await _load(user);
+    final found = await anchoring;
     if (opening != _openings) return;
+    anchor = found;
     // Outside the app nothing reminds the user of a group chosen earlier.
     if (draft.isEmpty) draft = const CaptureDraft();
     _writers.removeWhere((_, w) => !w.hasPending && !w.hasFailures);
@@ -147,8 +162,21 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     unawaited(_loadDestinations());
     unawaited(_loadEntities());
     // Once the bar is on screen and its field has the focus
-    WidgetsBinding.instance.addPostFrameCallback((_) => _showKeyboard());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _showKeyboard();
+      // With an anchor it is up to the view, which draws the icon in its place
+      if (anchor == null) _bridge.bubbleTaken();
+    });
   }
+
+  /// Never worth delaying the bar for long.
+  Future<BubbleAnchor?> _findAnchor() =>
+      _bridge.bubbleAnchor().timeout(const Duration(milliseconds: 500), onTimeout: () => null);
+
+  Future<void> bubbleTaken() => _bridge.bubbleTaken();
+
+  Future<void> moveBubble(bool onRight, double height) =>
+      _bridge.moveBubble(onRight: onRight, height: height);
 
   Future<void> _load(String user) async {
     if (userId != user) {
@@ -211,6 +239,26 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     await _flushDraft();
   }
 
+  /// A new bar whose seed goes inside [entity], keeping what is already written.
+  Future<void> linkTo(LifeEntity entity) async {
+    _restartBar(CaptureDraft(
+      text: draft.text,
+      mentions: [
+        SeedMention(
+          entityId: entity.id,
+          entityTitle: entity.title,
+          role: entity.semanticRole,
+          relationType: RelationType.partOf,
+          isLeadingTag: true,
+        ),
+        ...draft.mentions.where((m) => m.entityId != entity.id),
+      ],
+      groupId: groupId,
+      seedId: draft.seedId,
+    ));
+    await _flushDraft();
+  }
+
   Future<void> retryFailed() async {
     _resuming = true;
     _updateBusy();
@@ -224,6 +272,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
   }
 
   Future<void> reloadDestinations() => _loadDestinations();
+  Future<void> reloadEntities() => _loadEntities();
 
   // --- SeedCaptureHost ----------------------------------------------------
 

@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
+import 'package:solducci/features/life_os/presentation/widgets/ring_carousel.dart';
 import 'package:solducci/theme/app_theme.dart';
 
 /// Parents-only block designed to live inside the negative sliver of a
@@ -736,40 +737,19 @@ class _Sibling3DCarousel extends StatefulWidget {
 
 class _Sibling3DCarouselState extends State<_Sibling3DCarousel>
     with SingleTickerProviderStateMixin {
-  double _rotationAngle = 0.0;
-  late final AnimationController _snapController = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 240),
-  );
-  double _snapStart = 0.0;
-  double _snapEnd = 0.0;
+  late final RingSpin _spin = RingSpin(vsync: this, count: widget.siblings.length)
+    ..addListener(() => setState(() {}));
 
   @override
-  void initState() {
-    super.initState();
-    _snapController.addListener(() {
-      final t = Curves.easeOutCubic.transform(_snapController.value);
-      setState(() => _rotationAngle = _snapStart + (_snapEnd - _snapStart) * t);
-    });
+  void didUpdateWidget(_Sibling3DCarousel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _spin.count = widget.siblings.length;
   }
 
   @override
   void dispose() {
-    _snapController.dispose();
+    _spin.dispose();
     super.dispose();
-  }
-
-  void _animateTo(double target) {
-    _snapStart = _rotationAngle;
-    _snapEnd = target;
-    _snapController.forward(from: 0);
-  }
-
-  void _snapToNearest(int count) {
-    if (count <= 1) return;
-    final step = (2 * math.pi) / count;
-    final nearest = (_rotationAngle / step).round() * step;
-    _animateTo(nearest);
   }
 
   @override
@@ -777,15 +757,6 @@ class _Sibling3DCarouselState extends State<_Sibling3DCarousel>
     final siblings = widget.siblings;
     final count = siblings.length;
     final radiusX = math.min(135.0, MediaQuery.sizeOf(context).width * 0.34);
-
-    // Compute 3D projection for each sibling and sort back-to-front.
-    final entries = <({LifeEntity entity, int index, double angle, double depth})>[];
-    for (int i = 0; i < count; i++) {
-      final angle = count == 1 ? 0.0 : (2 * math.pi / count) * i + _rotationAngle;
-      final depth = math.cos(angle);
-      entries.add((entity: siblings[i], index: i, angle: angle, depth: depth));
-    }
-    entries.sort((a, b) => a.depth.compareTo(b.depth));
 
     return Column(
       key: const Key('sibling_3d_carousel'),
@@ -795,57 +766,37 @@ class _Sibling3DCarouselState extends State<_Sibling3DCarousel>
           behavior: HitTestBehavior.opaque,
           onHorizontalDragUpdate: count <= 1
               ? null
-              : (details) {
-                  _snapController.stop();
-                  setState(() {
-                    _rotationAngle += details.delta.dx * 0.012;
-                  });
-                },
-          onHorizontalDragEnd: count <= 1 ? null : (_) => _snapToNearest(count),
+              : (details) => _spin.turn(-details.delta.dx * 0.012 * count / (2 * math.pi)),
+          onHorizontalDragEnd: count <= 1 ? null : (_) => _spin.settle(),
           child: SizedBox(
             height: 92,
             width: double.infinity,
-            child: Stack(
-              alignment: Alignment.center,
-              clipBehavior: Clip.none,
-              children: entries.map((item) {
-                final t = (item.depth + 1.0) / 2.0; // 0 (back) .. 1 (front)
-                final scale = 0.50 + 0.50 * t;
-                // Keep back items faint and distant until rotated forward.
-                final opacity = count == 1
-                    ? 1.0
-                    : (0.14 + 0.86 * math.pow(t, 1.6)).clamp(0.0, 1.0);
-                final x = count == 1 ? 0.0 : radiusX * math.sin(item.angle);
-                final y = count == 1 ? 0.0 : -14.0 * (1.0 - item.depth);
-                final isFront = item.depth > 0.85;
-                final isCurrent = item.entity.id == widget.currentEntity.id;
+            child: RingCarousel(
+              spin: _spin,
+              radius: radiusX,
+              lift: 14,
+              itemBuilder: (context, index, isFront) {
+                final entity = siblings[index];
+                final isCurrent = entity.id == widget.currentEntity.id;
 
-                final matrix = Matrix4.identity()
-                  ..setEntry(3, 2, 0.0016)
-                  ..translate(x, y)
-                  ..rotateY(-math.sin(item.angle) * 0.42)
-                  ..scale(scale);
-
-                Widget nodeWidget;
                 if (isCurrent && isFront) {
-                  nodeWidget = _CurrentEntityHeroChip(
-                    entity: item.entity,
+                  return _CurrentEntityHeroChip(
+                    entity: entity,
                     onTap: widget.onTapCurrentEntity,
                     onAddConnection: widget.onAddConnection,
                   );
                 } else {
-                  final color = LifeOsRoleStyle.roleColor(item.entity.semanticRole);
-                  final icon = LifeOsRoleStyle.roleIcon(item.entity.semanticRole);
-                  nodeWidget = InkWell(
-                    key: Key('carousel_sibling_${item.entity.id}'),
+                  final color = LifeOsRoleStyle.roleColor(entity.semanticRole);
+                  final icon = LifeOsRoleStyle.roleIcon(entity.semanticRole);
+                  return InkWell(
+                    key: Key('carousel_sibling_${entity.id}'),
                     borderRadius: BorderRadius.circular(24),
                     onTap: () {
                       HapticFeedback.selectionClick();
                       if (isFront) {
-                        widget.onOpenSibling(item.entity);
+                        widget.onOpenSibling(entity);
                       } else {
-                        final targetAngle = -(2 * math.pi / count) * item.index;
-                        _animateTo(targetAngle);
+                        _spin.bringToFront(index);
                       }
                     },
                     child: Container(
@@ -872,7 +823,7 @@ class _Sibling3DCarouselState extends State<_Sibling3DCarousel>
                           ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 150),
                             child: Text(
-                              item.entity.title,
+                              entity.title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
@@ -887,19 +838,7 @@ class _Sibling3DCarouselState extends State<_Sibling3DCarousel>
                     ),
                   );
                 }
-
-                return Transform(
-                  alignment: Alignment.center,
-                  transform: matrix,
-                  child: Opacity(
-                    opacity: opacity,
-                    child: IgnorePointer(
-                      ignoring: opacity < 0.28,
-                      child: nodeWidget,
-                    ),
-                  ),
-                );
-              }).toList(),
+              },
             ),
           ),
         ),

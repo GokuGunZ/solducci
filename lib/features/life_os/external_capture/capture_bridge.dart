@@ -10,6 +10,19 @@ class BubbleState {
   const BubbleState({required this.supported, required this.enabled, required this.permitted});
 }
 
+/// Where the floating icon is when the capture window opens.
+class BubbleAnchor {
+  final bool onRight;
+
+  /// Share of the available height, from 0 at the top to 1 at the bottom.
+  final double height;
+
+  /// Its exact corner in this window, in physical pixels.
+  final Offset? offset;
+
+  const BubbleAnchor({required this.onRight, required this.height, this.offset});
+}
+
 /// Dart end of the native `SessionBroker` and `CaptureEngineHost`.
 ///
 /// The app and the capture window run in two Flutter engines of one process;
@@ -76,6 +89,23 @@ class CaptureBridge {
   Future<void> openAppInfo() => _call<void>('openAppInfo');
 
   // --- Called by the capture window ---------------------------------------
+
+  /// Null when there is no icon on screen. Waits for the window to be in place.
+  Future<BubbleAnchor?> bubbleAnchor() async {
+    final anchor = await _callMap('bubbleAnchor', null);
+    if (anchor == null) return null;
+    return BubbleAnchor(
+      onRight: anchor['onRight'] == true,
+      height: (anchor['height'] as num).toDouble(),
+      offset: Offset((anchor['x'] as num).toDouble(), (anchor['y'] as num).toDouble()),
+    );
+  }
+
+  /// This window is on screen, with its own icon if needed: the native one hides.
+  Future<void> bubbleTaken() => _call<void>('bubbleTaken');
+
+  Future<void> moveBubble({required bool onRight, required double height}) =>
+      _call<void>('moveBubble', {'onRight': onRight, 'height': height});
 
   /// Asks the app for its session. `who` is `main`, `wait` (starting up),
   /// `timeout` or `none`; with `main` the map also carries the app's reply.

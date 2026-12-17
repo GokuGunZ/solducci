@@ -37,6 +37,15 @@ class CaptureChannel(context: Context, messenger: BinaryMessenger, private val i
                 return SessionBroker.mainSession(call.arguments == true) { result.success(it) }
             "isCurrent" -> return result.success(SessionBroker.isCurrent(call.arguments as Int))
             "captureStarted" -> return result.success(CaptureEngineHost.onStarted())
+            "bubbleAnchor" -> return CaptureEngineHost.bubbleAnchor { result.success(it) }
+            "bubbleTaken" -> CaptureEngineHost.setBubbleTaken(true)
+            "moveBubble" -> {
+                CaptureBubble.savePosition(context, CaptureBubble.Position(
+                    onRight = call.argument<Boolean>("onRight") == true,
+                    height = call.argument<Double>("height")!!.toFloat(),
+                ))
+                BubbleService.current?.dock()
+            }
             "bubbleState" -> return result.success(CaptureBubble.state(context))
             "setBubbleEnabled" -> CaptureBubble.setEnabled(context, call.arguments == true)
             "openOverlaySettings" -> CaptureBubble.openPermissionSettings(context)
@@ -47,7 +56,7 @@ class CaptureChannel(context: Context, messenger: BinaryMessenger, private val i
             "signedOut" -> CaptureEngineHost.destroy()
             "resumePending" -> CaptureEngineHost.ensure(context)
             "setBusy" -> CaptureEngineHost.setBusy(call.arguments == true)
-            "close" -> CaptureEngineHost.activity?.finish()
+            "close" -> CaptureEngineHost.close()
             "openApp" -> CaptureEngineHost.leaveTo(MainActivity.openIntent(context))
             "openEntity" ->
                 CaptureEngineHost.leaveTo(MainActivity.openIntent(context, call.arguments as? String))

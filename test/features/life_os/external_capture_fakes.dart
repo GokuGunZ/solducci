@@ -22,6 +22,9 @@ class FakeNative {
 
   Map<String, Object?> bubble = {'supported': true, 'enabled': false, 'permitted': false};
 
+  /// Where the floating icon is; null when there is none.
+  Map<String, Object?>? anchor;
+
   /// Runs when the lock is granted, e.g. to take it over.
   void Function()? onAcquired;
 
@@ -45,6 +48,8 @@ class FakeNative {
         if (call.arguments == epoch) held = false;
       case 'mainSession':
         return main(call.arguments as bool);
+      case 'bubbleAnchor':
+        return anchor;
       case 'bubbleState':
         return bubble;
       case 'setBubbleEnabled':
