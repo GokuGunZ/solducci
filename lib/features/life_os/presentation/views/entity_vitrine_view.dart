@@ -11,6 +11,7 @@ import 'package:solducci/features/life_os/presentation/widgets/entity_action_dia
 import 'package:solducci/features/life_os/presentation/widgets/entity_collections_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connection_capture_sheet.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connections_section.dart';
+import 'package:solducci/features/life_os/presentation/widgets/entity_copy_modal.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_genealogy_hero.dart';
 import 'package:solducci/features/life_os/presentation/widgets/human_intention_action_sheet.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
@@ -726,7 +727,13 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                 color: const Color(0xFF1E1E24),
                 onSelected: (val) async {
                   final cubit = context.read<EntityVitrineCubit>();
-                  if (val == 'role') {
+                  if (val == 'copy') {
+                    await EntityCopyModal.show(
+                      context,
+                      entity: entity,
+                      connections: cubit.state.connectedEntities,
+                    );
+                  } else if (val == 'role') {
                     HumanRoleActionSheet.show(
                       context,
                       currentRole: entity.semanticRole,
@@ -753,6 +760,16 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                   }
                 },
                 itemBuilder: (ctx) => [
+                  const PopupMenuItem(
+                    value: 'copy',
+                    child: Row(
+                      children: [
+                        Icon(Icons.copy_all_rounded, size: 17, color: Colors.white70),
+                        SizedBox(width: 10),
+                        Text('Copia contenuto', style: TextStyle(color: Colors.white, fontSize: 13.5)),
+                      ],
+                    ),
+                  ),
                   const PopupMenuItem(
                     value: 'role',
                     child: Row(

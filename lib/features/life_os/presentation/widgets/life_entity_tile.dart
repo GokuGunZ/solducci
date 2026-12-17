@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_action_dialogs.dart';
+import 'package:solducci/features/life_os/presentation/widgets/entity_copy_modal.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
 import 'package:solducci/theme/app_theme.dart';
 
@@ -519,7 +520,13 @@ class LifeEntityTile extends StatelessWidget {
       constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
       color: const Color(0xFF222228),
       onSelected: (val) async {
-        if (val == 'favorite' && onToggleFavorite != null) {
+        if (val == 'copy') {
+          await EntityCopyModal.show(
+            context,
+            entity: item,
+            loadConnectionsIfEmpty: true,
+          );
+        } else if (val == 'favorite' && onToggleFavorite != null) {
           HapticFeedback.selectionClick();
           onToggleFavorite!(item);
         } else if (val == 'archive' && onArchive != null) {
@@ -533,6 +540,17 @@ class LifeEntityTile extends StatelessWidget {
         }
       },
       itemBuilder: (_) => [
+        const PopupMenuItem(
+          value: 'copy',
+          child: Row(
+            children: [
+              Icon(Icons.copy_all_rounded, size: 16, color: Colors.white70),
+              SizedBox(width: 8),
+              Text('Copia contenuto',
+                  style: TextStyle(color: Colors.white, fontSize: 13)),
+            ],
+          ),
+        ),
         if (onToggleFavorite != null)
           PopupMenuItem(
             value: 'favorite',
