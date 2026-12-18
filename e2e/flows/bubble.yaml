@@ -36,6 +36,20 @@ appId: com.gokugunz.solducci
 - tapOn: Conferma la modalità.*
 - assertVisible: 'Riprendi il filo[\s\S]*'
 - assertVisible: 'Dalla bolla[\s\S]*'
+# A tap opens it in the flow, and Back returns to the list
+- tapOn: 'Dalla bolla[\s\S]*'
+- assertVisible: Flusso del Seme
+- takeScreenshot: build/shot_opened
+- pressKey: Back
+- assertVisible: 'Riprendi il filo[\s\S]*'
+# Raccolta
+- longPressOn: Chiudi la cattura.*
+# One step at a time: the far side of the wheel is hidden
+- tapOn: Modalità Preferiti.*
+- tapOn: Modalità Raccolta.*
+- tapOn: Conferma la modalità.*
+- assertVisible: 'Dai uno sguardo ai semi[\s\S]*'
+- takeScreenshot: build/shot_review
 - pressKey: Back
 - assertVisible: Cattura LifeOS
 - tapOn: Chiudi la cattura.*

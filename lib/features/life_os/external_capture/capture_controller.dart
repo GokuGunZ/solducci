@@ -10,6 +10,7 @@ import 'package:solducci/features/life_os/external_capture/capture_bridge.dart';
 import 'package:solducci/features/life_os/external_capture/capture_destinations.dart';
 import 'package:solducci/features/life_os/external_capture/capture_session.dart';
 import 'package:solducci/features/life_os/external_capture/capture_store.dart';
+import 'package:solducci/features/life_os/external_capture/capture_week.dart';
 import 'package:solducci/features/life_os/presentation/widgets/seed_capture_flow.dart';
 
 enum CapturePhase {
@@ -34,6 +35,9 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
   final CaptureDestinationRepository _destinationRepository;
   final LifeEntityRepository entityRepository;
   final EntityRelationRepository relationRepository;
+
+  /// The week's focuses. Without it that mode stays empty.
+  final CaptureWeek? week;
   late final SeedCaptureService _service = SeedCaptureService(
     entityRepository: entityRepository,
     relationRepository: relationRepository,
@@ -47,12 +51,19 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
   CaptureDraft draft = const CaptureDraft();
   String? notice;
 
+  /// The existing entity the bar has opened in its flow, if any.
+  LifeEntity? opened;
+
   /// The floating icon this window grows from; null when opened another way.
   BubbleAnchor? anchor;
 
   List<LifeEntity> entities = const [];
   LoadStatus entitiesStatus = LoadStatus.loading;
   List<CaptureDestination> destinations = const [];
+
+  /// The focuses chosen for the week, from every destination.
+  List<LifeEntity> weekFocus = const [];
+  LoadStatus weekStatus = LoadStatus.loading;
   LoadStatus destinationsStatus = LoadStatus.loading;
 
   final Map<String, SeedFlowWriter> _writers = {};
@@ -72,6 +83,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     required CaptureDestinationRepository destinationRepository,
     required this.entityRepository,
     required this.relationRepository,
+    this.week,
     CaptureBridge bridge = const CaptureBridge(),
   })  : _session = session,
         _store = store,
@@ -93,6 +105,13 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
       (List.of(entities)..sort((a, b) => b.updatedAt.compareTo(a.updatedAt))).take(20).toList();
 
   List<LifeEntity> get favoriteEntities => entities.where((e) => e.isFavorite).toList();
+
+  /// Seeds, the longest untouched first: those are the ones that need a look.
+  List<LifeEntity> get seedsToTend =>
+      entities.where((e) => e.isSeed).toList()..sort((a, b) => a.updatedAt.compareTo(b.updatedAt));
+
+  /// Where one can leave a note on where one stopped: anything but seeds.
+  List<LifeEntity> get resumable => recentEntities.where((e) => !e.isSeed).toList();
 
   /// Changes to earlier flows that could not be stored.
   int get failedCount => _writers.values.fold(0, (sum, w) => sum + w.failedCount);
@@ -156,11 +175,13 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     // Outside the app nothing reminds the user of a group chosen earlier.
     if (draft.isEmpty) draft = const CaptureDraft();
     _writers.removeWhere((_, w) => !w.hasPending && !w.hasFailures);
+    opened = null;
     barId++;
     phase = CapturePhase.ready;
     notifyListeners();
     unawaited(_loadDestinations());
     unawaited(_loadEntities());
+    unawaited(_loadWeek());
     // Once the bar is on screen and its field has the focus
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _showKeyboard();
@@ -239,25 +260,73 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     await _flushDraft();
   }
 
-  /// A new bar whose seed goes inside [entity], keeping what is already written.
-  Future<void> linkTo(LifeEntity entity) async {
-    _restartBar(CaptureDraft(
-      text: draft.text,
-      mentions: [
-        SeedMention(
-          entityId: entity.id,
-          entityTitle: entity.title,
-          role: entity.semanticRole,
-          relationType: RelationType.partOf,
-          isLeadingTag: true,
-        ),
-        ...draft.mentions.where((m) => m.entityId != entity.id),
-      ],
-      groupId: groupId,
-      seedId: draft.seedId,
-    ));
-    await _flushDraft();
+  /// Shows [entity] in the flow, as if it had just been written. What is in the
+  /// bar stays there for later.
+  void openInFlow(LifeEntity entity) {
+    _restartBar(draft);
+    opened = entity;
   }
+
+  /// Back to the bar from the flow of an [opened] entity.
+  void leaveFlow() => _restartBar(draft);
+
+  /// Takes [seed] out of the seeds to tend, without losing it: paused, it waits
+  /// in the app until it is taken up again.
+  Future<bool> letRest(LifeEntity seed) async {
+    try {
+      final current = await entityRepository.getEntityById(seed.id) ?? seed;
+      await entityRepository.updateEntity(current.copyWith(
+        lifecycleState: LifecycleState.paused,
+        updatedAt: DateTime.now(),
+      ));
+    } catch (_) {
+      return false;
+    }
+    entities = entities.where((e) => e.id != seed.id).toList();
+    notifyListeners();
+    return true;
+  }
+
+  /// Leaves on [entity] where the user stopped, the first thing shown when it
+  /// is opened again. An empty [text] removes it.
+  Future<bool> saveResumeNote(LifeEntity entity, String text) async {
+    final LifeEntity updated;
+    try {
+      final current = await entityRepository.getEntityById(entity.id) ?? entity;
+      updated = current.copyWith(
+        customMetadata: ResumeNote.writeInto(
+          current.customMetadata,
+          text.trim().isEmpty ? null : ResumeNote(text.trim(), DateTime.now(), userId),
+        ),
+      );
+      await entityRepository.updateEntity(updated);
+    } catch (_) {
+      return false;
+    }
+    entities = [for (final e in entities) e.id == entity.id ? updated : e];
+    notifyListeners();
+    return true;
+  }
+
+  /// Adds [entity] to the week's focuses or takes it away.
+  Future<bool> toggleWeek(LifeEntity entity) async {
+    final repository = week;
+    final user = userId;
+    if (repository == null || user == null) return false;
+    final inWeek = weekFocus.any((e) => e.id == entity.id);
+    try {
+      await repository.set(userId: user, entityId: entity.id, inWeek: !inWeek);
+    } catch (_) {
+      return false;
+    }
+    weekFocus = inWeek
+        ? weekFocus.where((e) => e.id != entity.id).toList()
+        : [...weekFocus, entity];
+    notifyListeners();
+    return true;
+  }
+
+  Future<void> reloadWeek() => _loadWeek();
 
   Future<void> retryFailed() async {
     _resuming = true;
@@ -383,6 +452,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
 
   void _restartBar(CaptureDraft content) {
     draft = content;
+    opened = null;
     barId++;
     notifyListeners();
   }
@@ -411,6 +481,32 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     } catch (_) {
       if (group != groupId) return;
       entitiesStatus = LoadStatus.failed;
+    }
+    notifyListeners();
+  }
+
+  Future<void> _loadWeek() async {
+    final repository = week;
+    final user = userId;
+    if (repository == null || user == null) {
+      weekStatus = LoadStatus.ready;
+      return;
+    }
+    final opening = _openings;
+    weekStatus = LoadStatus.loading;
+    notifyListeners();
+    try {
+      final ids = await repository.focusIds(user);
+      final found = await Future.wait([for (final id in ids) entityRepository.getEntityById(id)]);
+      if (opening != _openings) return;
+      weekFocus = [
+        for (final entity in found)
+          if (entity != null && entity.isActive) entity,
+      ];
+      weekStatus = LoadStatus.ready;
+    } catch (_) {
+      if (opening != _openings) return;
+      weekStatus = LoadStatus.failed;
     }
     notifyListeners();
   }

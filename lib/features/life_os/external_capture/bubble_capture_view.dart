@@ -68,6 +68,9 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
 
   /// The bar that has already become a flow.
   int? _storedBar;
+
+  /// Where the flow of an opened entity goes back to.
+  CaptureMode _openedFrom = CaptureMode.capture;
   double _heldFrom = 0;
   bool _turnedWhileHeld = false;
 
@@ -124,9 +127,13 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
     await _controller.close();
   }
 
-  /// One step back: from the wheel, then from a mode, then out.
+  /// One step back: from the wheel, from an opened entity, then from a mode, then out.
   void _back() {
-    if (_picking) {
+    if (_controller.opened != null && !_picking) {
+      _controller.leaveFlow();
+      _flow.reverse();
+      _enter(_openedFrom);
+    } else if (_picking) {
       _enter(_mode);
     } else if (_mode != CaptureMode.capture) {
       _enter(CaptureMode.capture);
@@ -183,9 +190,19 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
   /// The wheel follows the finger.
   void _turn(double dy) => _spin.turn(-dy / 60);
 
-  void _addTo(LifeEntity entity) {
-    _enter(CaptureMode.capture);
-    _controller.linkTo(entity);
+  /// [entity] in the flow, as if just written, to add under it.
+  void _openInFlow(LifeEntity entity) {
+    _openedFrom = _mode;
+    FocusManager.instance.primaryFocus?.unfocus();
+    _controller.openInFlow(entity);
+    _storedBar = _controller.barId;
+    _spin.bringToFront(CaptureMode.capture.index);
+    setState(() {
+      _mode = CaptureMode.capture;
+      _picking = false;
+    });
+    _pick.reverse();
+    _flow.forward();
   }
 
   void _moveBubble(DragUpdateDetails details, MediaQueryData screen, double room) {
@@ -328,6 +345,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
       targetGroupId: _controller.groupId,
       host: _controller,
       focusNode: _focusNode,
+      openedEntity: _controller.opened,
       suggestionsBelow: below,
       // Beyond the margin the flow already has
       composerInset: EdgeInsets.only(
@@ -400,7 +418,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
                   child: CaptureModePanel(
                     mode: mode,
                     controller: _controller,
-                    onAddTo: _addTo,
+                    onOpen: _openInFlow,
                   ),
                 ),
               ),

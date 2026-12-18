@@ -9,3 +9,4 @@ export 'entity_property.dart';
 export 'entity_block.dart';
 export 'seed_mention.dart';
 export 'capture_draft.dart';
+export 'resume_note.dart';

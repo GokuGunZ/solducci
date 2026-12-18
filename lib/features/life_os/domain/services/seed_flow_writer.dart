@@ -97,6 +97,16 @@ class SeedFlowWriter extends ChangeNotifier {
 
   void updateTitle(String entityId, String title) => _add(_UpdateTitle(entityId, title));
 
+  /// Lets the flow write into entities it did not create, such as the root and
+  /// children of an entity opened again. Each is read afresh before its first
+  /// write, so that changes made elsewhere are not overwritten.
+  void adopt(Iterable<LifeEntity> entities) {
+    for (final entity in entities) {
+      _stored.putIfAbsent(entity.id, () => entity);
+      _stale.add(entity.id);
+    }
+  }
+
   /// Reports links that failed while the root seed was being captured, so they
   /// can be retried from here.
   void reportFailedLinks(List<SeedMention> mentions) {

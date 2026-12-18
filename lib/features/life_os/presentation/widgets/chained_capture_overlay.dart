@@ -6,6 +6,7 @@ import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/domain/services/seed_flow_writer.dart';
 import 'package:solducci/features/life_os/presentation/widgets/dynamic_capture_bar.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:uuid/uuid.dart';
 
@@ -40,6 +41,10 @@ class ChainedCaptureOverlay extends StatefulWidget {
   /// brings its own dimmed background.
   final EdgeInsets? composerInset;
 
+  /// [initialSeed] was not just written but opened again: its existing children
+  /// are shown, and new ones go under it like in a freshly written seed.
+  final bool continuing;
+
   const ChainedCaptureOverlay({
     super.key,
     required this.initialSeed,
@@ -56,6 +61,7 @@ class ChainedCaptureOverlay extends StatefulWidget {
     this.writerFor,
     this.mentionStatus,
     this.composerInset,
+    this.continuing = false,
   });
 
   /// Presents [ChainedCaptureOverlay] as a full-screen translucent modal route
@@ -129,6 +135,7 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
 
   final ScrollController _scrollController = ScrollController();
   late final SeedFlowWriter _writer;
+  bool _loadingExisting = false;
 
   @override
   void initState() {
@@ -142,6 +149,53 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
         )..reportFailedLinks(widget.failedMentions));
     _writer.addListener(_onWriterChanged);
     _loadGenealogy();
+    if (widget.continuing) {
+      _writer.adopt([widget.initialSeed]);
+      _loadExisting();
+    }
+  }
+
+  /// The direct children the entity already has, in their order.
+  Future<void> _loadExisting() async {
+    setState(() => _loadingExisting = true);
+    final root = widget.initialSeed;
+    var children = <LifeEntity>[];
+    try {
+      final relations = (await widget.relationRepository
+              .getRelationsForTarget(root.id, TargetType.entity))
+          .where((r) => r.relationType == RelationType.partOf)
+          .toList()
+        ..sort((a, b) {
+          final byOrder = ((a.metadata['order_index'] as num?) ?? 1 << 30)
+              .compareTo((b.metadata['order_index'] as num?) ?? 1 << 30);
+          return byOrder != 0 ? byOrder : a.createdAt.compareTo(b.createdAt);
+        });
+      final known = {for (final e in widget.availableEntities) e.id: e};
+      final found = await Future.wait([
+        for (final r in relations)
+          if (known[r.sourceId] case final entity?)
+            Future.value(entity)
+          else
+            widget.entityRepository.getEntityById(r.sourceId).catchError((_) => null),
+      ]);
+      final seen = <String>{};
+      children = [
+        for (final entity in found)
+          if (entity != null && !entity.isArchived && seen.add(entity.id)) entity,
+      ];
+    } catch (_) {
+      // Shown without them: what is added still goes in the right place
+    }
+    if (!mounted) return;
+    _writer.adopt(children);
+    setState(() {
+      _loadingExisting = false;
+      final added = _childSeeds.map((c) => c.id).toSet();
+      _childSeeds.insertAll(0, children.where((c) => !added.contains(c.id)));
+      for (final child in children) {
+        _parentMap.putIfAbsent(child.id, () => root.id);
+      }
+    });
   }
 
   @override
@@ -399,13 +453,15 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
                         color: const Color(0xFF8B5CF6).withOpacity(0.18),
                         borderRadius: BorderRadius.circular(10),
                       ),
-                      child: const Row(
+                      child: Row(
                         children: [
-                          Icon(Icons.all_inclusive_rounded, color: AppTheme.primary, size: 14),
-                          SizedBox(width: 6),
+                          const Icon(Icons.all_inclusive_rounded, color: AppTheme.primary, size: 14),
+                          const SizedBox(width: 6),
                           Text(
-                            'Flusso del Seme',
-                            style: TextStyle(
+                            _rootSeed.isSeed
+                                ? 'Flusso del Seme'
+                                : 'Flusso · ${LifeOsRoleStyle.roleLabel(_rootSeed.semanticRole)}',
+                            style: const TextStyle(
                               color: Colors.white,
                               fontSize: 12,
                               fontWeight: FontWeight.bold,
@@ -453,7 +509,11 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 36),
                             child: Text(
-                              'Aggiungi pensieri o idee collegate per arricchire questo seme.',
+                              _loadingExisting
+                                  ? 'Carico quello che contiene…'
+                                  : _rootSeed.isSeed
+                                      ? 'Aggiungi pensieri o idee collegate per arricchire questo seme.'
+                                      : 'Ancora niente qui dentro. Scrivi sotto il prossimo pensiero.',
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 color: Colors.white.withOpacity(0.35),
@@ -727,9 +787,11 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Text(
-                      'SEME PRINCIPALE',
-                      style: TextStyle(
+                    Text(
+                      _rootSeed.isSeed
+                          ? 'SEME PRINCIPALE'
+                          : LifeOsRoleStyle.roleLabel(_rootSeed.semanticRole).toUpperCase(),
+                      style: const TextStyle(
                         color: Color(0xFF8B5CF6),
                         fontSize: 9.5,
                         fontWeight: FontWeight.bold,
@@ -916,7 +978,7 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
                 Icon(Icons.bubble_chart_outlined, color: Colors.white.withOpacity(0.4), size: 14),
                 const SizedBox(width: 4),
                 Text(
-                  'Pensiero',
+                  entity.isSeed ? 'Pensiero' : LifeOsRoleStyle.roleLabel(entity.semanticRole),
                   style: TextStyle(
                     color: Colors.white.withOpacity(0.4),
                     fontSize: 10,

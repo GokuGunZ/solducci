@@ -8,6 +8,7 @@ import 'package:solducci/features/life_os/external_capture/capture_controller.da
 import 'package:solducci/features/life_os/external_capture/capture_destinations.dart';
 import 'package:solducci/features/life_os/external_capture/capture_session.dart';
 import 'package:solducci/features/life_os/external_capture/capture_store.dart';
+import 'package:solducci/features/life_os/external_capture/capture_week.dart';
 import 'package:solducci/features/life_os/presentation/widgets/seed_capture_flow.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -27,6 +28,7 @@ Future<void> runCaptureApp() async {
     destinationRepository: CaptureDestinationRepository(client),
     entityRepository: SupabaseLifeEntityRepository(supabase: client),
     relationRepository: SupabaseEntityRelationRepository(supabase: client),
+    week: SupabaseCaptureWeek(client),
   );
   runApp(CaptureApp(controller: controller));
   await controller.start();
