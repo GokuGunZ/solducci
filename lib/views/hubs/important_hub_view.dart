@@ -48,8 +48,8 @@ class _ImportantHubViewState extends State<ImportantHubView> {
       final eventsRes = await supabase
           .from('time_scenarios')
           .select()
-          .gte('start_date', now.toIso8601String())
-          .lte('start_date', inTwoDays.toIso8601String())
+          .gte('start_date', now.toUtc().toIso8601String())
+          .lte('start_date', inTwoDays.toUtc().toIso8601String())
           .order('start_date', ascending: true)
           .limit(3);
       final upcomingEvents = eventsRes.map((e) => TimeScenario.fromMap(e)).toList();
@@ -122,7 +122,7 @@ class _ImportantHubViewState extends State<ImportantHubView> {
                       )),
                   ..._upcomingEvents.map((e) => _buildMockCard(
                         e.title,
-                        'Evento: ${DateFormat('dd MMM HH:mm').format(e.startDate)}',
+                        'Evento: ${DateFormat('dd MMM HH:mm').format(e.startDate.toLocal())}',
                         Colors.orangeAccent,
                       )),
                   const SizedBox(height: 32),

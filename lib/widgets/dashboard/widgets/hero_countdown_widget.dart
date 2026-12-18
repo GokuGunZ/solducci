@@ -314,7 +314,7 @@ class _HeroCountdownWidgetState extends State<HeroCountdownWidget> {
                         ),
                       ),
                       Text(
-                        DateFormat('dd MMM').format(scenario.startDate),
+                        DateFormat('dd MMM').format(scenario.startDate.toLocal()),
                         style: const TextStyle(
                           color: Colors.white54,
                           fontSize: 11,

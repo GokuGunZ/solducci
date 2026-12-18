@@ -428,10 +428,11 @@ class BentoWidgetConfigRegistry {
           preview = 'Mancano ${diff.inDays} ${diff.inDays == 1 ? "giorno" : "giorni"}';
         }
 
+        final localStart = s.startDate.toLocal();
         options.add(BentoConfigOption(
           id: 'scenario_${s.id}',
           title: s.title,
-          subtitle: '${s.scenarioType.toUpperCase()} â€¢ ${s.startDate.day}/${s.startDate.month}/${s.startDate.year}',
+          subtitle: '${s.scenarioType.toUpperCase()} â€¢ ${localStart.day}/${localStart.month}/${localStart.year}',
           icon: icon,
           color: color,
           preview: preview,

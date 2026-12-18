@@ -45,13 +45,14 @@ class FocusTimerState extends Equatable {
   }
 
   int todayCompletedMinutes([DateTime? reference]) {
-    final ref = reference ?? DateTime.now();
+    final ref = (reference ?? DateTime.now()).toLocal();
     int seconds = 0;
     for (final s in recentSessions) {
+      final completed = s.completedAt.toLocal();
       if (s.isCompleted &&
-          s.completedAt.year == ref.year &&
-          s.completedAt.month == ref.month &&
-          s.completedAt.day == ref.day) {
+          completed.year == ref.year &&
+          completed.month == ref.month &&
+          completed.day == ref.day) {
         seconds += s.actualSeconds;
       }
     }
