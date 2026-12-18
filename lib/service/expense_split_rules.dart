@@ -76,21 +76,22 @@ class ExpenseSplitRules {
     if (original.splitType != updated.splitType) return true;
     if (original.paidBy != updated.paidBy) return true;
 
-    if (updated.splitType == SplitType.custom) {
-      final originalData = original.splitData ?? {};
-      final updatedData = updated.splitData ?? {};
-      if (originalData.keys.length != updatedData.keys.length ||
-          !originalData.keys.every(updatedData.containsKey)) {
-        return true;
-      }
-      for (final key in originalData.keys) {
-        if (((originalData[key] ?? 0.0) - (updatedData[key] ?? 0.0)).abs() > 0.001) {
-          return true;
-        }
-      }
+    // For every type: an equal split keeps who takes part here, with 0 for
+    // the excluded, so excluding someone changes only this map.
+    final before = _positiveEntries(original.splitData);
+    final after = _positiveEntries(updated.splitData);
+    if (before.length != after.length) return true;
+    for (final entry in before.entries) {
+      final other = after[entry.key];
+      if (other == null || (other - entry.value).abs() > 0.001) return true;
     }
     return false;
   }
+
+  static Map<String, double> _positiveEntries(Map<String, double>? data) => {
+        for (final entry in (data ?? const <String, double>{}).entries)
+          if (entry.value > 0) entry.key: entry.value,
+      };
 
   /// Writes an edit needs, in the order to run them.
   static List<ExpenseUpdateStep> updateSteps(Expense original, Expense updated) {
