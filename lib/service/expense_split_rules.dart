@@ -143,7 +143,7 @@ class ExpenseSplitRules {
       owe(paidBy, split.userId, split.amount);
     }
 
-    if (memberIds.isEmpty) return balances;
+    // Expenses with no split row: the same shares their rows would have had.
     for (final row in expenseRows) {
       final map = row as Map<String, dynamic>;
       if (handled.contains(map['id'].toString())) continue;
@@ -151,16 +151,21 @@ class ExpenseSplitRules {
       if (paidBy == null) continue;
       final amount = (map['amount'] as num?)?.toDouble() ?? 0.0;
       if (amount <= 0) continue;
-      if (map['split_type'] == 'offer') continue;
+      final type = map['split_type'] as String?;
+      final rawData = map['split_data'];
 
-      final each = amount / memberIds.length;
-      if (paidBy == currentUserId) {
-        for (final id in memberIds) {
-          if (id != currentUserId) owe(paidBy, id, each);
-        }
-      } else {
-        owe(paidBy, currentUserId, each);
-      }
+      shares(
+        amount: amount,
+        splitType: type == null ? null : SplitType.fromValue(type),
+        splitData: rawData is Map
+            ? {
+                for (final entry in rawData.entries)
+                  entry.key.toString(): (entry.value as num?)?.toDouble() ?? 0.0,
+              }
+            : null,
+        paidBy: paidBy,
+        memberIds: memberIds,
+      ).forEach((userId, share) => owe(paidBy, userId, share));
     }
     return balances;
   }
