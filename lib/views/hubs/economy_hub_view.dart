@@ -776,11 +776,11 @@ class _EconomyHubViewState extends State<EconomyHubView> {
                                   const SizedBox(width: 3),
                                   Text(
                                     GroupServiceCached().getGroupName(e.groupId!) ?? 'Gruppo',
-                                    style: const TextStyle(color: Color(0xFFDDD6FE), fontSize: 9, fontWeight: FontWeight.bold),
+                                    style: const TextStyle(color: Color(0xFFDDD6FE), fontSize: 11, fontWeight: FontWeight.bold),
                                   ),
                                   if (e.splitType != null) ...[
                                     const SizedBox(width: 3),
-                                    Text(e.splitType!.icon, style: const TextStyle(fontSize: 9)),
+                                    Text(e.splitType!.icon, style: const TextStyle(fontSize: 11)),
                                   ],
                                 ],
                               ),
@@ -800,7 +800,7 @@ class _EconomyHubViewState extends State<EconomyHubView> {
                                   SizedBox(width: 3),
                                   Text(
                                     'Personale',
-                                    style: TextStyle(color: Colors.white60, fontSize: 9, fontWeight: FontWeight.bold),
+                                    style: TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.bold),
                                   ),
                                 ],
                               ),
@@ -813,7 +813,7 @@ class _EconomyHubViewState extends State<EconomyHubView> {
                         children: [
                           Text(
                             DateFormat('dd MMM yyyy').format(e.date),
-                            style: const TextStyle(color: Colors.white38, fontSize: 11),
+                            style: const TextStyle(color: Colors.white54, fontSize: 11),
                           ),
                           const SizedBox(width: 6),
                           Text('•', style: TextStyle(color: Colors.white.withOpacity(0.2), fontSize: 10)),
@@ -835,7 +835,7 @@ class _EconomyHubViewState extends State<EconomyHubView> {
                                   e.type.label,
                                   style: TextStyle(
                                     color: color,
-                                    fontSize: 10.5,
+                                    fontSize: 11,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
@@ -848,8 +848,14 @@ class _EconomyHubViewState extends State<EconomyHubView> {
                         const SizedBox(height: 4),
                         Row(
                           children: [
+                            Icon(
+                              Icons.payments_rounded,
+                              size: 13,
+                              color: isPayer ? const Color(0xFF10B981) : const Color(0xFF818CF8),
+                            ),
+                            const SizedBox(width: 4),
                             Text(
-                              isPayer ? '💰 Hai pagato tu' : '💰 Pagato da altri',
+                              isPayer ? 'Hai pagato tu' : 'Pagato da altri',
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w500,
@@ -876,7 +882,7 @@ class _EconomyHubViewState extends State<EconomyHubView> {
                                     Text(
                                       bal > 0 ? '+€${bal.toStringAsFixed(2)} ti spettano' : '€${bal.abs().toStringAsFixed(2)} devi',
                                       style: TextStyle(
-                                        fontSize: 10,
+                                        fontSize: 11,
                                         fontWeight: FontWeight.bold,
                                         color: bal > 0 ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
                                       ),
