@@ -60,6 +60,10 @@ void main() {
       expect(_sum(equalSplitInCents(20.0, [a, b, c])), 20.0);
     });
 
+    test('importo negativo: la somma resta il totale', () {
+      expect(_sum(equalSplitInCents(-10.0, [a, b, c])), -10.0);
+    });
+
     test('importo divisibile: quote uguali', () {
       expect(equalSplitInCents(9.0, [a, b, c]), {a: 3.0, b: 3.0, c: 3.0});
     });

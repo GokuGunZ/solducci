@@ -21,11 +21,12 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 Map<String, double> equalSplitInCents(double amount, List<String> userIds) {
   if (userIds.isEmpty) return {};
   final totalCents = (amount * 100).round();
-  final base = totalCents ~/ userIds.length;
-  final extra = totalCents % userIds.length;
+  final sign = totalCents < 0 ? -1 : 1;
+  final base = totalCents.abs() ~/ userIds.length;
+  final extra = totalCents.abs() % userIds.length;
   return {
     for (var i = 0; i < userIds.length; i++)
-      userIds[i]: (base + (i < extra ? 1 : 0)) / 100,
+      userIds[i]: sign * (base + (i < extra ? 1 : 0)) / 100,
   };
 }
 
@@ -109,6 +110,7 @@ class _ExpenseDetailViewState extends State<ExpenseDetailView> {
   ExpenseGroup? _group;
   List<GroupMember> _groupMembers = [];
   Map<String, double> _resolvedSplits = {};
+  Map<String, String> _splitUserNames = {};
   Wallet? _wallet;
 
   @override
@@ -169,6 +171,11 @@ class _ExpenseDetailViewState extends State<ExpenseDetailView> {
   /// Legge le quote dalla stessa fonte dei saldi (`expense_splits`).
   Future<void> _loadSplits(Expense exp) async {
     final stored = await _expenseService.getExpenseSplits(exp.id);
+    _splitUserNames = {
+      for (final s in stored)
+        if (s.userName != null || s.userEmail != null)
+          s.userId: s.userName ?? s.userEmail!.split('@').first,
+    };
     _resolvedSplits = resolveDisplaySplits(
       expense: exp,
       members: _groupMembers,
@@ -196,7 +203,8 @@ class _ExpenseDetailViewState extends State<ExpenseDetailView> {
         return m.nickname ?? m.email?.split('@').first ?? 'Utente';
       }
     }
-    return 'Utente';
+    // Ex membro con una quota registrata: nome dal profilo, se c'è.
+    return _splitUserNames[userId] ?? 'Utente';
   }
 
   Future<void> _confirmDelete() async {
@@ -280,11 +288,11 @@ class _ExpenseDetailViewState extends State<ExpenseDetailView> {
     );
 
     if (updated != null && mounted) {
-      setState(() => _expense = updated);
+      // Quote ricaricate prima di mostrare il nuovo totale: mai dati misti.
       if (updated.groupId != null && _groupMembers.isNotEmpty) {
         await _loadSplits(updated);
-        if (mounted) setState(() {});
       }
+      if (mounted) setState(() => _expense = updated);
     }
   }
 
