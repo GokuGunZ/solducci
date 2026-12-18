@@ -105,4 +105,88 @@ void main() {
       expect(rows.firstWhere((r) => r['user_id'] == a)['is_paid'], isTrue);
     });
   });
+
+  group('3 · expenses without split rows follow their own split', () {
+    Map<String, dynamic> row(String payer, double amount,
+            {String type = 'equal', Map<String, double>? data}) =>
+        {
+          'id': 1,
+          'group_id': 'g1',
+          'paid_by': payer,
+          'user_id': payer,
+          'amount': amount,
+          'split_type': type,
+          'split_data': data,
+        };
+
+    test('I paid 30 € for A and B only: C owes me nothing', () {
+      final balances = ExpenseSplitRules.pairwiseBalances(
+        currentUserId: a,
+        splitRows: const [],
+        expenseRows: [row(a, 30, data: {a: 15, b: 15, c: 0})],
+        memberIds: members,
+      );
+      expect(balances, {b: 15.0});
+    });
+
+    test('B paid for A and B only: I owe B half', () {
+      final balances = ExpenseSplitRules.pairwiseBalances(
+        currentUserId: a,
+        splitRows: const [],
+        expenseRows: [row(b, 30, data: {a: 15, b: 15, c: 0})],
+        memberIds: members,
+      );
+      expect(balances, {b: -15.0});
+    });
+
+    test('B paid for B and C only: I owe nothing', () {
+      final balances = ExpenseSplitRules.pairwiseBalances(
+        currentUserId: a,
+        splitRows: const [],
+        expenseRows: [row(b, 30, data: {a: 0, b: 15, c: 15})],
+        memberIds: members,
+      );
+      expect(balances, isEmpty);
+    });
+
+    test('custom amounts are used as they are', () {
+      final balances = ExpenseSplitRules.pairwiseBalances(
+        currentUserId: a,
+        splitRows: const [],
+        expenseRows: [row(a, 30, type: 'custom', data: {a: 5, b: 20, c: 5})],
+        memberIds: members,
+      );
+      expect(balances, {b: 20.0, c: 5.0});
+    });
+
+    test('no participants chosen: split among all members, adding up', () {
+      final balances = ExpenseSplitRules.pairwiseBalances(
+        currentUserId: a,
+        splitRows: const [],
+        expenseRows: [row(a, 10)],
+        memberIds: members,
+      );
+      expect(balances.values.toList()..sort(), [3.33, 3.33]);
+    });
+
+    test('an expense with split rows is taken from its rows only', () {
+      final balances = ExpenseSplitRules.pairwiseBalances(
+        currentUserId: a,
+        splitRows: [
+          {
+            'id': 's1',
+            'expense_id': 1,
+            'user_id': b,
+            'amount': 12.0,
+            'is_paid': false,
+            'created_at': '2026-12-01T00:00:00Z',
+            'expenses': {'paid_by': a, 'user_id': a},
+          },
+        ],
+        expenseRows: [row(a, 30)],
+        memberIds: members,
+      );
+      expect(balances, {b: 12.0});
+    });
+  });
 }
