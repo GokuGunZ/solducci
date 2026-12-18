@@ -523,6 +523,9 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
             readOnly: _isSubmitting,
             style: const TextStyle(color: Colors.white, fontSize: 14),
             textInputAction: TextInputAction.send,
+            // Without this Flutter drops the focus on send, and the next
+            // thought would need another tap on the field.
+            onEditingComplete: () {},
             onSubmitted: (_) => _submit(),
             decoration: InputDecoration(
               hintText: widget.hintText,

@@ -138,6 +138,8 @@ void main() {
       expect(find.text('Primo pensiero'), findsOneWidget);
       expect(find.text('Aggiungi dentro'), findsOneWidget);
       expect(addedChildResult?.title, 'Primo pensiero');
+      // INT-D007: a raw thought gets no operation mode of its own.
+      expect(addedChildResult?.currentMode, isNull);
 
       // Add thought 2 (also direct child at same level)
       await tester.enterText(input, 'Secondo pensiero allo stesso livello');
