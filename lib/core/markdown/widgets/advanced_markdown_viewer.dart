@@ -193,6 +193,9 @@ class _AdvancedMarkdownViewerState extends State<AdvancedMarkdownViewer> {
       return const SizedBox.shrink();
     }
 
+    final canPersistRules =
+        widget.onRulesChanged != null || widget.onDocumentConfigChanged != null;
+
     return ListView.builder(
       controller: widget.scrollController,
       shrinkWrap: widget.shrinkWrap,
@@ -210,7 +213,7 @@ class _AdvancedMarkdownViewerState extends State<AdvancedMarkdownViewer> {
           modifier: rule?.modifier,
           isDataBound: isDataBound,
           onToggleCheckbox: _handleToggleCheckbox,
-          onLongPressMarker: _handleLongPressMarker,
+          onLongPressMarker: canPersistRules ? _handleLongPressMarker : null,
         );
       },
     );
