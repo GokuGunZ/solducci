@@ -78,7 +78,9 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
           .eq('id', id)
           .single();
 
-      return Expense.fromMap(response);
+      final expense = Expense.fromMap(response);
+      _forgetChangedShares([expense]);
+      return expense;
     } catch (e) {
       return null;
     }
@@ -97,7 +99,9 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
           .or('user_id.eq.$userId,group_id.not.is.null')
           .order('date', ascending: false);
 
-      return _parseExpenses((response as List).cast<Map<String, dynamic>>());
+      final expenses = _parseExpenses((response as List).cast<Map<String, dynamic>>());
+      _forgetChangedShares(expenses);
+      return expenses;
     } catch (e) {
       return [];
     }
@@ -152,12 +156,21 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
         .single();
     final originalExpense = Expense.fromMap(originalData);
 
+    var splitsWritten = false;
     for (final step in ExpenseSplitRules.updateSteps(originalExpense, item)) {
       switch (step) {
         case ExpenseUpdateStep.updateExpense:
-          await _supabase.from('expenses').update(item.toMap()).eq('id', item.id);
+          try {
+            await _supabase.from('expenses').update(item.toMap()).eq('id', item.id);
+          } catch (_) {
+            // The new shares must not outlive the old row: without rows the
+            // balances are worked out from the expense as it still is.
+            if (splitsWritten) await _deleteSplitsQuietly(item.id);
+            rethrow;
+          }
         case ExpenseUpdateStep.deleteSplits:
           await _supabase.from('expense_splits').delete().eq('expense_id', item.id);
+          splitsWritten = true;
         case ExpenseUpdateStep.insertSplits:
           await _createExpenseSplits(item.id, item);
       }
@@ -740,6 +753,14 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
     for (final id in ExpenseSplitRules.expensesWithChangedShares(getCached(), incoming)) {
       _splitsCache.remove(id);
       _userBalanceCache.remove(id);
+    }
+  }
+
+  Future<void> _deleteSplitsQuietly(int expenseId) async {
+    try {
+      await _supabase.from('expense_splits').delete().eq('expense_id', expenseId);
+    } catch (e) {
+      debugPrint('[ExpenseServiceCached] splits left after a failed update of $expenseId: $e');
     }
   }
 

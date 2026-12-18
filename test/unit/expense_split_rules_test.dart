@@ -81,6 +81,11 @@ void main() {
       expect(sum(shares.values), closeTo(10, 1e-9));
     });
 
+    test('a negative amount still adds up', () {
+      final shares = ExpenseSplitRules.equalShares(-0.10, members);
+      expect(sum(shares.values), closeTo(-0.10, 1e-9));
+    });
+
     test('excluded members get no share', () {
       final shares = ExpenseSplitRules.shares(
           amount: 10,
@@ -147,6 +152,18 @@ void main() {
         memberIds: members,
       );
       expect(balances, isEmpty);
+    });
+
+    test('amounts stored as text in split_data are read like the model does', () {
+      final balances = ExpenseSplitRules.pairwiseBalances(
+        currentUserId: a,
+        splitRows: const [],
+        expenseRows: [
+          {...row(a, 30, type: 'custom'), 'split_data': {a: '10', b: '20'}},
+        ],
+        memberIds: members,
+      );
+      expect(balances, {b: 20.0});
     });
 
     test('custom amounts are used as they are', () {

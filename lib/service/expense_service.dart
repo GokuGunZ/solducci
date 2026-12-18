@@ -176,18 +176,31 @@ class ExpenseService {
         .single();
     final originalExpense = Expense.fromMap(originalData);
 
+    var splitsWritten = false;
     for (final step in ExpenseSplitRules.updateSteps(originalExpense, updatedExpense)) {
       switch (step) {
         case ExpenseUpdateStep.updateExpense:
-          await _supabase
-              .from('expenses')
-              .update(updatedExpense.toMap())
-              .eq('id', updatedExpense.id);
+          try {
+            await _supabase
+                .from('expenses')
+                .update(updatedExpense.toMap())
+                .eq('id', updatedExpense.id);
+          } catch (_) {
+            // The new shares must not outlive the old row: without rows the
+            // balances are worked out from the expense as it still is.
+            if (splitsWritten) {
+              try {
+                await _supabase.from('expense_splits').delete().eq('expense_id', updatedExpense.id);
+              } catch (_) {}
+            }
+            rethrow;
+          }
         case ExpenseUpdateStep.deleteSplits:
           await _supabase
               .from('expense_splits')
               .delete()
               .eq('expense_id', updatedExpense.id);
+          splitsWritten = true;
         case ExpenseUpdateStep.insertSplits:
           final members = await GroupService().getGroupMembers(updatedExpense.groupId!);
           final splits = calculateSplits(
