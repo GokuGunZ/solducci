@@ -827,13 +827,6 @@ class _ExpenseDetailViewState extends State<ExpenseDetailView> {
           ),
           const SizedBox(height: 12),
           _buildMetaRow('ID Spesa', '#${expense.id}'),
-          const Divider(color: Colors.white10, height: 16),
-          _buildMetaRow(
-            'Stato Sincronizzazione',
-            'Sincronizzato Cloud',
-            trailingIcon: Icons.cloud_done_rounded,
-            trailingColor: const Color(0xFF10B981),
-          ),
           if (expense.recurringTransactionId != null) ...[
             const Divider(color: Colors.white10, height: 16),
             _buildMetaRow('Da Ricorrente', 'Sì (Template collegato)'),
