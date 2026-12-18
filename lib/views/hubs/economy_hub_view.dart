@@ -12,6 +12,7 @@ import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/expense_service_cached.dart';
 import 'package:solducci/service/group_service_cached.dart';
 import 'package:solducci/theme/app_theme.dart';
+import 'package:solducci/views/expense_list.dart' show ExpenseLoadError;
 import 'package:solducci/widgets/solducci_app_bar.dart';
 import 'package:solducci/widgets/economy/category_breakdown_deck.dart';
 import 'package:solducci/widgets/economy/cumulative_cashflow_banner_chart.dart';
@@ -37,6 +38,8 @@ class _EconomyHubViewState extends State<EconomyHubView> {
   final ScrollController _scrollController = ScrollController();
   String? _selectedWalletId;
   Map<int, double> _cachedBalances = {};
+  // Held in state: the getter opens a new subscription each time it is read.
+  late Stream<List<Expense>> _expensesStream;
 
   // GlobalKeys for deep-scroll targets
   final GlobalKey _heroKey = GlobalKey();
@@ -55,6 +58,7 @@ class _EconomyHubViewState extends State<EconomyHubView> {
   void initState() {
     super.initState();
     CsvStagingService().init();
+    _expensesStream = _expenseService.stream;
     _contextManager.addListener(_onContextChanged);
     AppNavigationCoordinator().economyTarget.addListener(_onEconomyTargetReceived);
   }
@@ -133,8 +137,13 @@ class _EconomyHubViewState extends State<EconomyHubView> {
       setState(() {
         _selectedWalletId = null;
         _cachedBalances = {};
+        _expensesStream = _expenseService.stream;
       });
     }
+  }
+
+  void _retryLoad() {
+    setState(() => _expensesStream = _expenseService.stream);
   }
 
   Future<void> _updateBalances(List<Expense> expenses) async {
@@ -230,13 +239,16 @@ class _EconomyHubViewState extends State<EconomyHubView> {
         child: const Icon(Icons.add_rounded, color: Colors.black, size: 28),
       ),
       body: StreamBuilder<List<Expense>>(
-        stream: _expenseService.stream,
+        stream: _expensesStream,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator(color: AppTheme.success));
           }
 
-          final allExpenses = snapshot.data ?? [];
+          // On a load error fall back to what the service already has cached.
+          final loadFailed = snapshot.hasError;
+          final List<Expense> allExpenses =
+              loadFailed ? _expenseService.getAllCachedExpenses() : (snapshot.data ?? const []);
 
           // Filtra per portafoglio se selezionato nel carosello (solo in personale)
           final expenses = (!isGroupContext && _selectedWalletId != null)
@@ -244,7 +256,7 @@ class _EconomyHubViewState extends State<EconomyHubView> {
               : allExpenses;
 
           // Aggiorna asincronamente i bilanci debitori per le prime spese se necessario
-          if (expenses.isNotEmpty && _cachedBalances.isEmpty) {
+          if (!loadFailed && expenses.isNotEmpty && _cachedBalances.isEmpty) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
               _updateBalances(expenses);
             });
@@ -254,7 +266,11 @@ class _EconomyHubViewState extends State<EconomyHubView> {
             color: const Color(0xFF10B981),
             backgroundColor: const Color(0xFF18181B),
             onRefresh: () async {
-              _expenseService.refresh();
+              if (loadFailed) {
+                _retryLoad();
+              } else {
+                _expenseService.refresh();
+              }
               await Future.wait([
                 WalletService().fetchWallets(forceRefresh: true),
                 RecurringTransactionService().fetchRecurringTransactions(),
@@ -265,6 +281,14 @@ class _EconomyHubViewState extends State<EconomyHubView> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.only(bottom: 80),
               children: [
+              if (loadFailed)
+                ExpenseLoadError(
+                  onRetry: _retryLoad,
+                  accentColor: isGroupContext ? const Color(0xFFA78BFA) : AppTheme.success,
+                  compact: true,
+                  showingCachedData: allExpenses.isNotEmpty,
+                ),
+
               // Banner Movimenti Ricorrenti in Sospeso
               KeyedSubtree(
                 key: _recurringKey,
@@ -625,9 +649,11 @@ class _EconomyHubViewState extends State<EconomyHubView> {
                   padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
                   child: Center(
                     child: Text(
-                      _selectedWalletId != null
-                          ? 'Nessuna spesa associata a questo portafoglio'
-                          : (isGroupContext ? 'Nessuna spesa registrata in questo gruppo' : 'Nessuna spesa trovata'),
+                      loadFailed
+                          ? 'Spese non disponibili: caricamento non riuscito'
+                          : _selectedWalletId != null
+                              ? 'Nessuna spesa associata a questo portafoglio'
+                              : (isGroupContext ? 'Nessuna spesa registrata in questo gruppo' : 'Nessuna spesa registrata'),
                       style: const TextStyle(color: Colors.white54, fontSize: 13),
                     ),
                   ),
