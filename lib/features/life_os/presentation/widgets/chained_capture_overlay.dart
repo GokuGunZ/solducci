@@ -314,7 +314,6 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
       title: clean.isNotEmpty ? clean : 'Seme collegato',
       semanticRole: SemanticRole.seed,
       lifecycleState: LifecycleState.active,
-      currentMode: OperationMode.exploration,
       createdAt: now,
       updatedAt: now,
     );
