@@ -4,6 +4,7 @@ import 'package:solducci/models/split_type.dart';
 import 'package:solducci/models/group.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/group_service.dart';
+import 'package:solducci/service/expense_split_rules.dart';
 import 'package:solducci/core/cache/persistent/persistent_cacheable_service.dart';
 import 'package:solducci/core/cache/persistent/persistent_cache_config.dart';
 import 'package:solducci/core/cache/cache_config.dart';
@@ -144,48 +145,22 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
 
   @override
   Future<Expense> update(Expense item) async {
-    // Fetch original expense to check if splits need recalculation
     final originalData = await _supabase
         .from('expenses')
         .select()
         .eq('id', item.id)
         .single();
-
     final originalExpense = Expense.fromMap(originalData);
 
-    // Check if split-relevant fields changed
-    final needsRecalculation = _needsSplitRecalculation(originalExpense, item);
-
-    // Update expense record
-    await _supabase
-        .from('expenses')
-        .update(item.toMap())
-        .eq('id', item.id);
-
-    // Handle splits based on the updated expense state
-    if (item.groupId != null) {
-      if (item.splitType == SplitType.offer) {
-        // Delete splits for offer type
-        await _supabase
-            .from('expense_splits')
-            .delete()
-            .eq('expense_id', item.id);
-      } else if (needsRecalculation && item.splitType != null) {
-        // Recalculate splits
-        await _supabase
-            .from('expense_splits')
-            .delete()
-            .eq('expense_id', item.id);
-
-        await Future.delayed(Duration(milliseconds: 50));
-        await _createExpenseSplits(item.id, item);
+    for (final step in ExpenseSplitRules.updateSteps(originalExpense, item)) {
+      switch (step) {
+        case ExpenseUpdateStep.updateExpense:
+          await _supabase.from('expenses').update(item.toMap()).eq('id', item.id);
+        case ExpenseUpdateStep.deleteSplits:
+          await _supabase.from('expense_splits').delete().eq('expense_id', item.id);
+        case ExpenseUpdateStep.insertSplits:
+          await _createExpenseSplits(item.id, item);
       }
-    } else if (originalExpense.groupId != null && item.groupId == null) {
-      // Changed from group to personal, delete splits
-      await _supabase
-          .from('expense_splits')
-          .delete()
-          .eq('expense_id', item.id);
     }
 
     // Invalidate caches and trigger stream refresh
@@ -551,34 +526,23 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
     if (currentUserId == null) return {};
 
     try {
-      final response = await _supabase
-          .from('expense_splits')
-          .select('''
+      final results = await Future.wait<dynamic>([
+        _supabase.from('expense_splits').select('''
             *,
             expenses!inner(group_id, paid_by, user_id)
-          ''')
-          .eq('expenses.group_id', groupId);
+          ''').eq('expenses.group_id', groupId),
+        _supabase.from('expenses').select('''
+            id, group_id, paid_by, user_id, amount, split_type, split_data
+          ''').eq('group_id', groupId),
+        GroupService().getGroupMembers(groupId),
+      ]);
 
-      final balances = <String, double>{};
-
-      for (final splitData in response as List) {
-        final split = ExpenseSplit.fromMap(splitData);
-        final expense = splitData['expenses'] as Map<String, dynamic>;
-        final paidBy = (expense['paid_by'] as String?) ?? (expense['user_id'] as String?);
-        if (paidBy == null) continue;
-
-        if (split.isPaid) continue;
-
-        if (paidBy == currentUserId) {
-          if (split.userId != currentUserId) {
-            balances[split.userId] = (balances[split.userId] ?? 0.0) + split.amount;
-          }
-        } else if (split.userId == currentUserId) {
-          balances[paidBy] = (balances[paidBy] ?? 0.0) - split.amount;
-        }
-      }
-
-      return balances;
+      return ExpenseSplitRules.pairwiseBalances(
+        currentUserId: currentUserId,
+        splitRows: results[0] as List,
+        expenseRows: results[1] as List,
+        memberIds: (results[2] as List<GroupMember>).map((m) => m.userId).toList(),
+      );
     } catch (e) {
       return {};
     }
@@ -624,69 +588,12 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
         debugPrint('[ExpenseServiceCached] Errore fetch group expenses: $e');
       }
 
-      final handledExpenseIds = splitsResponse
-          .map((s) => s['expense_id'].toString())
-          .toSet();
-
-      final balances = <String, double>{};
-      final userNames = <String, String>{};
-
-      // 1. Process explicit splits
-      for (final splitData in splitsResponse) {
-        final split = ExpenseSplit.fromMap(splitData);
-        if (split.isPaid) continue;
-
-        final expense = splitData['expenses'] as Map<String, dynamic>;
-        final paidBy = (expense['paid_by'] as String?) ?? (expense['user_id'] as String?);
-        if (paidBy == null) continue;
-
-        final userName = memberNames[split.userId] ?? 'Utente';
-        userNames[split.userId] = userName;
-
-        if (paidBy == currentUserId) {
-          if (split.userId != currentUserId) {
-            balances[split.userId] = (balances[split.userId] ?? 0.0) + split.amount;
-            userNames[split.userId] = userName;
-          }
-        } else if (split.userId == currentUserId) {
-          balances[paidBy] = (balances[paidBy] ?? 0.0) - split.amount;
-          final payerName = memberNames[paidBy] ?? 'Utente';
-          userNames[paidBy] = payerName;
-        }
-      }
-
-      // 2. Process expenses that had NO records in expense_splits (e.g. quick expenses or legacy)
-      if (members.isNotEmpty) {
-        for (final expData in groupExpensesResponse) {
-          final expId = expData['id'].toString();
-          if (handledExpenseIds.contains(expId)) continue; // Already processed via splits
-
-          final paidBy = (expData['paid_by'] as String?) ?? (expData['user_id'] as String?);
-          if (paidBy == null) continue;
-
-          final amount = (expData['amount'] as num?)?.toDouble() ?? 0.0;
-          if (amount <= 0) continue;
-
-          final splitTypeStr = expData['split_type'] as String?;
-          if (splitTypeStr == 'offer') continue; // Payer offered, no debts
-
-          final perPersonShare = amount / members.length;
-
-          if (paidBy == currentUserId) {
-            // Current user paid: other members owe their share
-            for (final member in members) {
-              if (member.userId != currentUserId) {
-                balances[member.userId] = (balances[member.userId] ?? 0.0) + perPersonShare;
-                userNames[member.userId] = memberNames[member.userId] ?? 'Utente';
-              }
-            }
-          } else {
-            // Someone else paid: current user owes them their share
-            balances[paidBy] = (balances[paidBy] ?? 0.0) - perPersonShare;
-            userNames[paidBy] = memberNames[paidBy] ?? 'Utente';
-          }
-        }
-      }
+      final balances = ExpenseSplitRules.pairwiseBalances(
+        currentUserId: currentUserId,
+        splitRows: splitsResponse,
+        expenseRows: groupExpensesResponse,
+        memberIds: members.map((m) => m.userId).toList(),
+      );
 
       // Build result map
       final result = <String, Map<String, dynamic>>{};
@@ -694,7 +601,7 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
         final bal = balances[userId] ?? 0.0;
         if (bal.abs() >= 0.01) {
           result[userId] = {
-            'name': userNames[userId] ?? memberNames[userId] ?? 'Utente',
+            'name': memberNames[userId] ?? 'Utente',
             'avatarUrl': memberAvatars[userId],
             'balance': bal,
           };
@@ -747,63 +654,18 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
         groupMembersMap[groupIds[i]] = groupMembersList[i];
       }
 
-      final handledExpenseIds = splitsResponse
-          .map((s) => s['expense_id'].toString())
-          .toSet();
-
       final groupedResults = <String, Map<String, dynamic>>{};
 
       for (final groupId in groupIds) {
-        final balancesPerPerson = <String, double>{};
         final members = groupMembersMap[groupId] ?? [];
-
-        // 1. Process explicit splits for this group
-        for (final splitData in splitsResponse) {
-          final split = ExpenseSplit.fromMap(splitData);
-          final expense = splitData['expenses'] as Map<String, dynamic>;
-          final expenseGroupId = expense['group_id'] as String;
-
-          if (expenseGroupId != groupId || split.isPaid) continue;
-
-          final paidBy = (expense['paid_by'] as String?) ?? (expense['user_id'] as String?);
-          if (paidBy == null) continue;
-
-          if (paidBy == currentUserId && split.userId != currentUserId) {
-            balancesPerPerson[split.userId] = (balancesPerPerson[split.userId] ?? 0.0) + split.amount;
-          } else if (split.userId == currentUserId && paidBy != currentUserId) {
-            balancesPerPerson[paidBy] = (balancesPerPerson[paidBy] ?? 0.0) - split.amount;
-          }
-        }
-
-        // 2. Process group expenses without explicit splits
-        if (members.isNotEmpty) {
-          for (final expData in groupExpensesResponse) {
-            if (expData['group_id'] != groupId) continue;
-            final expId = expData['id'].toString();
-            if (handledExpenseIds.contains(expId)) continue;
-
-            final paidBy = (expData['paid_by'] as String?) ?? (expData['user_id'] as String?);
-            if (paidBy == null) continue;
-
-            final amount = (expData['amount'] as num?)?.toDouble() ?? 0.0;
-            if (amount <= 0) continue;
-
-            final splitTypeStr = expData['split_type'] as String?;
-            if (splitTypeStr == 'offer') continue;
-
-            final perPersonShare = amount / members.length;
-
-            if (paidBy == currentUserId) {
-              for (final member in members) {
-                if (member.userId != currentUserId) {
-                  balancesPerPerson[member.userId] = (balancesPerPerson[member.userId] ?? 0.0) + perPersonShare;
-                }
-              }
-            } else {
-              balancesPerPerson[paidBy] = (balancesPerPerson[paidBy] ?? 0.0) - perPersonShare;
-            }
-          }
-        }
+        final balancesPerPerson = ExpenseSplitRules.pairwiseBalances(
+          currentUserId: currentUserId,
+          splitRows: splitsResponse
+              .where((row) => (row['expenses'] as Map<String, dynamic>)['group_id'] == groupId)
+              .toList(),
+          expenseRows: groupExpensesResponse.where((row) => row['group_id'] == groupId).toList(),
+          memberIds: members.map((m) => m.userId).toList(),
+        );
 
         int peopleYouOwe = 0;
         int peopleWhoOweYou = 0;
@@ -861,112 +723,12 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
     required int expenseId,
     required Expense expense,
     required List<GroupMember> members,
-  }) {
-    final splits = <Map<String, dynamic>>[];
-    final effectiveType = expense.splitType ?? SplitType.equal;
-
-    switch (effectiveType) {
-      case SplitType.equal:
-        // Respect splitData if selective members were chosen, otherwise split equally among all members
-        if (expense.splitData != null && expense.splitData!.isNotEmpty) {
-          for (final entry in expense.splitData!.entries) {
-            final userId = entry.key;
-            final amount = entry.value;
-
-            // Only create split if amount > 0
-            if (amount > 0) {
-              splits.add({
-                'expense_id': expenseId,
-                'user_id': userId,
-                'amount': amount,
-                'is_paid': userId == expense.paidBy,
-              });
-            }
-          }
-        } else {
-          final amountPerPerson = expense.amount / members.length;
-          final roundedAmount = double.parse(amountPerPerson.toStringAsFixed(2));
-
-          for (final member in members) {
-            splits.add({
-              'expense_id': expenseId,
-              'user_id': member.userId,
-              'amount': roundedAmount,
-              'is_paid': member.userId == expense.paidBy,
-            });
-          }
-        }
-        break;
-
-      case SplitType.custom:
-        if (expense.splitData != null) {
-          for (final entry in expense.splitData!.entries) {
-            if (entry.value > 0) {
-              splits.add({
-                'expense_id': expenseId,
-                'user_id': entry.key,
-                'amount': entry.value,
-                'is_paid': entry.key == expense.paidBy,
-              });
-            }
-          }
-        }
-        break;
-
-      case SplitType.lend:
-        final nonPayerCount = members.where((m) => m.userId != expense.paidBy).length;
-        if (nonPayerCount > 0) {
-          final amountPerPerson = expense.amount / nonPayerCount;
-          final roundedAmount = double.parse(amountPerPerson.toStringAsFixed(2));
-
-          for (final member in members) {
-            if (member.userId != expense.paidBy) {
-              splits.add({
-                'expense_id': expenseId,
-                'user_id': member.userId,
-                'amount': roundedAmount,
-                'is_paid': false,
-              });
-            }
-          }
-        }
-        break;
-
-      case SplitType.offer:
-        break;
-
-      default:
-        break;
-    }
-
-    return splits;
-  }
-
-  bool _needsSplitRecalculation(Expense original, Expense updated) {
-    if ((original.amount - updated.amount).abs() > 0.001) return true;
-    if (original.splitType != updated.splitType) return true;
-    if (original.paidBy != updated.paidBy) return true;
-
-    if (updated.splitType == SplitType.custom) {
-      final originalData = original.splitData ?? {};
-      final updatedData = updated.splitData ?? {};
-
-      if (originalData.keys.length != updatedData.keys.length ||
-          !originalData.keys.every((key) => updatedData.containsKey(key))) {
-        return true;
-      }
-
-      for (final key in originalData.keys) {
-        final originalAmount = originalData[key] ?? 0.0;
-        final updatedAmount = updatedData[key] ?? 0.0;
-        if ((originalAmount - updatedAmount).abs() > 0.001) {
-          return true;
-        }
-      }
-    }
-
-    return false;
-  }
+  }) =>
+      ExpenseSplitRules.splitRows(
+        expenseId: expenseId,
+        expense: expense,
+        memberIds: members.map((m) => m.userId).toList(),
+      );
 
   void _invalidateBalanceCache() {
     _userBalanceCache.clear();
