@@ -93,6 +93,7 @@ class CaptureApp extends StatelessWidget {
       host: controller,
       onTextSyncedBack: (_) {},
       onOpenEntity: controller.openEntity,
+      onOpenApp: controller.openApp,
       onClose: (_) => controller.close(),
       destination: _DestinationChip(controller: controller),
       notice: _buildNotice(),

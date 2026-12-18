@@ -14,7 +14,7 @@ appId: com.gokugunz.solducci
     checked: true
 - pressKey: Home
 - tapOn: Cattura un seme
-- assertVisible: Cattura LifeOS
+- assertVisible: Apri Life OS
 - inputText: Dalla bolla
 - pressKey: Enter
 - tapOn: Fatto
@@ -25,12 +25,12 @@ appId: com.gokugunz.solducci
       EXPECT: Dalla bolla
 # The icon closes what it has opened, and gives its place back
 - tapOn: Cattura un seme
-- assertVisible: Cattura LifeOS
+- assertVisible: Apri Life OS
 - tapOn: Chiudi la cattura.*
-- assertNotVisible: Cattura LifeOS
+- assertNotVisible: Apri Life OS
 # Held down it chooses another mode
 - tapOn: Cattura un seme
-- assertVisible: Cattura LifeOS
+- assertVisible: Apri Life OS
 - longPressOn: Chiudi la cattura.*
 - tapOn: Modalità Recenti.*
 - tapOn: Conferma la modalità.*
@@ -51,7 +51,7 @@ appId: com.gokugunz.solducci
 - assertVisible: 'Dai uno sguardo ai semi[\s\S]*'
 - takeScreenshot: build/shot_review
 - pressKey: Back
-- assertVisible: Cattura LifeOS
+- assertVisible: Apri Life OS
 - tapOn: Chiudi la cattura.*
 - assertVisible: Cattura un seme
 # Dropped on the X

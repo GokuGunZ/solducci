@@ -14,4 +14,4 @@ appId: com.gokugunz.solducci
           duration: 250
 - longPressOn: solducci
 - tapOn: Cattura un seme
-- assertVisible: Cattura LifeOS
+- assertVisible: Apri Life OS

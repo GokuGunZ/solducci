@@ -126,6 +126,17 @@ void main() {
     );
   });
 
+  testWidgets('"(Life OS)" in the label opens the app', (tester) async {
+    await open(tester);
+    expect(find.text('Cattura '), findsOneWidget);
+    expect(find.text('(Life OS)'), findsOneWidget);
+    expect(find.text('Cattura LifeOS'), findsNothing);
+
+    await tester.tap(find.byKey(const Key('open_app_link')));
+    await tester.pumpAndSettle();
+    expect(native.calls, contains('openApp'));
+  });
+
   testWidgets('on the left side everything is mirrored', (tester) async {
     await open(tester, x: 0);
     expect(tester.getRect(container), const Rect.fromLTRB(56, 300, 388, 348));

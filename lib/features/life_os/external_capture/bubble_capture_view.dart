@@ -354,6 +354,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
       ),
       onTextSyncedBack: (_) {},
       onOpenEntity: _controller.openEntity,
+      onOpenApp: _controller.openApp,
       onStored: () {
         _storedBar = _controller.barId;
         _flow.forward();
