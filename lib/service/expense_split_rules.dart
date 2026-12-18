@@ -88,9 +88,11 @@ class ExpenseSplitRules {
           if (entry.value > 0) entry.key: entry.value,
       };
 
-  /// Writes an edit needs, in the order to run them.
+  /// Writes an edit needs, in the order to run them. Shares come first: other
+  /// phones recompute balances when the expense row changes, and by then the
+  /// new shares must already be in place.
   static List<ExpenseUpdateStep> updateSteps(Expense original, Expense updated) {
-    final steps = <ExpenseUpdateStep>[ExpenseUpdateStep.updateExpense];
+    final steps = <ExpenseUpdateStep>[];
     if (updated.groupId != null) {
       if (updated.splitType == SplitType.offer) {
         steps.add(ExpenseUpdateStep.deleteSplits);
@@ -100,12 +102,20 @@ class ExpenseSplitRules {
     } else if (original.groupId != null) {
       steps.add(ExpenseUpdateStep.deleteSplits);
     }
-    return steps;
+    return steps..add(ExpenseUpdateStep.updateExpense);
   }
 
-  /// Ids of [incoming] expenses whose shares may differ from the [cached] copy.
+  /// Ids of [incoming] expenses whose shares may differ from the [cached] copy:
+  /// new ones, and those edited in a way that rewrites their split rows.
   static Set<int> expensesWithChangedShares(List<Expense> cached, List<Expense> incoming) {
-    return {};
+    final known = {for (final expense in cached) expense.id: expense};
+    return {
+      for (final expense in incoming)
+        if (known[expense.id] == null ||
+            known[expense.id]!.groupId != expense.groupId ||
+            needsSplitRecalculation(known[expense.id]!, expense))
+          expense.id,
+    };
   }
 
   /// Net balance of [currentUserId] with each other member: positive, they owe

@@ -189,4 +189,44 @@ void main() {
       expect(balances, {b: 12.0});
     });
   });
+
+  group('4 · an edit from another phone', () {
+    test('shares are rewritten before the expense, so its change event sees them', () {
+      final before = expense(splitData: {a: 10, b: 10, c: 10});
+      final after = expense(amount: 45, splitData: {a: 15, b: 15, c: 15});
+      final steps = ExpenseSplitRules.updateSteps(before, after);
+      expect(steps, [
+        ExpenseUpdateStep.deleteSplits,
+        ExpenseUpdateStep.insertSplits,
+        ExpenseUpdateStep.updateExpense,
+      ]);
+    });
+
+    test('offer and group-to-personal also clear shares first', () {
+      expect(ExpenseSplitRules.updateSteps(expense(), expense(splitType: SplitType.offer)),
+          [ExpenseUpdateStep.deleteSplits, ExpenseUpdateStep.updateExpense]);
+      expect(ExpenseSplitRules.updateSteps(expense(), expense(groupId: null, splitType: null)),
+          [ExpenseUpdateStep.deleteSplits, ExpenseUpdateStep.updateExpense]);
+    });
+
+    test('an incoming expense with different shares drops its cached splits', () {
+      final cached = [expense(splitData: {a: 10, b: 10, c: 10})];
+      final incoming = [expense(splitData: {a: 15, b: 15, c: 0})];
+      expect(ExpenseSplitRules.expensesWithChangedShares(cached, incoming), {7});
+    });
+
+    test('a new expense, or one now in a group, drops its cached splits too', () {
+      expect(ExpenseSplitRules.expensesWithChangedShares(const [], [expense()]), {7});
+      expect(
+          ExpenseSplitRules.expensesWithChangedShares(
+              [expense(groupId: null, splitType: null)], [expense()]),
+          {7});
+    });
+
+    test('an unchanged expense keeps its cached splits', () {
+      final same = [expense(splitData: {a: 10, b: 10, c: 10})];
+      final incoming = [expense(splitData: {a: 10, b: 10, c: 10})..description = 'Pizza'];
+      expect(ExpenseSplitRules.expensesWithChangedShares(same, incoming), isEmpty);
+    });
+  });
 }

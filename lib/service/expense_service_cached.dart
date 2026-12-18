@@ -230,6 +230,7 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
           final filtered = data.where((row) => row['group_id'] == null).toList();
           final expenses = _parseExpenses(filtered)
             ..sort((a, b) => b.date.compareTo(a.date));
+          _forgetChangedShares(expenses);
           putManyInCache(expenses);
           return expenses;
         });
@@ -240,6 +241,7 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
         final data = await _supabase.from('expenses').select().eq('user_id', userId).isFilter('group_id', null);
         final expenses = _parseExpenses(data)
           ..sort((a, b) => b.date.compareTo(a.date));
+        _forgetChangedShares(expenses);
         putManyInCache(expenses);
         return expenses;
       })
@@ -260,6 +262,7 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
             ..sort((a, b) => b.date.compareTo(a.date));
 
           // Update cache with streamed data
+          _forgetChangedShares(expenses);
           putManyInCache(expenses);
 
           return expenses;
@@ -271,6 +274,7 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
         final data = await _supabase.from('expenses').select().inFilter('group_id', groupIds);
         final expenses = _parseExpenses(data)
           ..sort((a, b) => b.date.compareTo(a.date));
+        _forgetChangedShares(expenses);
         putManyInCache(expenses);
         return expenses;
       })
@@ -729,6 +733,15 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
         expense: expense,
         memberIds: members.map((m) => m.userId).toList(),
       );
+
+  /// Drops cached splits and balances of expenses whose shares changed since
+  /// they were cached, as when another member edits one from their phone.
+  void _forgetChangedShares(List<Expense> incoming) {
+    for (final id in ExpenseSplitRules.expensesWithChangedShares(getCached(), incoming)) {
+      _splitsCache.remove(id);
+      _userBalanceCache.remove(id);
+    }
+  }
 
   void _invalidateBalanceCache() {
     _userBalanceCache.clear();
