@@ -197,7 +197,9 @@ class _ExpenseListState extends State<ExpenseList> {
           // Crediti/debiti: ricalcolati una volta per ogni nuova lista dallo stream
           // (modifica, nuova spesa, quota saldata, refresh), non a ogni rebuild.
           final streamed = snapshot.data;
-          if (!loadFailed && streamed != null) {
+          // While waiting after a context switch the snapshot still holds the
+          // previous context's list: wait for the new one.
+          if (!loadFailed && streamed != null && snapshot.connectionState != ConnectionState.waiting) {
             final ticket = _balanceTracker.startIfChanged(streamed);
             if (ticket != null) {
               WidgetsBinding.instance.addPostFrameCallback((_) => _refreshBalances(streamed, ticket));
