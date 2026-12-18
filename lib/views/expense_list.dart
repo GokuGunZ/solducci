@@ -152,7 +152,7 @@ class _ExpenseListState extends State<ExpenseList> {
                       '${_criteria.activeFilterCount}',
                       style: const TextStyle(
                         color: Colors.black,
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: FontWeight.bold,
                       ),
                       textAlign: TextAlign.center,
@@ -222,7 +222,7 @@ class _ExpenseListState extends State<ExpenseList> {
                   style: const TextStyle(color: Colors.white, fontSize: 14),
                   decoration: InputDecoration(
                     hintText: 'Cerca per nome o descrizione...',
-                    hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
+                    hintStyle: const TextStyle(color: Colors.white54, fontSize: 13),
                     prefixIcon: const Icon(Icons.search_rounded, color: Colors.white38, size: 20),
                     suffixIcon: _searchController.text.isNotEmpty
                         ? IconButton(
@@ -397,7 +397,7 @@ class _ExpenseListState extends State<ExpenseList> {
                               _criteria.isEmpty
                                   ? 'Aggiungi la prima spesa con il pulsante +'
                                   : 'Prova a modificare o resettare i filtri attivi',
-                              style: const TextStyle(color: Colors.white38, fontSize: 12),
+                              style: const TextStyle(color: Colors.white54, fontSize: 12),
                             ),
                             if (!_criteria.isEmpty) ...[
                               const SizedBox(height: 14),
@@ -483,7 +483,7 @@ class _ExpenseListState extends State<ExpenseList> {
                       children: [
                         Text(
                           DateFormat('d MMM yyyy', 'it_IT').format(expense.date),
-                          style: const TextStyle(color: Colors.white38, fontSize: 11),
+                          style: const TextStyle(color: Colors.white54, fontSize: 11),
                         ),
                         if (expense.isGroup && expense.paidBy != null) ...[
                           const Text(' • ', style: TextStyle(color: Colors.white24, fontSize: 11)),
@@ -526,7 +526,7 @@ class _ExpenseListState extends State<ExpenseList> {
                             : '${userBalance.toStringAsFixed(2)} €',
                         style: TextStyle(
                           color: userBalance > 0 ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
