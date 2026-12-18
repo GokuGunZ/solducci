@@ -37,10 +37,11 @@ class ExpenseSplitRules {
     final ids = userIds.toSet().toList()..sort();
     if (ids.isEmpty) return {};
     final cents = (amount * 100).round();
-    final base = cents ~/ ids.length;
-    final extra = cents % ids.length;
+    final sign = cents < 0 ? -1 : 1;
+    final base = cents.abs() ~/ ids.length;
+    final extra = cents.abs() % ids.length;
     return {
-      for (var i = 0; i < ids.length; i++) ids[i]: (base + (i < extra ? 1 : 0)) / 100,
+      for (var i = 0; i < ids.length; i++) ids[i]: sign * (base + (i < extra ? 1 : 0)) / 100,
     };
   }
 
@@ -170,7 +171,9 @@ class ExpenseSplitRules {
         splitData: rawData is Map
             ? {
                 for (final entry in rawData.entries)
-                  entry.key.toString(): (entry.value as num?)?.toDouble() ?? 0.0,
+                  entry.key.toString(): entry.value is num
+                      ? (entry.value as num).toDouble()
+                      : double.tryParse('${entry.value}') ?? 0.0,
               }
             : null,
         paidBy: paidBy,
