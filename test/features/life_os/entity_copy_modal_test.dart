@@ -115,6 +115,31 @@ void main() {
     });
 
     testWidgets(
+        'LivingBlockCard with linkedEntity opens EntityCopyModal for elaborated entity',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: LivingBlockCard(
+              block: sampleEntity.blocks.first,
+              linkedEntity: sampleEntity,
+              onUpdate: (_) {},
+              onDelete: () {},
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.byIcon(Icons.more_vert_rounded));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Copia contenuto'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Copia "Progetto Solducci"'), findsOneWidget);
+      expect(find.byKey(const Key('entity_copy_advanced_btn')), findsOneWidget);
+    });
+
+    testWidgets(
         'EntityCopyModal switches format, opens advanced selection, and copies',
         (tester) async {
       String? copiedText;
