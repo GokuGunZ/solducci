@@ -4,6 +4,7 @@ import 'package:solducci/models/split_type.dart';
 import 'package:solducci/models/group.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/group_service.dart';
+import 'package:solducci/service/expense_split_rules.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:async/async.dart';
 
@@ -166,117 +167,38 @@ class ExpenseService {
     return data.map<Expense>((row) => Expense.fromMap(row)).toList();
   }
 
-  /// Check if splits need to be recalculated based on changed fields
-  bool _needsSplitRecalculation(Expense original, Expense updated) {
-    // Check if amount changed
-    if ((original.amount - updated.amount).abs() > 0.001) {
-      return true;
-    }
-
-    // Check if split type changed
-    if (original.splitType != updated.splitType) {
-      return true;
-    }
-
-    // Check if payer changed
-    if (original.paidBy != updated.paidBy) {
-      return true;
-    }
-
-    // Check if custom split data changed (for custom splits)
-    if (updated.splitType == SplitType.custom) {
-      final originalData = original.splitData ?? {};
-      final updatedData = updated.splitData ?? {};
-
-      // Check if keys are different
-      if (originalData.keys.length != updatedData.keys.length ||
-          !originalData.keys.every((key) => updatedData.containsKey(key))) {
-        return true;
-      }
-
-      // Check if any amount changed
-      for (final key in originalData.keys) {
-        final originalAmount = originalData[key] ?? 0.0;
-        final updatedAmount = updatedData[key] ?? 0.0;
-        if ((originalAmount - updatedAmount).abs() > 0.001) {
-          return true;
-        }
-      }
-    }
-
-    return false;
-  }
-
   // Update
   Future updateExpense(Expense updatedExpense) async {
-    try {
-      // FIX: Fetch original expense to check if splits need recalculation
-      final originalData = await _supabase
-          .from('expenses')
-          .select()
-          .eq('id', updatedExpense.id)
-          .single();
+    final originalData = await _supabase
+        .from('expenses')
+        .select()
+        .eq('id', updatedExpense.id)
+        .single();
+    final originalExpense = Expense.fromMap(originalData);
 
-      final originalExpense = Expense.fromMap(originalData);
-
-      // Check if split-relevant fields changed
-      final needsRecalculation = _needsSplitRecalculation(originalExpense, updatedExpense);
-
-      // Update expense record
-      await _supabase
-          .from('expenses')
-          .update(updatedExpense.toMap())
-          .eq('id', updatedExpense.id);
-
-      // Handle splits based on the updated expense state
-      if (updatedExpense.groupId != null) {
-        // This is (or remains) a group expense
-
-        if (updatedExpense.splitType == SplitType.offer) {
-          // Offer type = no splits needed, delete any existing
-          // ALWAYS delete when offer (regardless of needsRecalculation)
+    for (final step in ExpenseSplitRules.updateSteps(originalExpense, updatedExpense)) {
+      switch (step) {
+        case ExpenseUpdateStep.updateExpense:
+          await _supabase
+              .from('expenses')
+              .update(updatedExpense.toMap())
+              .eq('id', updatedExpense.id);
+        case ExpenseUpdateStep.deleteSplits:
           await _supabase
               .from('expense_splits')
               .delete()
               .eq('expense_id', updatedExpense.id);
-
-        } else if (needsRecalculation && updatedExpense.splitType != null) {
-          // Need to recalculate splits (amount/type/payer changed)
-
-          // Delete old splits
-          await _supabase
-              .from('expense_splits')
-              .delete()
-              .eq('expense_id', updatedExpense.id);
-
-          // Small delay to ensure delete is committed
-          await Future.delayed(Duration(milliseconds: 50));
-
-          // Get group members to calculate new splits
+        case ExpenseUpdateStep.insertSplits:
           final members = await GroupService().getGroupMembers(updatedExpense.groupId!);
-
-          // Calculate new splits based on type
           final splits = calculateSplits(
             expenseId: updatedExpense.id,
             expense: updatedExpense,
             members: members,
           );
-
-          // Insert new splits
           if (splits.isNotEmpty) {
             await _supabase.from('expense_splits').insert(splits);
           }
-        }
-
-      } else if (originalExpense.groupId != null && updatedExpense.groupId == null) {
-        // Changed from group to personal expense, delete all splits
-        await _supabase
-            .from('expense_splits')
-            .delete()
-            .eq('expense_id', updatedExpense.id);
       }
-    } catch (e) {
-      rethrow;
     }
   }
 
@@ -336,103 +258,12 @@ class ExpenseService {
     required int expenseId,
     required Expense expense,
     required List<GroupMember> members,
-  }) {
-    final splits = <Map<String, dynamic>>[];
-    final effectiveType = expense.splitType ?? SplitType.equal;
-
-    switch (effectiveType) {
-      case SplitType.equal:
-        // FIX: Split equally among selected members (from splitData) or all members (backward compatibility)
-        if (expense.splitData != null && expense.splitData!.isNotEmpty) {
-          // NEW BEHAVIOR: Use splitData to determine who is selected
-          // splitData already contains the calculated equal amounts
-          for (final entry in expense.splitData!.entries) {
-            final userId = entry.key;
-            final amount = entry.value;
-
-            // Only create split if amount > 0
-            if (amount > 0) {
-              splits.add({
-                'expense_id': expenseId,
-                'user_id': userId,
-                'amount': amount,
-                'is_paid': userId == expense.paidBy,
-              });
-            }
-          }
-        } else {
-          // BACKWARD COMPATIBILITY: Old behavior for existing expenses without splitData
-          // Split equally among all members
-          final amountPerPerson = expense.amount / members.length;
-          final roundedAmount = double.parse(amountPerPerson.toStringAsFixed(2));
-
-          for (final member in members) {
-            splits.add({
-              'expense_id': expenseId,
-              'user_id': member.userId,
-              'amount': roundedAmount,
-              'is_paid': member.userId == expense.paidBy,
-            });
-          }
-        }
-        break;
-
-      case SplitType.custom:
-        // Use custom amounts from splitData
-        if (expense.splitData != null) {
-          for (final entry in expense.splitData!.entries) {
-            final userId = entry.key;
-            final amount = entry.value;
-
-            // Only create split if amount > 0
-            if (amount > 0) {
-              splits.add({
-                'expense_id': expenseId,
-                'user_id': userId,
-                'amount': amount,
-                'is_paid': userId == expense.paidBy,
-              });
-            }
-          }
-        }
-        break;
-
-      case SplitType.lend:
-        // Payer advances for all members - everyone else must reimburse
-        // FIX: Divide total amount only among non-payers
-        final nonPayerCount = members.where((m) => m.userId != expense.paidBy).length;
-
-        if (nonPayerCount == 0) {
-          // No one to split with, skip
-          break;
-        }
-
-        final amountPerPerson = expense.amount / nonPayerCount;
-        final roundedAmount = double.parse(amountPerPerson.toStringAsFixed(2));
-
-        for (final member in members) {
-          // Create splits for ALL members except the payer
-          if (member.userId != expense.paidBy) {
-            splits.add({
-              'expense_id': expenseId,
-              'user_id': member.userId,
-              'amount': roundedAmount,
-              'is_paid': false,  // All others must pay
-            });
-          }
-        }
-        break;
-
-      case SplitType.offer:
-        // Payer offers the expense - no splits, no reimbursement
-        break;
-
-      default:
-        break;
-    }
-
-    return splits;
-  }
+  }) =>
+      ExpenseSplitRules.splitRows(
+        expenseId: expenseId,
+        expense: expense,
+        memberIds: members.map((m) => m.userId).toList(),
+      );
 
   /// Get splits for a specific expense
   Future<List<ExpenseSplit>> getExpenseSplits(int expenseId) async {

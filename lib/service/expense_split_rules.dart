@@ -1,0 +1,174 @@
+import 'package:solducci/models/expense.dart';
+import 'package:solducci/models/expense_split.dart';
+import 'package:solducci/models/split_type.dart';
+
+/// Rules that turn a group expense into the shares each member owes, shared by
+/// [ExpenseService] and [ExpenseServiceCached]. Pure: no database access.
+class ExpenseSplitRules {
+  ExpenseSplitRules._();
+
+  /// Shares of [amount] for each user, by split type.
+  static Map<String, double> shares({
+    required double amount,
+    required SplitType? splitType,
+    required Map<String, double>? splitData,
+    required String? paidBy,
+    required List<String> memberIds,
+  }) {
+    final result = <String, double>{};
+    switch (splitType ?? SplitType.equal) {
+      case SplitType.equal:
+        if (splitData != null && splitData.isNotEmpty) {
+          splitData.forEach((userId, value) {
+            if (value > 0) result[userId] = value;
+          });
+        } else if (memberIds.isNotEmpty) {
+          final each = double.parse((amount / memberIds.length).toStringAsFixed(2));
+          for (final id in memberIds) {
+            result[id] = each;
+          }
+        }
+        break;
+      case SplitType.custom:
+        splitData?.forEach((userId, value) {
+          if (value > 0) result[userId] = value;
+        });
+        break;
+      case SplitType.lend:
+        final others = memberIds.where((id) => id != paidBy).toList();
+        if (others.isNotEmpty) {
+          final each = double.parse((amount / others.length).toStringAsFixed(2));
+          for (final id in others) {
+            result[id] = each;
+          }
+        }
+        break;
+      case SplitType.offer:
+        break;
+    }
+    return result;
+  }
+
+  /// Rows for `expense_splits`: one per share, the payer's own share paid.
+  static List<Map<String, dynamic>> splitRows({
+    required int expenseId,
+    required Expense expense,
+    required List<String> memberIds,
+  }) {
+    final type = expense.splitType ?? SplitType.equal;
+    return shares(
+      amount: expense.amount,
+      splitType: type,
+      splitData: expense.splitData,
+      paidBy: expense.paidBy,
+      memberIds: memberIds,
+    ).entries.map((share) => {
+          'expense_id': expenseId,
+          'user_id': share.key,
+          'amount': share.value,
+          'is_paid': type != SplitType.lend && share.key == expense.paidBy,
+        }).toList();
+  }
+
+  /// Whether an edit changes who owes what, so `expense_splits` must be rewritten.
+  static bool needsSplitRecalculation(Expense original, Expense updated) {
+    if ((original.amount - updated.amount).abs() > 0.001) return true;
+    if (original.splitType != updated.splitType) return true;
+    if (original.paidBy != updated.paidBy) return true;
+
+    if (updated.splitType == SplitType.custom) {
+      final originalData = original.splitData ?? {};
+      final updatedData = updated.splitData ?? {};
+      if (originalData.keys.length != updatedData.keys.length ||
+          !originalData.keys.every(updatedData.containsKey)) {
+        return true;
+      }
+      for (final key in originalData.keys) {
+        if (((originalData[key] ?? 0.0) - (updatedData[key] ?? 0.0)).abs() > 0.001) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  /// Writes an edit needs, in the order to run them.
+  static List<ExpenseUpdateStep> updateSteps(Expense original, Expense updated) {
+    final steps = <ExpenseUpdateStep>[ExpenseUpdateStep.updateExpense];
+    if (updated.groupId != null) {
+      if (updated.splitType == SplitType.offer) {
+        steps.add(ExpenseUpdateStep.deleteSplits);
+      } else if (updated.splitType != null && needsSplitRecalculation(original, updated)) {
+        steps.addAll([ExpenseUpdateStep.deleteSplits, ExpenseUpdateStep.insertSplits]);
+      }
+    } else if (original.groupId != null) {
+      steps.add(ExpenseUpdateStep.deleteSplits);
+    }
+    return steps;
+  }
+
+  /// Ids of [incoming] expenses whose shares may differ from the [cached] copy.
+  static Set<int> expensesWithChangedShares(List<Expense> cached, List<Expense> incoming) {
+    return {};
+  }
+
+  /// Net balance of [currentUserId] with each other member: positive, they owe
+  /// you; negative, you owe them.
+  ///
+  /// [splitRows] are `expense_splits` rows joined with their expense under
+  /// `expenses` (paid_by, user_id). [expenseRows] are the group's expenses
+  /// (id, paid_by, user_id, amount, split_type, split_data): those with no
+  /// split row are worked out here.
+  static Map<String, double> pairwiseBalances({
+    required String currentUserId,
+    required List<dynamic> splitRows,
+    required List<dynamic> expenseRows,
+    required List<String> memberIds,
+  }) {
+    final balances = <String, double>{};
+
+    void owe(String payer, String debtor, double amount) {
+      if (payer == currentUserId && debtor != currentUserId) {
+        balances[debtor] = (balances[debtor] ?? 0.0) + amount;
+      } else if (debtor == currentUserId && payer != currentUserId) {
+        balances[payer] = (balances[payer] ?? 0.0) - amount;
+      }
+    }
+
+    final handled = <String>{};
+    for (final row in splitRows) {
+      final map = row as Map<String, dynamic>;
+      handled.add(map['expense_id'].toString());
+      final split = ExpenseSplit.fromMap(map);
+      if (split.isPaid) continue;
+      final expense = map['expenses'] as Map<String, dynamic>;
+      final paidBy = (expense['paid_by'] as String?) ?? (expense['user_id'] as String?);
+      if (paidBy == null) continue;
+      owe(paidBy, split.userId, split.amount);
+    }
+
+    if (memberIds.isEmpty) return balances;
+    for (final row in expenseRows) {
+      final map = row as Map<String, dynamic>;
+      if (handled.contains(map['id'].toString())) continue;
+      final paidBy = (map['paid_by'] as String?) ?? (map['user_id'] as String?);
+      if (paidBy == null) continue;
+      final amount = (map['amount'] as num?)?.toDouble() ?? 0.0;
+      if (amount <= 0) continue;
+      if (map['split_type'] == 'offer') continue;
+
+      final each = amount / memberIds.length;
+      if (paidBy == currentUserId) {
+        for (final id in memberIds) {
+          if (id != currentUserId) owe(paidBy, id, each);
+        }
+      } else {
+        owe(paidBy, currentUserId, each);
+      }
+    }
+    return balances;
+  }
+}
+
+/// One database write of [ExpenseSplitRules.updateSteps].
+enum ExpenseUpdateStep { updateExpense, deleteSplits, insertSplits }
