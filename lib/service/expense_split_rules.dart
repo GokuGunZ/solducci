@@ -15,38 +15,33 @@ class ExpenseSplitRules {
     required String? paidBy,
     required List<String> memberIds,
   }) {
-    final result = <String, double>{};
     switch (splitType ?? SplitType.equal) {
       case SplitType.equal:
-        if (splitData != null && splitData.isNotEmpty) {
-          splitData.forEach((userId, value) {
-            if (value > 0) result[userId] = value;
-          });
-        } else if (memberIds.isNotEmpty) {
-          final each = double.parse((amount / memberIds.length).toStringAsFixed(2));
-          for (final id in memberIds) {
-            result[id] = each;
-          }
-        }
-        break;
+        // Split data says who takes part; the amounts are worked out again so
+        // that they add up (the forms may send 3,33 × 3 for 10 €).
+        final chosen = _positiveEntries(splitData).keys.toList();
+        return equalShares(amount, chosen.isNotEmpty ? chosen : memberIds);
       case SplitType.custom:
-        splitData?.forEach((userId, value) {
-          if (value > 0) result[userId] = value;
-        });
-        break;
+        return _positiveEntries(splitData);
       case SplitType.lend:
-        final others = memberIds.where((id) => id != paidBy).toList();
-        if (others.isNotEmpty) {
-          final each = double.parse((amount / others.length).toStringAsFixed(2));
-          for (final id in others) {
-            result[id] = each;
-          }
-        }
-        break;
+        return equalShares(amount, memberIds.where((id) => id != paidBy).toList());
       case SplitType.offer:
-        break;
+        return {};
     }
-    return result;
+  }
+
+  /// [amount] split in whole cents among [userIds], adding up exactly. The cents
+  /// left over go one each to the first users by id, so the result does not
+  /// depend on the order of [userIds].
+  static Map<String, double> equalShares(double amount, List<String> userIds) {
+    final ids = userIds.toSet().toList()..sort();
+    if (ids.isEmpty) return {};
+    final cents = (amount * 100).round();
+    final base = cents ~/ ids.length;
+    final extra = cents % ids.length;
+    return {
+      for (var i = 0; i < ids.length; i++) ids[i]: (base + (i < extra ? 1 : 0)) / 100,
+    };
   }
 
   /// Rows for `expense_splits`: one per share, the payer's own share paid.
