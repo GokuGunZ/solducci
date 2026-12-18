@@ -31,8 +31,7 @@ class _ExpenseListState extends State<ExpenseList> {
   ExpenseFilterCriteria _criteria = const ExpenseFilterCriteria();
   List<GroupMember> _groupMembers = [];
   Map<int, double> _balances = {};
-  bool _isCalculatingBalances = false;
-  String _lastBalanceCalculationKey = '';
+  final BalanceRefreshTracker _balanceTracker = BalanceRefreshTracker();
 
   @override
   void initState() {
@@ -55,8 +54,21 @@ class _ExpenseListState extends State<ExpenseList> {
       setState(() {
         _expensesStream = _expenseService.stream;
         _balances = {};
-        _lastBalanceCalculationKey = '';
+        _balanceTracker.reset();
       });
+    }
+  }
+
+  Future<void> _refreshBalances(List<Expense> expenses, int ticket) async {
+    Map<int, double> balances;
+    try {
+      balances = await _expenseService.calculateBulkUserBalances(expenses);
+    } catch (_) {
+      // Better no badge than an out-of-date amount.
+      balances = {};
+    }
+    if (mounted && _balanceTracker.isLatest(ticket)) {
+      setState(() => _balances = balances);
     }
   }
 
@@ -182,26 +194,14 @@ class _ExpenseListState extends State<ExpenseList> {
           // Assicura ordinamento decrescente per data
           filteredExpenses.sort((a, b) => b.date.compareTo(a.date));
 
-          // Calcolo ottimizzato saldi debito in background protetto da guard
-          final calculationKey = '${filteredExpenses.length}_${filteredExpenses.isNotEmpty ? filteredExpenses.first.id : 0}';
-          if (!loadFailed && filteredExpenses.isNotEmpty && !_isCalculatingBalances && _lastBalanceCalculationKey != calculationKey) {
-            _isCalculatingBalances = true;
-            _lastBalanceCalculationKey = calculationKey;
-            WidgetsBinding.instance.addPostFrameCallback((_) async {
-              try {
-                final bulk = await _expenseService.calculateBulkUserBalances(filteredExpenses);
-                if (mounted) {
-                  setState(() {
-                    _balances = bulk;
-                    _isCalculatingBalances = false;
-                  });
-                }
-              } catch (_) {
-                if (mounted) {
-                  setState(() => _isCalculatingBalances = false);
-                }
-              }
-            });
+          // Crediti/debiti: ricalcolati una volta per ogni nuova lista dallo stream
+          // (modifica, nuova spesa, quota saldata, refresh), non a ogni rebuild.
+          final streamed = snapshot.data;
+          if (!loadFailed && streamed != null) {
+            final ticket = _balanceTracker.startIfChanged(streamed);
+            if (ticket != null) {
+              WidgetsBinding.instance.addPostFrameCallback((_) => _refreshBalances(streamed, ticket));
+            }
           }
 
           return Column(
@@ -622,5 +622,32 @@ class ExpenseLoadError extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Decides when the per-expense debt/credit badges must be recomputed: once
+/// for each new list the expenses stream delivers (an edited amount, payer or
+/// split, a new expense, a refresh), or when [scope] changes, never on a plain
+/// rebuild. Only the newest computation may apply its result.
+class BalanceRefreshTracker {
+  Object? _source;
+  Object? _scope;
+  int _ticket = 0;
+
+  /// A ticket when [source] or [scope] changed since the last call, else null.
+  int? startIfChanged(Object source, [Object? scope]) {
+    if (identical(source, _source) && scope == _scope) return null;
+    _source = source;
+    _scope = scope;
+    return ++_ticket;
+  }
+
+  bool isLatest(int ticket) => ticket == _ticket;
+
+  /// Forgets the last list and voids computations still running.
+  void reset() {
+    _source = null;
+    _scope = null;
+    _ticket++;
   }
 }

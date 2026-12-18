@@ -12,7 +12,7 @@ import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/expense_service_cached.dart';
 import 'package:solducci/service/group_service_cached.dart';
 import 'package:solducci/theme/app_theme.dart';
-import 'package:solducci/views/expense_list.dart' show ExpenseLoadError;
+import 'package:solducci/views/expense_list.dart' show BalanceRefreshTracker, ExpenseLoadError;
 import 'package:solducci/widgets/solducci_app_bar.dart';
 import 'package:solducci/widgets/economy/category_breakdown_deck.dart';
 import 'package:solducci/widgets/economy/cumulative_cashflow_banner_chart.dart';
@@ -38,6 +38,7 @@ class _EconomyHubViewState extends State<EconomyHubView> {
   final ScrollController _scrollController = ScrollController();
   String? _selectedWalletId;
   Map<int, double> _cachedBalances = {};
+  final BalanceRefreshTracker _balanceTracker = BalanceRefreshTracker();
   // Held in state: the getter opens a new subscription each time it is read.
   late Stream<List<Expense>> _expensesStream;
 
@@ -137,6 +138,7 @@ class _EconomyHubViewState extends State<EconomyHubView> {
       setState(() {
         _selectedWalletId = null;
         _cachedBalances = {};
+        _balanceTracker.reset();
         _expensesStream = _expenseService.stream;
       });
     }
@@ -146,17 +148,20 @@ class _EconomyHubViewState extends State<EconomyHubView> {
     setState(() => _expensesStream = _expenseService.stream);
   }
 
-  Future<void> _updateBalances(List<Expense> expenses) async {
-    final groupExpenses = expenses.where((e) => e.isGroup).take(10).toList();
-    if (groupExpenses.isEmpty) return;
-    try {
-      final balances = await _expenseService.calculateBulkUserBalances(groupExpenses);
-      if (mounted) {
-        setState(() {
-          _cachedBalances = balances;
-        });
+  /// Balances for the group expenses among the 5 shown in the hub.
+  Future<void> _updateBalances(List<Expense> shown, int ticket) async {
+    final groupExpenses = shown.where((e) => e.isGroup).toList();
+    Map<int, double> balances = {};
+    if (groupExpenses.isNotEmpty) {
+      try {
+        balances = await _expenseService.calculateBulkUserBalances(groupExpenses);
+      } catch (_) {
+        // Better no badge than an out-of-date amount.
       }
-    } catch (_) {}
+    }
+    if (mounted && _balanceTracker.isLatest(ticket)) {
+      setState(() => _cachedBalances = balances);
+    }
   }
 
   void _openExpenseDetails(Expense expense) {
@@ -255,11 +260,15 @@ class _EconomyHubViewState extends State<EconomyHubView> {
               ? allExpenses.where((e) => e.walletId == _selectedWalletId).toList()
               : allExpenses;
 
-          // Aggiorna asincronamente i bilanci debitori per le prime spese se necessario
-          if (!loadFailed && expenses.isNotEmpty && _cachedBalances.isEmpty) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              _updateBalances(expenses);
-            });
+          // Crediti/debiti delle spese mostrate: ricalcolati una volta per ogni nuova
+          // lista dallo stream o cambio di portafoglio, non a ogni rebuild.
+          final streamed = snapshot.data;
+          if (!loadFailed && streamed != null) {
+            final ticket = _balanceTracker.startIfChanged(streamed, _selectedWalletId);
+            if (ticket != null) {
+              final shown = expenses.take(5).toList();
+              WidgetsBinding.instance.addPostFrameCallback((_) => _updateBalances(shown, ticket));
+            }
           }
 
           return RefreshIndicator(
