@@ -79,9 +79,15 @@ class DynamicCaptureBar extends StatefulWidget {
   final String hintText;
   final FocusNode? focusNode;
   final TextEditingController? controller;
-  final IconData leadingIcon;
+  /// None where the same icon is already beside the bar.
+  final IconData? leadingIcon;
   final Color leadingIconColor;
   final bool autofocus;
+  final double borderRadius;
+  final double minHeight;
+
+  /// Puts errors and suggestions under the bar, where there is no room above it.
+  final bool suggestionsBelow;
 
   const DynamicCaptureBar({
     super.key,
@@ -107,6 +113,9 @@ class DynamicCaptureBar extends StatefulWidget {
     this.leadingIcon = Icons.eco_outlined,
     this.leadingIconColor = Colors.white38,
     this.autofocus = false,
+    this.borderRadius = 16,
+    this.minHeight = 0,
+    this.suggestionsBelow = false,
   });
 
   @override
@@ -426,10 +435,7 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+    final parts = [
         // 1. Error Banner (if any)
         if (widget.errorMessage != null)
           Container(
@@ -470,12 +476,14 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
 
         // 3. Dynamic Morphing Capture Container
         AnimatedContainer(
+          key: const ValueKey('capture_container'),
           duration: const Duration(milliseconds: 240),
           curve: Curves.easeInOutCubic,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+          constraints: BoxConstraints(minHeight: widget.minHeight),
+          padding: EdgeInsets.symmetric(horizontal: 14, vertical: widget.minHeight > 0 ? 4 : 6),
           decoration: BoxDecoration(
             color: const Color(0xFF18181B),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(widget.borderRadius),
             border: Border.all(
               color: _focusNode.hasFocus ? AppTheme.primary : Colors.white.withOpacity(0.12),
               width: 1.2,
@@ -491,7 +499,11 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
           ),
           child: _isMultiline || _mentions.isNotEmpty ? _buildMultiLineLayout() : _buildSingleLineLayout(),
         ),
-      ],
+    ];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: widget.suggestionsBelow ? parts.reversed.toList() : parts,
     );
   }
 
@@ -499,8 +511,10 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
   Widget _buildSingleLineLayout() {
     return Row(
       children: [
-        Icon(widget.leadingIcon, color: widget.leadingIconColor, size: 20),
-        const SizedBox(width: 10),
+        if (widget.leadingIcon != null) ...[
+          Icon(widget.leadingIcon, color: widget.leadingIconColor, size: 20),
+          const SizedBox(width: 10),
+        ],
         Expanded(
           child: TextField(
             controller: _controller,
@@ -536,8 +550,10 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
         // Tier 1: Action & Tag Tray Row
         Row(
           children: [
-            Icon(widget.leadingIcon, color: widget.leadingIconColor, size: 20),
-            const SizedBox(width: 8),
+            if (widget.leadingIcon != null) ...[
+              Icon(widget.leadingIcon, color: widget.leadingIconColor, size: 20),
+              const SizedBox(width: 8),
+            ],
 
             // Tag Chips Tray
             Expanded(

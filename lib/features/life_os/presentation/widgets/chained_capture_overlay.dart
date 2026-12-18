@@ -36,6 +36,10 @@ class ChainedCaptureOverlay extends StatefulWidget {
   final SeedFlowWriter Function(LifeEntity root)? writerFor;
   final String? mentionStatus;
 
+  /// Room left at the sides of the composer for the floating icon, which also
+  /// brings its own dimmed background.
+  final EdgeInsets? composerInset;
+
   const ChainedCaptureOverlay({
     super.key,
     required this.initialSeed,
@@ -51,6 +55,7 @@ class ChainedCaptureOverlay extends StatefulWidget {
     this.onOpenEntity,
     this.writerFor,
     this.mentionStatus,
+    this.composerInset,
   });
 
   /// Presents [ChainedCaptureOverlay] as a full-screen translucent modal route
@@ -370,7 +375,7 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
             onTap: _close,
             behavior: HitTestBehavior.opaque,
             child: Container(
-              color: const Color(0xCC09090B),
+              color: widget.composerInset == null ? const Color(0xCC09090B) : null,
             ),
           ),
         ),
@@ -498,8 +503,11 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
 
                 // Active Input Bar Anchored Directly Above Software Keyboard
                 Padding(
-                  padding: EdgeInsets.only(bottom: bottomInset > 0 ? bottomInset + 8 : 12),
+                  padding: EdgeInsets.only(bottom: bottomInset > 0 ? bottomInset + 8 : 12)
+                      .add(widget.composerInset ?? EdgeInsets.zero),
                   child: DynamicCaptureBar(
+                    borderRadius: widget.composerInset == null ? 16 : 24,
+                    minHeight: widget.composerInset == null ? 0 : 48,
                     onCaptureWithMentions: _handleThoughtCapture,
                     availableEntities: widget.availableEntities,
                     groupId: _rootSeed.groupId,

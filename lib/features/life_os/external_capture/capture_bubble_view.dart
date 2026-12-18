@@ -76,7 +76,8 @@ class _CaptureBubbleViewState extends State<CaptureBubbleView> {
                 SwitchListTile(
                   secondary: const Icon(Icons.all_inclusive_rounded, color: AppTheme.primary),
                   title: const Text('Mostra la bolla'),
-                  subtitle: const Text('Un\'icona sopra le altre app per catturare un seme al volo.'),
+                  subtitle: const Text('Un\'icona sopra le altre app per catturare un seme al volo. '
+                      'Da aperta, tienila premuta per scegliere la modalità.'),
                   value: state.enabled && state.permitted,
                   onChanged: state.supported ? _switch : null,
                 ),

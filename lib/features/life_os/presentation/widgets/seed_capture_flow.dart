@@ -20,6 +20,14 @@ abstract interface class SeedCaptureHost {
   String get failureMessage;
 }
 
+/// Places the parts of the capture bar somewhere else than at the top.
+typedef CaptureStageBuilder = Widget Function(
+  BuildContext context, {
+  required Widget header,
+  required Widget bar,
+  Widget? notice,
+});
+
 /// The complete seed capture experience on a dimmed background, ready to be shown
 /// over anything:
 /// 1. Hosts the exact [DynamicCaptureBar] (preserving the ∞ icon and pre-populated text/mentions)
@@ -54,6 +62,15 @@ class SeedCaptureFlow extends StatefulWidget {
   final Widget? notice;
   final String? mentionStatus;
 
+  /// For whoever draws the floating icon beside the bar: it also provides the
+  /// dimmed background, and learns from [onStored] that the bar gave way to the
+  /// flow, whose composer leaves [composerInset] free.
+  final CaptureStageBuilder? stageBuilder;
+  final EdgeInsets? composerInset;
+  final VoidCallback? onStored;
+  final bool suggestionsBelow;
+  final FocusNode? focusNode;
+
   const SeedCaptureFlow({
     super.key,
     required this.initialText,
@@ -72,6 +89,11 @@ class SeedCaptureFlow extends StatefulWidget {
     this.destination,
     this.notice,
     this.mentionStatus,
+    this.stageBuilder,
+    this.composerInset,
+    this.onStored,
+    this.suggestionsBelow = false,
+    this.focusNode,
   });
 
   @override
@@ -80,7 +102,9 @@ class SeedCaptureFlow extends StatefulWidget {
 
 class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
   late final TextEditingController _controller;
-  final FocusNode _focusNode = FocusNode();
+  final _barKey = GlobalKey();
+  FocusNode? _ownFocusNode;
+  FocusNode get _focusNode => widget.focusNode ?? (_ownFocusNode ??= FocusNode());
 
   bool _isCapturing = false;
   String? _errorMessage;
@@ -101,7 +125,7 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
   @override
   void dispose() {
     _controller.dispose();
-    _focusNode.dispose();
+    _ownFocusNode?.dispose();
     super.dispose();
   }
 
@@ -148,6 +172,7 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
         _submittedMentions = submission.mentions;
         _failedMentions = result.failedMentions;
       });
+      widget.onStored?.call();
     } else {
       widget.onClose(true);
     }
@@ -177,6 +202,7 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
               onOpenEntity: widget.onOpenEntity,
               writerFor: widget.host?.writerFor,
               mentionStatus: widget.mentionStatus,
+              composerInset: widget.composerInset,
               availableEntities: widget.availableEntities,
               entityRepository: widget.entityRepository,
               relationRepository: widget.relationRepository!,
@@ -188,7 +214,13 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
               onPopInvokedWithResult: (didPop, result) {
                 if (!didPop) _dismissBeforeSubmit();
               },
-              child: Stack(
+              child: widget.stageBuilder?.call(
+                    context,
+                    header: _buildHeader(),
+                    bar: _buildBar(),
+                    notice: widget.notice,
+                  ) ??
+                  Stack(
                 children: [
                   Positioned.fill(
                     child: GestureDetector(
@@ -204,67 +236,9 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           SizedBox(height: topGap),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                                decoration: BoxDecoration(
-                                  color: const Color(0xFF8B5CF6).withOpacity(0.18),
-                                  borderRadius: BorderRadius.circular(10),
-                                ),
-                                child: const Row(
-                                  children: [
-                                    Icon(Icons.all_inclusive_rounded,
-                                        color: Color(0xFF8B5CF6), size: 14),
-                                    SizedBox(width: 6),
-                                    Text(
-                                      'Cattura LifeOS',
-                                      style: TextStyle(
-                                        color: Color(0xFF8B5CF6),
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.bold,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (widget.destination != null) ...[
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: Align(
-                                    alignment: Alignment.centerLeft,
-                                    child: widget.destination!,
-                                  ),
-                                ),
-                              ],
-                              IconButton(
-                                icon: const Icon(Icons.close_rounded, color: Colors.white54),
-                                onPressed: _dismissBeforeSubmit,
-                                tooltip: 'Chiudi',
-                              ),
-                            ],
-                          ),
+                          _buildHeader(),
                           const SizedBox(height: 8),
-                          DynamicCaptureBar(
-                            controller: _controller,
-                            focusNode: _focusNode,
-                            autofocus: true,
-                            leadingIcon: Icons.all_inclusive_rounded,
-                            leadingIconColor: const Color(0xFF8B5CF6),
-                            availableEntities: widget.availableEntities,
-                            isCapturing: _isCapturing,
-                            errorMessage: _errorMessage,
-                            groupId: widget.targetGroupId,
-                            onOpenEntity: widget.onOpenEntity,
-                            onSubmit: _handleSubmit,
-                            initialDraft: widget.initialDraft,
-                            onDraftChanged: widget.host?.draftChanged,
-                            mentionStatus: widget.mentionStatus,
-                            entityRepository: widget.entityRepository,
-                            relationRepository: widget.relationRepository,
-                            userId: widget.targetUserId,
-                          ),
+                          _buildBar(),
                           if (widget.notice != null) ...[
                             const SizedBox(height: 8),
                             widget.notice!,
@@ -276,6 +250,78 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
                 ],
               ),
             ),
+    );
+  }
+
+  Widget _buildHeader() {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+          decoration: BoxDecoration(
+            color: const Color(0xFF8B5CF6).withOpacity(0.18),
+            borderRadius: BorderRadius.circular(10),
+          ),
+          child: Row(
+            children: [
+              if (widget.stageBuilder == null) ...const [
+                Icon(Icons.all_inclusive_rounded, color: Color(0xFF8B5CF6), size: 14),
+                SizedBox(width: 6),
+              ],
+              const Text(
+                'Cattura LifeOS',
+                style: TextStyle(
+                  color: Color(0xFF8B5CF6),
+                  fontSize: 11,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (widget.destination != null) ...[
+          const SizedBox(width: 8),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: widget.destination!,
+            ),
+          ),
+        ],
+        IconButton(
+          icon: const Icon(Icons.close_rounded, color: Colors.white54),
+          onPressed: _dismissBeforeSubmit,
+          tooltip: 'Chiudi',
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBar() {
+    final beside = widget.stageBuilder != null;
+    return DynamicCaptureBar(
+      key: _barKey,
+      controller: _controller,
+      focusNode: _focusNode,
+      autofocus: true,
+      leadingIcon: beside ? null : Icons.all_inclusive_rounded,
+      borderRadius: beside ? 24 : 16,
+      minHeight: beside ? 48 : 0,
+      suggestionsBelow: widget.suggestionsBelow,
+      leadingIconColor: const Color(0xFF8B5CF6),
+      availableEntities: widget.availableEntities,
+      isCapturing: _isCapturing,
+      errorMessage: _errorMessage,
+      groupId: widget.targetGroupId,
+      onOpenEntity: widget.onOpenEntity,
+      onSubmit: _handleSubmit,
+      initialDraft: widget.initialDraft,
+      onDraftChanged: widget.host?.draftChanged,
+      mentionStatus: widget.mentionStatus,
+      entityRepository: widget.entityRepository,
+      relationRepository: widget.relationRepository,
+      userId: widget.targetUserId,
     );
   }
 }

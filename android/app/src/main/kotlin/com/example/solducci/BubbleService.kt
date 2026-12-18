@@ -155,7 +155,7 @@ class BubbleService : Service() {
             setImageResource(R.drawable.ic_capture_seed)
             contentDescription = getString(R.string.capture_shortcut)
             // The window has to be still visible here, or Android may refuse to
-            // open ours. It is hidden once the capture window appears.
+            // open ours. It is hidden once that window has drawn the same icon.
             setOnClickListener { startActivity(captureIntent()) }
             // At the edge of the screen a drag would be taken for the back gesture.
             addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
@@ -172,7 +172,8 @@ class BubbleService : Service() {
 
     /** The capture window came in front or went away. */
     fun onCaptureWindowChanged() {
-        bubble?.visibility = if (CaptureEngineHost.windowVisible) View.GONE else View.VISIBLE
+        val replaced = CaptureEngineHost.windowVisible && CaptureEngineHost.bubbleTaken
+        bubble?.visibility = if (replaced) View.GONE else View.VISIBLE
         wakeUp()
     }
 
@@ -182,8 +183,21 @@ class BubbleService : Service() {
         handler.postDelayed(fade, IDLE_MS)
     }
 
+    fun anchorIn(window: View): Map<String, Any>? {
+        val view = bubble ?: return null
+        val mine = IntArray(2).also(view::getLocationOnScreen)
+        val origin = IntArray(2).also(window::getLocationOnScreen)
+        val position = CaptureBubble.position(this)
+        return mapOf(
+            "onRight" to position.onRight,
+            "height" to position.height,
+            "x" to mine[0] - origin[0],
+            "y" to mine[1] - origin[1],
+        )
+    }
+
     /** Puts the bubble on its edge, at its height, within the current screen. */
-    private fun dock() {
+    fun dock() {
         val position = CaptureBubble.position(this)
         move {
             gravity = Gravity.TOP or (if (position.onRight) Gravity.RIGHT else Gravity.LEFT)

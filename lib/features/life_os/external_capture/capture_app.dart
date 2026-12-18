@@ -3,6 +3,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:solducci/core/config/supabase_config.dart';
 import 'package:solducci/features/life_os/data/repositories/repositories.dart';
+import 'package:solducci/features/life_os/external_capture/bubble_capture_view.dart';
 import 'package:solducci/features/life_os/external_capture/capture_controller.dart';
 import 'package:solducci/features/life_os/external_capture/capture_destinations.dart';
 import 'package:solducci/features/life_os/external_capture/capture_session.dart';
@@ -66,6 +67,16 @@ class CaptureApp extends StatelessWidget {
   }
 
   Widget _buildBar(BuildContext context) {
+    final anchor = controller.anchor;
+    if (anchor != null) {
+      return BubbleCaptureView(
+        key: ValueKey(controller.windowId),
+        controller: controller,
+        anchor: anchor,
+        destination: _DestinationChip(controller: controller),
+        notice: _buildNotice(),
+      );
+    }
     return SeedCaptureFlow(
       key: ValueKey(controller.barId),
       initialText: '',
