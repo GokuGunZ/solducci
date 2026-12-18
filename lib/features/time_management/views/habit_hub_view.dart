@@ -139,16 +139,24 @@ class _HabitCard extends StatelessWidget {
     final days = RoutineCompletion.lastSevenDays(referenceDate);
     final todayKey = TimeManagementService.formatDateOnly(referenceDate);
 
-    return StreamBuilder<List<RoutineCompletion>>(
-      stream: service.watchRoutineCompletions(routine.id),
-      builder: (context, snapshot) {
-        final completions = snapshot.data ?? const <RoutineCompletion>[];
-        final completedKeys = completions.map((c) => c.dateKey).toSet();
-        final streak = RoutineCompletion.calculateConsecutiveStreak(
-          completedKeys,
-          referenceDate,
-        );
-        final isDoneToday = completedKeys.contains(todayKey);
+    return StreamBuilder<List<RoutineSchedule>>(
+      stream: service.getSchedulesStream(routine.id),
+      builder: (context, scheduleSnapshot) {
+        final scheduledWeekdays = (scheduleSnapshot.data ?? const <RoutineSchedule>[])
+            .map((s) => s.dayOfWeek)
+            .toSet();
+
+        return StreamBuilder<List<RoutineCompletion>>(
+          stream: service.watchRoutineCompletions(routine.id),
+          builder: (context, snapshot) {
+            final completions = snapshot.data ?? const <RoutineCompletion>[];
+            final completedKeys = completions.map((c) => c.dateKey).toSet();
+            final streak = RoutineCompletion.calculateConsecutiveStreak(
+              completedKeys,
+              referenceDate,
+              scheduledWeekdays: scheduledWeekdays,
+            );
+            final isDoneToday = completedKeys.contains(todayKey);
 
         return Container(
           margin: const EdgeInsets.only(bottom: 16),
@@ -275,6 +283,8 @@ class _HabitCard extends StatelessWidget {
               ),
             ],
           ),
+        );
+          },
         );
       },
     );

@@ -275,22 +275,45 @@ class RoutineCompletion {
     return List.generate(7, (i) => today.subtract(Duration(days: 6 - i)));
   }
 
-  /// Calculates consecutive-day streak ending today (or yesterday if today is not yet checked in).
+  /// Calculates consecutive scheduled-occurrence streak ending on [referenceDate]
+  /// (keeping today alive if not yet checked in).
+  /// When [scheduledWeekdays] is null or empty, every calendar day is treated as scheduled.
   static int calculateConsecutiveStreak(
     Set<String> completedDateKeys,
-    DateTime referenceDate,
-  ) {
+    DateTime referenceDate, {
+    Set<int>? scheduledWeekdays,
+  }) {
+    if (completedDateKeys.isEmpty) return 0;
+
+    final validWeekdays = scheduledWeekdays
+        ?.where((d) => d >= DateTime.monday && d <= DateTime.sunday)
+        .toSet();
+    final activeWeekdays =
+        (validWeekdays != null && validWeekdays.isNotEmpty)
+            ? validWeekdays
+            : const {1, 2, 3, 4, 5, 6, 7};
+
     String keyFor(DateTime d) =>
         '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
     final today = DateTime(referenceDate.year, referenceDate.month, referenceDate.day);
-    DateTime cursor = completedDateKeys.contains(keyFor(today))
-        ? today
-        : today.subtract(const Duration(days: 1));
-
+    DateTime cursor = today;
     int streak = 0;
-    while (completedDateKeys.contains(keyFor(cursor))) {
+
+    if (completedDateKeys.contains(keyFor(cursor))) {
       streak++;
+    }
+    cursor = cursor.subtract(const Duration(days: 1));
+
+    while (true) {
+      final isScheduled = activeWeekdays.contains(cursor.weekday);
+      final isCompleted = completedDateKeys.contains(keyFor(cursor));
+      if (isScheduled) {
+        if (!isCompleted) break;
+        streak++;
+      } else if (isCompleted) {
+        streak++;
+      }
       cursor = cursor.subtract(const Duration(days: 1));
     }
     return streak;
