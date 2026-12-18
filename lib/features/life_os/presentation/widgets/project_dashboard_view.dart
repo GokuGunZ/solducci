@@ -37,6 +37,9 @@ class ProjectDashboardView extends StatefulWidget {
   final double topHeaderHeight;
   final double bottomInset;
 
+  /// Where work on the project stopped, shown first.
+  final Widget? resumeNote;
+
   const ProjectDashboardView({
     super.key,
     required this.rootProject,
@@ -61,6 +64,7 @@ class ProjectDashboardView extends StatefulWidget {
     this.subChildrenByChildId = const {},
     this.topHeaderHeight = 80,
     this.bottomInset = 96,
+    this.resumeNote,
   });
 
   @override
@@ -169,6 +173,7 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
               padding: EdgeInsets.fromLTRB(16, 0, 16, widget.bottomInset),
           sliver: SliverList(
             delegate: SliverChildListDelegate([
+              if (widget.resumeNote case final note?) ...[note, const SizedBox(height: 14)],
               // 1. Vertical Genealogy Hero (Current Project pinned at top + Children below)
               if (modules.contains(ProjectModuleType.heroHeader)) ...[
                 EntityCurrentAndChildrenHeroSection(

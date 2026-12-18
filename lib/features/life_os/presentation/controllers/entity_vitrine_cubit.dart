@@ -257,6 +257,22 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
     }
   }
 
+  /// Removes the note on where work stopped, once taken up again.
+  Future<bool> clearResumeNote() async {
+    final current = state.entity;
+    if (current == null || ResumeNote.readFrom(current.customMetadata) == null) return false;
+    try {
+      final saved = await _entityRepository.updateEntity(current.copyWith(
+        customMetadata: ResumeNote.writeInto(current.customMetadata, null),
+      ));
+      emit(state.copyWith(entity: saved));
+      return true;
+    } catch (_) {
+      emit(state.copyWith(errorMessage: () => 'Impossibile togliere il segno: verifica la connessione.'));
+      return false;
+    }
+  }
+
   /// Toggles personal Weekly Rail status (Amendment B)
   Future<bool> toggleWeeklyRail() async {
     final userId = _currentUserId;

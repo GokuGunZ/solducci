@@ -66,6 +66,10 @@ class FakeRelationRepository extends Fake implements EntityRelationRepository {
       server.relations.where((r) => r.sourceId == sourceId).toList();
 
   @override
+  Future<List<EntityRelation>> getRelationsForTarget(String targetId, TargetType targetType) async =>
+      server.relations.where((r) => r.targetId == targetId).toList();
+
+  @override
   Future<EntityRelation> createRelation(EntityRelation relation) =>
       server.write('link', relation.targetId, () {
         server.relations.add(relation);

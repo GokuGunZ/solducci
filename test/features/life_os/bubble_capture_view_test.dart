@@ -8,6 +8,7 @@ import 'package:solducci/features/life_os/external_capture/capture_controller.da
 import 'package:solducci/features/life_os/external_capture/capture_modes.dart';
 import 'package:solducci/features/life_os/external_capture/capture_session.dart';
 import 'package:solducci/features/life_os/external_capture/capture_store.dart';
+import 'package:solducci/features/life_os/external_capture/capture_week.dart';
 import 'package:solducci/features/life_os/presentation/widgets/dynamic_capture_bar.dart';
 
 import 'external_capture_fakes.dart';
@@ -27,10 +28,22 @@ class _ListingEntities extends FakeEntityRepository {
       server.entities.values.toList();
 }
 
+class _Week implements CaptureWeek {
+  final ids = <String>[];
+
+  @override
+  Future<List<String>> focusIds(String userId) async => List.of(ids);
+
+  @override
+  Future<void> set({required String userId, required String entityId, required bool inWeek}) async =>
+      inWeek ? ids.add(entityId) : ids.remove(entityId);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late FakeNative native;
   late FakeServer server;
+  late _Week week;
 
   final bubble = find.byKey(const Key('capture_bubble'));
   final bar = find.byType(DynamicCaptureBar);
@@ -44,6 +57,7 @@ void main() {
       ..main =
           (_) => {'who': 'main', 'status': 'signedIn', 'userId': 'user-1', 'token': 'T'};
     server = FakeServer();
+    week = _Week();
   });
 
   /// A phone 800 tall with the icon at [x], [y].
@@ -65,6 +79,7 @@ void main() {
       destinationRepository: FakeDestinations(),
       entityRepository: _ListingEntities(server),
       relationRepository: server.relationRepository,
+      week: week,
     );
     await tester.pumpWidget(CaptureApp(controller: controller));
     await controller.start();
@@ -199,11 +214,6 @@ void main() {
       await choose(tester, mode);
       expect(find.text(mode.purpose), findsOneWidget, reason: mode.name);
       expect(find.text(mode.explanation), findsOneWidget, reason: mode.name);
-      expect(
-        find.text('Questa modalità non è ancora disponibile.'),
-        mode.available ? findsNothing : findsOneWidget,
-        reason: mode.name,
-      );
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
     }
@@ -220,11 +230,22 @@ void main() {
     expect(tester.widget<TextField>(find.byType(TextField)).focusNode!.hasFocus, isTrue);
   });
 
-  testWidgets('recents: newest first, opened in the app or added to', (tester) async {
+  testWidgets('recents: newest first; a tap opens it in the flow, to write under it',
+      (tester) async {
     server.entities['old'] = entity('old', title: 'Vecchio')
-        .copyWith(updatedAt: DateTime(2026, 1, 1));
+        .copyWith(updatedAt: DateTime(2026, 1, 1), semanticRole: SemanticRole.project);
     server.entities['new'] = entity('new', title: 'Nuovo')
         .copyWith(updatedAt: DateTime(2026, 5, 1));
+    server.entities['inside'] = entity('inside', title: 'Già dentro');
+    server.relations.add(EntityRelation(
+      id: 'r0',
+      userId: 'user-1',
+      sourceId: 'inside',
+      targetType: TargetType.entity,
+      targetId: 'old',
+      relationType: RelationType.partOf,
+      createdAt: DateTime(2026),
+    ));
     // Room for the row of the flow, whose test font is wider than the real one
     await open(tester, width: 600, x: 552);
     await choose(tester, CaptureMode.recent);
@@ -233,19 +254,97 @@ void main() {
       lessThan(tester.getTopLeft(find.text('Vecchio')).dy),
     );
 
-    await tester.tap(find.byTooltip('Cattura dentro "Vecchio"'));
+    await tester.tap(find.text('Vecchio').hitTestable());
     await tester.pumpAndSettle();
-    expect(find.text('@Vecchio').hitTestable(), findsOneWidget);
-    await tester.enterText(find.byType(TextField), 'Dettaglio');
-    await tester.tap(find.byIcon(Icons.arrow_upward_rounded).first);
-    await tester.pumpAndSettle();
-    expect(server.relations.single.targetId, 'old');
-    expect(server.relations.single.relationType, RelationType.partOf);
+    expect(find.text('Flusso · Progetto'), findsOneWidget);
+    expect(find.text('PROGETTO'), findsOneWidget);
+    expect(find.text('Già dentro'), findsOneWidget, reason: 'what it already holds');
 
-    await choose(tester, CaptureMode.recent);
-    await tester.tap(find.text('Nuovo').hitTestable());
+    await tester.enterText(find.byType(TextField).last, 'Dettaglio');
+    await tester.tap(find.byIcon(Icons.arrow_upward_rounded).last);
+    await tester.pumpAndSettle();
+    final added = server.entities.values.singleWhere((e) => e.title == 'Dettaglio');
+    expect(
+      server.relations.where((r) => r.sourceId == added.id).single.targetId,
+      'old',
+    );
+    expect(server.entities['old']!.blocks.single.linkedEntityId, added.id);
+
+    // Back goes to the list it came from
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text(CaptureMode.recent.purpose), findsOneWidget);
+    await tester.tap(find.byTooltip('Apri "Nuovo" nell\'app'));
     await tester.pumpAndSettle();
     expect(native.calls, contains('openEntity'));
+  });
+
+  testWidgets('favorites: a tap opens it in the flow too', (tester) async {
+    server.entities['b'] = entity('b', title: 'Amato').copyWith(isFavorite: true);
+    await open(tester, width: 600, x: 552);
+    await choose(tester, CaptureMode.favorites);
+    await tester.tap(find.text('Amato').hitTestable());
+    await tester.pumpAndSettle();
+    expect(find.text('Flusso del Seme'), findsOneWidget);
+    expect(find.text('Amato'), findsOneWidget);
+  });
+
+  testWidgets('raccolta: a few seeds, the oldest first, and they can rest', (tester) async {
+    for (var i = 1; i <= 4; i++) {
+      server.entities['s$i'] =
+          entity('s$i', title: 'Seme $i').copyWith(updatedAt: DateTime(2026, i, 1));
+    }
+    await open(tester);
+    await choose(tester, CaptureMode.review);
+    expect(find.text('Seme 1'), findsOneWidget);
+    expect(find.text('Seme 3'), findsOneWidget);
+    expect(find.text('Seme 4'), findsNothing, reason: 'never a backlog');
+
+    await tester.tap(find.byTooltip('Lascia riposare "Seme 1"'));
+    await tester.pumpAndSettle();
+    expect(server.entities['s1']!.lifecycleState, LifecycleState.paused);
+    expect(find.text('Seme 1'), findsNothing);
+    expect(find.text('Seme 4'), findsOneWidget);
+  });
+
+  testWidgets('riprendi da qui: a note left on a project', (tester) async {
+    server.entities['p'] = entity('p', title: 'Casa')
+        .copyWith(semanticRole: SemanticRole.project, customMetadata: {'other': 1});
+    await open(tester);
+    await choose(tester, CaptureMode.resume);
+    expect(find.text('Nessun segno'), findsOneWidget);
+    await tester.tap(find.text('Casa').hitTestable());
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('resume_note_field')), 'Manca il preventivo');
+    await tester.tap(find.text('Lascia il segno'));
+    await tester.pumpAndSettle();
+
+    final metadata = server.entities['p']!.customMetadata;
+    expect(ResumeNote.readFrom(metadata)!.text, 'Manca il preventivo');
+    expect(ResumeNote.readFrom(metadata)!.by, 'user-1');
+    expect(metadata['other'], 1);
+    expect(find.text('“Manca il preventivo”'), findsOneWidget);
+  });
+
+  testWidgets('settimana: the chosen focuses, and a new one', (tester) async {
+    server.entities['p'] = entity('p', title: 'Casa').copyWith(semanticRole: SemanticRole.project);
+    server.entities['q'] = entity('q', title: 'Corsa').copyWith(semanticRole: SemanticRole.practice);
+    week.ids.add('p');
+    await open(tester);
+    await choose(tester, CaptureMode.week);
+    expect(find.text('Casa'), findsOneWidget);
+    expect(find.text('Corsa'), findsNothing);
+
+    await tester.tap(find.text('Aggiungi un fuoco'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Corsa').hitTestable());
+    await tester.pumpAndSettle();
+    expect(week.ids, ['p', 'q']);
+    expect(find.text('Corsa'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Togli "Casa" dai fuochi'));
+    await tester.pumpAndSettle();
+    expect(week.ids, ['q']);
   });
 
   testWidgets('favorites: only those, or how to have some', (tester) async {

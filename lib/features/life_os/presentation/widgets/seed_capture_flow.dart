@@ -71,6 +71,10 @@ class SeedCaptureFlow extends StatefulWidget {
   final bool suggestionsBelow;
   final FocusNode? focusNode;
 
+  /// Starts directly in the flow of this existing entity, as if it had just
+  /// been written, to add under it what comes to mind.
+  final LifeEntity? openedEntity;
+
   const SeedCaptureFlow({
     super.key,
     required this.initialText,
@@ -94,6 +98,7 @@ class SeedCaptureFlow extends StatefulWidget {
     this.onStored,
     this.suggestionsBelow = false,
     this.focusNode,
+    this.openedEntity,
   });
 
   @override
@@ -120,6 +125,7 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
     final text = widget.initialDraft?.text ?? widget.initialText;
     _controller = TextEditingController(text: text);
     _controller.selection = TextSelection.collapsed(offset: text.length);
+    _submittedRootSeed = widget.openedEntity;
   }
 
   @override
@@ -206,6 +212,7 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
               availableEntities: widget.availableEntities,
               entityRepository: widget.entityRepository,
               relationRepository: widget.relationRepository!,
+              continuing: identical(_submittedRootSeed, widget.openedEntity),
               onDismiss: () => widget.onClose(true),
             )
           : PopScope(
