@@ -308,7 +308,7 @@ class _ExpenseListState extends State<ExpenseList> {
                             ),
                             avatar: const Icon(Icons.euro_rounded, size: 13, color: Colors.amber),
                             onDeleted: () {
-                              setState(() => _criteria = _criteria.copyWith(minAmount: null, maxAmount: null));
+                              setState(() => _criteria = _criteria.copyWith(clearAmount: true));
                             },
                             backgroundColor: const Color(0xFF1C1C22),
                             deleteIconColor: Colors.white54,

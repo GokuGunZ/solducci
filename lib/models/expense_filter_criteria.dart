@@ -49,6 +49,10 @@ class ExpenseFilterCriteria {
     double? maxAmount,
     bool clearDateRange = false,
     bool clearPaidBy = false,
+    // A null amount means "keep the current value": these flags remove a bound.
+    bool clearAmount = false,
+    bool clearMinAmount = false,
+    bool clearMaxAmount = false,
   }) {
     return ExpenseFilterCriteria(
       categories: categories ?? this.categories,
@@ -56,8 +60,8 @@ class ExpenseFilterCriteria {
       datePreset: clearDateRange ? null : (datePreset ?? this.datePreset),
       paidByUserId: clearPaidBy ? null : (paidByUserId ?? this.paidByUserId),
       searchQuery: searchQuery ?? this.searchQuery,
-      minAmount: minAmount ?? this.minAmount,
-      maxAmount: maxAmount ?? this.maxAmount,
+      minAmount: (clearAmount || clearMinAmount) ? null : (minAmount ?? this.minAmount),
+      maxAmount: (clearAmount || clearMaxAmount) ? null : (maxAmount ?? this.maxAmount),
     );
   }
 
