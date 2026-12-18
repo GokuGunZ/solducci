@@ -681,7 +681,7 @@ class _ExpenseDetailViewState extends State<ExpenseDetailView> {
                   splitMethodLabel,
                   style: const TextStyle(
                     color: Color(0xFF34D399),
-                    fontSize: 10.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -731,7 +731,7 @@ class _ExpenseDetailViewState extends State<ExpenseDetailView> {
                         ),
                         child: const Text(
                           'Payer',
-                          style: TextStyle(color: Color(0xFF34D399), fontSize: 9.5, fontWeight: FontWeight.bold),
+                          style: TextStyle(color: Color(0xFF34D399), fontSize: 11, fontWeight: FontWeight.bold),
                         ),
                       ),
                     Text(
@@ -779,7 +779,7 @@ class _ExpenseDetailViewState extends State<ExpenseDetailView> {
                   'PORTAFOGLIO ADDEBITATO',
                   style: TextStyle(
                     color: Color(0xFF60A5FA),
-                    fontSize: 10.5,
+                    fontSize: 11,
                     fontWeight: FontWeight.bold,
                     letterSpacing: 0.8,
                   ),
@@ -820,7 +820,7 @@ class _ExpenseDetailViewState extends State<ExpenseDetailView> {
             'DETTAGLI TRANSAZIONE',
             style: TextStyle(
               color: Colors.white54,
-              fontSize: 10.5,
+              fontSize: 11,
               fontWeight: FontWeight.bold,
               letterSpacing: 0.8,
             ),
