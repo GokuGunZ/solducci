@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
+import 'package:solducci/features/life_os/presentation/widgets/entity_copy_modal.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
 import 'package:solducci/theme/app_theme.dart';
 
@@ -233,15 +234,23 @@ class _LivingBlockCardState extends State<LivingBlockCard> {
                         color: const Color(0xFF222228),
                         onSelected: (val) async {
                           if (val == 'copy') {
-                            await Clipboard.setData(ClipboardData(text: widget.block.content));
-                            HapticFeedback.mediumImpact();
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Contenuto copiato'),
-                                  duration: Duration(seconds: 2),
-                                ),
+                            if (widget.linkedEntity != null) {
+                              await EntityCopyModal.show(
+                                context,
+                                entity: widget.linkedEntity!,
+                                loadConnectionsIfEmpty: true,
                               );
+                            } else {
+                              await Clipboard.setData(ClipboardData(text: widget.block.content));
+                              HapticFeedback.mediumImpact();
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text('Contenuto copiato'),
+                                    duration: Duration(seconds: 2),
+                                  ),
+                                );
+                              }
                             }
                           } else if (val == 'edit') {
                             setState(() => _isEditing = true);
