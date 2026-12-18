@@ -3,6 +3,7 @@ import 'package:solducci/models/tag.dart';
 import 'package:solducci/models/task.dart';
 import 'package:solducci/service/tag_service.dart';
 import 'package:solducci/core/logging/app_logger.dart';
+import 'package:solducci/utils/tag_link_diff.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Supabase implementation of TaskTagRepository
@@ -74,12 +75,26 @@ class SupabaseTaskTagRepository implements TaskTagRepository {
   @override
   Future<void> assignTags(String taskId, List<String> tagIds) async {
     try {
-      // Remove existing tags
-      await _supabase.from('task_tags').delete().eq('task_id', taskId);
+      // Only the difference is written: links left unchanged are kept as they are.
+      final current = await _supabase
+          .from('task_tags')
+          .select('tag_id')
+          .eq('task_id', taskId);
+      final diff = tagLinkDiff(
+        current.map((row) => row['tag_id'] as String),
+        tagIds,
+      );
 
-      // Add new tags
-      if (tagIds.isNotEmpty) {
-        final entries = tagIds
+      if (diff.toRemove.isNotEmpty) {
+        await _supabase
+            .from('task_tags')
+            .delete()
+            .eq('task_id', taskId)
+            .inFilter('tag_id', diff.toRemove);
+      }
+
+      if (diff.toAdd.isNotEmpty) {
+        final entries = diff.toAdd
             .map((tagId) => {
                   'task_id': taskId,
                   'tag_id': tagId,

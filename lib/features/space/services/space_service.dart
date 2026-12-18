@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:solducci/models/space_items.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:solducci/utils/tag_link_diff.dart';
 
 /// Service for managing space items (Notes, Asterisks, Resources, Pantry)
 class SpaceService {
@@ -178,9 +179,25 @@ class SpaceService {
         .update(item.toMap())
         .eq('id', item.id);
 
-    await _supabase.from('resource_item_tags').delete().eq('resource_item_id', item.id);
-    if (tagIds.isNotEmpty) {
-      final tagInserts = tagIds.map((tagId) => {
+    // Only the difference is written: links left unchanged are kept as they are.
+    final current = await _supabase
+        .from('resource_item_tags')
+        .select('tag_id')
+        .eq('resource_item_id', item.id);
+    final diff = tagLinkDiff(
+      (current as List).map((row) => row['tag_id'] as String),
+      tagIds,
+    );
+
+    if (diff.toRemove.isNotEmpty) {
+      await _supabase
+          .from('resource_item_tags')
+          .delete()
+          .eq('resource_item_id', item.id)
+          .inFilter('tag_id', diff.toRemove);
+    }
+    if (diff.toAdd.isNotEmpty) {
+      final tagInserts = diff.toAdd.map((tagId) => {
         'resource_item_id': item.id,
         'tag_id': tagId,
       }).toList();
