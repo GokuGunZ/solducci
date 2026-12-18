@@ -12,6 +12,7 @@ import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/expense_service_cached.dart';
 import 'package:solducci/service/group_service_cached.dart';
 import 'package:solducci/theme/app_theme.dart';
+import 'package:solducci/views/expense_list.dart' show BalanceRefreshTracker, ExpenseLoadError;
 import 'package:solducci/widgets/solducci_app_bar.dart';
 import 'package:solducci/widgets/economy/category_breakdown_deck.dart';
 import 'package:solducci/widgets/economy/cumulative_cashflow_banner_chart.dart';
@@ -37,6 +38,9 @@ class _EconomyHubViewState extends State<EconomyHubView> {
   final ScrollController _scrollController = ScrollController();
   String? _selectedWalletId;
   Map<int, double> _cachedBalances = {};
+  final BalanceRefreshTracker _balanceTracker = BalanceRefreshTracker();
+  // Held in state: the getter opens a new subscription each time it is read.
+  late Stream<List<Expense>> _expensesStream;
 
   // GlobalKeys for deep-scroll targets
   final GlobalKey _heroKey = GlobalKey();
@@ -55,6 +59,7 @@ class _EconomyHubViewState extends State<EconomyHubView> {
   void initState() {
     super.initState();
     CsvStagingService().init();
+    _expensesStream = _expenseService.stream;
     _contextManager.addListener(_onContextChanged);
     AppNavigationCoordinator().economyTarget.addListener(_onEconomyTargetReceived);
   }
@@ -133,21 +138,30 @@ class _EconomyHubViewState extends State<EconomyHubView> {
       setState(() {
         _selectedWalletId = null;
         _cachedBalances = {};
+        _balanceTracker.reset();
+        _expensesStream = _expenseService.stream;
       });
     }
   }
 
-  Future<void> _updateBalances(List<Expense> expenses) async {
-    final groupExpenses = expenses.where((e) => e.isGroup).take(10).toList();
-    if (groupExpenses.isEmpty) return;
-    try {
-      final balances = await _expenseService.calculateBulkUserBalances(groupExpenses);
-      if (mounted) {
-        setState(() {
-          _cachedBalances = balances;
-        });
+  void _retryLoad() {
+    setState(() => _expensesStream = _expenseService.stream);
+  }
+
+  /// Balances for the group expenses among the 5 shown in the hub.
+  Future<void> _updateBalances(List<Expense> shown, int ticket) async {
+    final groupExpenses = shown.where((e) => e.isGroup).toList();
+    Map<int, double> balances = {};
+    if (groupExpenses.isNotEmpty) {
+      try {
+        balances = await _expenseService.calculateBulkUserBalances(groupExpenses);
+      } catch (_) {
+        // Better no badge than an out-of-date amount.
       }
-    } catch (_) {}
+    }
+    if (mounted && _balanceTracker.isLatest(ticket)) {
+      setState(() => _cachedBalances = balances);
+    }
   }
 
   void _openExpenseDetails(Expense expense) {
@@ -230,31 +244,42 @@ class _EconomyHubViewState extends State<EconomyHubView> {
         child: const Icon(Icons.add_rounded, color: Colors.black, size: 28),
       ),
       body: StreamBuilder<List<Expense>>(
-        stream: _expenseService.stream,
+        stream: _expensesStream,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator(color: AppTheme.success));
           }
 
-          final allExpenses = snapshot.data ?? [];
+          // On a load error fall back to what the service already has cached.
+          final loadFailed = snapshot.hasError;
+          final List<Expense> allExpenses =
+              loadFailed ? _expenseService.getAllCachedExpenses() : (snapshot.data ?? const []);
 
           // Filtra per portafoglio se selezionato nel carosello (solo in personale)
           final expenses = (!isGroupContext && _selectedWalletId != null)
               ? allExpenses.where((e) => e.walletId == _selectedWalletId).toList()
               : allExpenses;
 
-          // Aggiorna asincronamente i bilanci debitori per le prime spese se necessario
-          if (expenses.isNotEmpty && _cachedBalances.isEmpty) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              _updateBalances(expenses);
-            });
+          // Crediti/debiti delle spese mostrate: ricalcolati una volta per ogni nuova
+          // lista dallo stream o cambio di portafoglio, non a ogni rebuild.
+          final streamed = snapshot.data;
+          if (!loadFailed && streamed != null) {
+            final ticket = _balanceTracker.startIfChanged(streamed, _selectedWalletId);
+            if (ticket != null) {
+              final shown = expenses.take(5).toList();
+              WidgetsBinding.instance.addPostFrameCallback((_) => _updateBalances(shown, ticket));
+            }
           }
 
           return RefreshIndicator(
             color: const Color(0xFF10B981),
             backgroundColor: const Color(0xFF18181B),
             onRefresh: () async {
-              _expenseService.refresh();
+              if (loadFailed) {
+                _retryLoad();
+              } else {
+                _expenseService.refresh();
+              }
               await Future.wait([
                 WalletService().fetchWallets(forceRefresh: true),
                 RecurringTransactionService().fetchRecurringTransactions(),
@@ -265,6 +290,14 @@ class _EconomyHubViewState extends State<EconomyHubView> {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.only(bottom: 80),
               children: [
+              if (loadFailed)
+                ExpenseLoadError(
+                  onRetry: _retryLoad,
+                  accentColor: isGroupContext ? const Color(0xFFA78BFA) : AppTheme.success,
+                  compact: true,
+                  showingCachedData: allExpenses.isNotEmpty,
+                ),
+
               // Banner Movimenti Ricorrenti in Sospeso
               KeyedSubtree(
                 key: _recurringKey,
@@ -625,9 +658,11 @@ class _EconomyHubViewState extends State<EconomyHubView> {
                   padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
                   child: Center(
                     child: Text(
-                      _selectedWalletId != null
-                          ? 'Nessuna spesa associata a questo portafoglio'
-                          : (isGroupContext ? 'Nessuna spesa registrata in questo gruppo' : 'Nessuna spesa trovata'),
+                      loadFailed
+                          ? 'Spese non disponibili: caricamento non riuscito'
+                          : _selectedWalletId != null
+                              ? 'Nessuna spesa associata a questo portafoglio'
+                              : (isGroupContext ? 'Nessuna spesa registrata in questo gruppo' : 'Nessuna spesa registrata'),
                       style: const TextStyle(color: Colors.white54, fontSize: 13),
                     ),
                   ),
@@ -741,11 +776,11 @@ class _EconomyHubViewState extends State<EconomyHubView> {
                                   const SizedBox(width: 3),
                                   Text(
                                     GroupServiceCached().getGroupName(e.groupId!) ?? 'Gruppo',
-                                    style: const TextStyle(color: Color(0xFFDDD6FE), fontSize: 9, fontWeight: FontWeight.bold),
+                                    style: const TextStyle(color: Color(0xFFDDD6FE), fontSize: 11, fontWeight: FontWeight.bold),
                                   ),
                                   if (e.splitType != null) ...[
                                     const SizedBox(width: 3),
-                                    Text(e.splitType!.icon, style: const TextStyle(fontSize: 9)),
+                                    Text(e.splitType!.icon, style: const TextStyle(fontSize: 11)),
                                   ],
                                 ],
                               ),
@@ -765,7 +800,7 @@ class _EconomyHubViewState extends State<EconomyHubView> {
                                   SizedBox(width: 3),
                                   Text(
                                     'Personale',
-                                    style: TextStyle(color: Colors.white60, fontSize: 9, fontWeight: FontWeight.bold),
+                                    style: TextStyle(color: Colors.white60, fontSize: 11, fontWeight: FontWeight.bold),
                                   ),
                                 ],
                               ),
@@ -778,7 +813,7 @@ class _EconomyHubViewState extends State<EconomyHubView> {
                         children: [
                           Text(
                             DateFormat('dd MMM yyyy').format(e.date),
-                            style: const TextStyle(color: Colors.white38, fontSize: 11),
+                            style: const TextStyle(color: Colors.white54, fontSize: 11),
                           ),
                           const SizedBox(width: 6),
                           Text('•', style: TextStyle(color: Colors.white.withOpacity(0.2), fontSize: 10)),
@@ -800,7 +835,7 @@ class _EconomyHubViewState extends State<EconomyHubView> {
                                   e.type.label,
                                   style: TextStyle(
                                     color: color,
-                                    fontSize: 10.5,
+                                    fontSize: 11,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
@@ -813,8 +848,14 @@ class _EconomyHubViewState extends State<EconomyHubView> {
                         const SizedBox(height: 4),
                         Row(
                           children: [
+                            Icon(
+                              Icons.payments_rounded,
+                              size: 13,
+                              color: isPayer ? const Color(0xFF10B981) : const Color(0xFF818CF8),
+                            ),
+                            const SizedBox(width: 4),
                             Text(
-                              isPayer ? '💰 Hai pagato tu' : '💰 Pagato da altri',
+                              isPayer ? 'Hai pagato tu' : 'Pagato da altri',
                               style: TextStyle(
                                 fontSize: 11,
                                 fontWeight: FontWeight.w500,
@@ -841,7 +882,7 @@ class _EconomyHubViewState extends State<EconomyHubView> {
                                     Text(
                                       bal > 0 ? '+€${bal.toStringAsFixed(2)} ti spettano' : '€${bal.abs().toStringAsFixed(2)} devi',
                                       style: TextStyle(
-                                        fontSize: 10,
+                                        fontSize: 11,
                                         fontWeight: FontWeight.bold,
                                         color: bal > 0 ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
                                       ),

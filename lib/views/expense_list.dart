@@ -26,15 +26,17 @@ class _ExpenseListState extends State<ExpenseList> {
   final _contextManager = ContextManager();
   final TextEditingController _searchController = TextEditingController();
 
+  // Held in state: the getter opens a new subscription each time it is read.
+  late Stream<List<Expense>> _expensesStream;
   ExpenseFilterCriteria _criteria = const ExpenseFilterCriteria();
   List<GroupMember> _groupMembers = [];
   Map<int, double> _balances = {};
-  bool _isCalculatingBalances = false;
-  String _lastBalanceCalculationKey = '';
+  final BalanceRefreshTracker _balanceTracker = BalanceRefreshTracker();
 
   @override
   void initState() {
     super.initState();
+    _expensesStream = _expenseService.stream;
     _contextManager.addListener(_onContextChanged);
     _loadGroupMembers();
   }
@@ -50,10 +52,35 @@ class _ExpenseListState extends State<ExpenseList> {
     if (mounted) {
       _loadGroupMembers();
       setState(() {
+        _expensesStream = _expenseService.stream;
         _balances = {};
-        _lastBalanceCalculationKey = '';
+        _balanceTracker.reset();
       });
     }
+  }
+
+  Future<void> _refreshBalances(List<Expense> expenses, int ticket) async {
+    Map<int, double> balances;
+    try {
+      balances = await _expenseService.calculateBulkUserBalances(expenses);
+    } catch (_) {
+      // Better no badge than an out-of-date amount.
+      balances = {};
+    }
+    if (mounted && _balanceTracker.isLatest(ticket)) {
+      setState(() => _balances = balances);
+    }
+  }
+
+  void _retryLoad() {
+    setState(() => _expensesStream = _expenseService.stream);
+  }
+
+  void _resetFilters() {
+    setState(() {
+      _criteria = const ExpenseFilterCriteria();
+      _searchController.clear();
+    });
   }
 
   Future<void> _loadGroupMembers() async {
@@ -125,7 +152,7 @@ class _ExpenseListState extends State<ExpenseList> {
                       '${_criteria.activeFilterCount}',
                       style: const TextStyle(
                         color: Colors.black,
-                        fontSize: 10,
+                        fontSize: 11,
                         fontWeight: FontWeight.bold,
                       ),
                       textAlign: TextAlign.center,
@@ -144,13 +171,20 @@ class _ExpenseListState extends State<ExpenseList> {
         child: const Icon(Icons.add_rounded, color: Colors.black, size: 28),
       ),
       body: StreamBuilder<List<Expense>>(
-        stream: _expenseService.stream,
+        stream: _expensesStream,
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting && !snapshot.hasData) {
             return Center(child: CircularProgressIndicator(color: primaryColor, strokeWidth: 2));
           }
 
-          final allExpenses = snapshot.data ?? [];
+          // On a load error fall back to what the service already has cached.
+          final loadFailed = snapshot.hasError;
+          final List<Expense> allExpenses =
+              loadFailed ? _expenseService.getAllCachedExpenses() : (snapshot.data ?? const []);
+
+          if (loadFailed && allExpenses.isEmpty) {
+            return ExpenseLoadError(onRetry: _retryLoad, accentColor: primaryColor);
+          }
 
           // Applica i filtri (ricerca testuale e criteri)
           final filteredExpenses = allExpenses.where((e) {
@@ -160,30 +194,23 @@ class _ExpenseListState extends State<ExpenseList> {
           // Assicura ordinamento decrescente per data
           filteredExpenses.sort((a, b) => b.date.compareTo(a.date));
 
-          // Calcolo ottimizzato saldi debito in background protetto da guard
-          final calculationKey = '${filteredExpenses.length}_${filteredExpenses.isNotEmpty ? filteredExpenses.first.id : 0}';
-          if (filteredExpenses.isNotEmpty && !_isCalculatingBalances && _lastBalanceCalculationKey != calculationKey) {
-            _isCalculatingBalances = true;
-            _lastBalanceCalculationKey = calculationKey;
-            WidgetsBinding.instance.addPostFrameCallback((_) async {
-              try {
-                final bulk = await _expenseService.calculateBulkUserBalances(filteredExpenses);
-                if (mounted) {
-                  setState(() {
-                    _balances = bulk;
-                    _isCalculatingBalances = false;
-                  });
-                }
-              } catch (_) {
-                if (mounted) {
-                  setState(() => _isCalculatingBalances = false);
-                }
-              }
-            });
+          // Crediti/debiti: ricalcolati una volta per ogni nuova lista dallo stream
+          // (modifica, nuova spesa, quota saldata, refresh), non a ogni rebuild.
+          final streamed = snapshot.data;
+          // While waiting after a context switch the snapshot still holds the
+          // previous context's list: wait for the new one.
+          if (!loadFailed && streamed != null && snapshot.connectionState != ConnectionState.waiting) {
+            final ticket = _balanceTracker.startIfChanged(streamed);
+            if (ticket != null) {
+              WidgetsBinding.instance.addPostFrameCallback((_) => _refreshBalances(streamed, ticket));
+            }
           }
 
           return Column(
             children: [
+              if (loadFailed)
+                ExpenseLoadError(onRetry: _retryLoad, accentColor: primaryColor, compact: true, showingCachedData: true),
+
               // 1. Barra di Ricerca moderna
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
@@ -197,7 +224,7 @@ class _ExpenseListState extends State<ExpenseList> {
                   style: const TextStyle(color: Colors.white, fontSize: 14),
                   decoration: InputDecoration(
                     hintText: 'Cerca per nome o descrizione...',
-                    hintStyle: const TextStyle(color: Colors.white38, fontSize: 13),
+                    hintStyle: const TextStyle(color: Colors.white54, fontSize: 13),
                     prefixIcon: const Icon(Icons.search_rounded, color: Colors.white38, size: 20),
                     suffixIcon: _searchController.text.isNotEmpty
                         ? IconButton(
@@ -308,7 +335,7 @@ class _ExpenseListState extends State<ExpenseList> {
                             ),
                             avatar: const Icon(Icons.euro_rounded, size: 13, color: Colors.amber),
                             onDeleted: () {
-                              setState(() => _criteria = _criteria.copyWith(minAmount: null, maxAmount: null));
+                              setState(() => _criteria = _criteria.copyWith(clearAmount: true));
                             },
                             backgroundColor: const Color(0xFF1C1C22),
                             deleteIconColor: Colors.white54,
@@ -320,12 +347,7 @@ class _ExpenseListState extends State<ExpenseList> {
                       // Resetta tutto
                       ActionChip(
                         label: const Text('Cancella filtri'),
-                        onPressed: () {
-                          setState(() {
-                            _criteria = const ExpenseFilterCriteria();
-                            _searchController.clear();
-                          });
-                        },
+                        onPressed: _resetFilters,
                         backgroundColor: Colors.white10,
                         labelStyle: const TextStyle(color: Colors.white70, fontSize: 11),
                       ),
@@ -368,14 +390,16 @@ class _ExpenseListState extends State<ExpenseList> {
                               child: const Icon(Icons.receipt_long_rounded, size: 48, color: Colors.white24),
                             ),
                             const SizedBox(height: 16),
-                            const Text(
-                              'Nessuna spesa corrisponde ai filtri',
-                              style: TextStyle(color: Colors.white70, fontSize: 15, fontWeight: FontWeight.bold),
+                            Text(
+                              _criteria.isEmpty ? 'Nessuna spesa registrata' : 'Nessuna spesa corrisponde ai filtri',
+                              style: const TextStyle(color: Colors.white70, fontSize: 15, fontWeight: FontWeight.bold),
                             ),
                             const SizedBox(height: 6),
-                            const Text(
-                              'Prova a modificare o resettare i filtri attivi',
-                              style: TextStyle(color: Colors.white38, fontSize: 12),
+                            Text(
+                              _criteria.isEmpty
+                                  ? 'Aggiungi la prima spesa con il pulsante +'
+                                  : 'Prova a modificare o resettare i filtri attivi',
+                              style: const TextStyle(color: Colors.white54, fontSize: 12),
                             ),
                             if (!_criteria.isEmpty) ...[
                               const SizedBox(height: 14),
@@ -383,12 +407,7 @@ class _ExpenseListState extends State<ExpenseList> {
                                 icon: const Icon(Icons.restart_alt_rounded, size: 16),
                                 label: const Text('Resetta Filtri'),
                                 style: TextButton.styleFrom(foregroundColor: primaryColor),
-                                onPressed: () {
-                                  setState(() {
-                                    _criteria = const ExpenseFilterCriteria();
-                                    _searchController.clear();
-                                  });
-                                },
+                                onPressed: _resetFilters,
                               ),
                             ],
                           ],
@@ -466,7 +485,7 @@ class _ExpenseListState extends State<ExpenseList> {
                       children: [
                         Text(
                           DateFormat('d MMM yyyy', 'it_IT').format(expense.date),
-                          style: const TextStyle(color: Colors.white38, fontSize: 11),
+                          style: const TextStyle(color: Colors.white54, fontSize: 11),
                         ),
                         if (expense.isGroup && expense.paidBy != null) ...[
                           const Text(' • ', style: TextStyle(color: Colors.white24, fontSize: 11)),
@@ -509,7 +528,7 @@ class _ExpenseListState extends State<ExpenseList> {
                             : '${userBalance.toStringAsFixed(2)} €',
                         style: TextStyle(
                           color: userBalance > 0 ? const Color(0xFF10B981) : const Color(0xFFF59E0B),
-                          fontSize: 10,
+                          fontSize: 11,
                           fontWeight: FontWeight.bold,
                         ),
                       ),
@@ -524,5 +543,113 @@ class _ExpenseListState extends State<ExpenseList> {
         ),
       ),
     );
+  }
+}
+
+/// Shown when the expenses stream fails, with a way to retry. [compact] is a
+/// slim banner; [showingCachedData] says the expenses on screen come from the
+/// cache and may be out of date.
+class ExpenseLoadError extends StatelessWidget {
+  final VoidCallback onRetry;
+  final Color accentColor;
+  final bool compact;
+  final bool showingCachedData;
+
+  const ExpenseLoadError({
+    super.key,
+    required this.onRetry,
+    required this.accentColor,
+    this.compact = false,
+    this.showingCachedData = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final retry = TextButton.icon(
+      icon: const Icon(Icons.refresh_rounded, size: 16),
+      label: const Text('Riprova'),
+      style: TextButton.styleFrom(foregroundColor: accentColor),
+      onPressed: onRetry,
+    );
+
+    if (compact) {
+      return Container(
+        margin: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+        padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+        decoration: BoxDecoration(
+          color: const Color(0xFFF59E0B).withOpacity(0.12),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFF59E0B).withOpacity(0.35)),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.cloud_off_rounded, size: 16, color: Color(0xFFF59E0B)),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                showingCachedData
+                    ? 'Caricamento non riuscito: le spese potrebbero non essere aggiornate'
+                    : 'Impossibile caricare le spese',
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
+            ),
+            retry,
+          ],
+        ),
+      );
+    }
+
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.cloud_off_rounded, size: 40, color: Colors.white54),
+            const SizedBox(height: 12),
+            const Text(
+              'Impossibile caricare le spese',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white70, fontSize: 15, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Controlla la connessione e riprova',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white54, fontSize: 12),
+            ),
+            const SizedBox(height: 10),
+            retry,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Decides when the per-expense debt/credit badges must be recomputed: once
+/// for each new list the expenses stream delivers (an edited amount, payer or
+/// split, a new expense, a refresh), or when [scope] changes, never on a plain
+/// rebuild. Only the newest computation may apply its result.
+class BalanceRefreshTracker {
+  Object? _source;
+  Object? _scope;
+  int _ticket = 0;
+
+  /// A ticket when [source] or [scope] changed since the last call, else null.
+  int? startIfChanged(Object source, [Object? scope]) {
+    if (identical(source, _source) && scope == _scope) return null;
+    _source = source;
+    _scope = scope;
+    return ++_ticket;
+  }
+
+  bool isLatest(int ticket) => ticket == _ticket;
+
+  /// Forgets the last list and voids computations still running.
+  void reset() {
+    _source = null;
+    _scope = null;
+    _ticket++;
   }
 }
