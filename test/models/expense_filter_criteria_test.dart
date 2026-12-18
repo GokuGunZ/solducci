@@ -93,5 +93,32 @@ void main() {
       expect(criteria.matches(e2), isTrue);
       expect(criteria.matches(e3), isFalse);
     });
+
+    test('clearAmount removes the amount range and keeps other filters', () {
+      final withAmount = const ExpenseFilterCriteria().copyWith(
+        paidByUserId: 'u1',
+        minAmount: 20.0,
+        maxAmount: 100.0,
+      );
+      final cleared = withAmount.copyWith(clearAmount: true);
+      expect(cleared.minAmount, isNull);
+      expect(cleared.maxAmount, isNull);
+      expect(cleared.paidByUserId, equals('u1'));
+      expect(cleared.activeFilterCount, equals(1));
+      expect(cleared.matches(e1), isTrue);
+    });
+
+    test('clearMinAmount and clearMaxAmount remove one bound only', () {
+      final withAmount = const ExpenseFilterCriteria().copyWith(
+        minAmount: 20.0,
+        maxAmount: 100.0,
+      );
+      final noMin = withAmount.copyWith(clearMinAmount: true);
+      expect(noMin.minAmount, isNull);
+      expect(noMin.maxAmount, equals(100.0));
+      final noMax = withAmount.copyWith(clearMaxAmount: true);
+      expect(noMax.minAmount, equals(20.0));
+      expect(noMax.maxAmount, isNull);
+    });
   });
 }

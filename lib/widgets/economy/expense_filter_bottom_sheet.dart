@@ -146,6 +146,8 @@ class _ExpenseFilterBottomSheetState extends State<ExpenseFilterBottomSheet> {
       maxAmount: maxAmt,
       clearDateRange: _selectedDateRange == null,
       clearPaidBy: _selectedPayerId == null,
+      clearMinAmount: minAmt == null,
+      clearMaxAmount: maxAmt == null,
     );
 
     widget.onApply(criteria);
