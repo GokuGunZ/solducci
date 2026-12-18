@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import 'package:solducci/models/expense.dart';
 import 'package:solducci/models/expense_form.dart';
+import 'package:solducci/models/expense_split.dart';
 import 'package:solducci/models/group.dart';
 import 'package:solducci/models/split_type.dart';
 import 'package:solducci/service/expense_service_cached.dart';
@@ -12,6 +13,75 @@ import 'package:solducci/utils/category_helpers.dart';
 import 'package:solducci/utils/currency_input_helper.dart';
 import 'package:solducci/widgets/common/user_profile_avatar.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// Divide [amount] in parti uguali fra [userIds], al centesimo: la somma delle
+/// quote è sempre [amount] (10 € in tre: 3,34 + 3,33 + 3,33). I centesimi in
+/// più vanno ai primi della lista.
+@visibleForTesting
+Map<String, double> equalSplitInCents(double amount, List<String> userIds) {
+  if (userIds.isEmpty) return {};
+  final totalCents = (amount * 100).round();
+  final base = totalCents ~/ userIds.length;
+  final extra = totalCents % userIds.length;
+  return {
+    for (var i = 0; i < userIds.length; i++)
+      userIds[i]: (base + (i < extra ? 1 : 0)) / 100,
+  };
+}
+
+/// Quote da mostrare nel dettaglio.
+///
+/// Prima fonte: le righe di `expense_splits`, le stesse usate per i saldi.
+/// Se mancano (spesa vecchia o lettura fallita) si ricostruiscono da
+/// `splitData`, dove gli esclusi hanno quota 0 e non compaiono. Senza
+/// `splitData` la divisione equa va su tutti i membri. Ordine: quello del gruppo.
+@visibleForTesting
+Map<String, double> resolveDisplaySplits({
+  required Expense expense,
+  required List<GroupMember> members,
+  required List<ExpenseSplit> storedSplits,
+}) {
+  Map<String, double> raw;
+  if (storedSplits.isNotEmpty) {
+    raw = {};
+    for (final s in storedSplits) {
+      raw[s.userId] = (raw[s.userId] ?? 0) + s.amount;
+    }
+  } else {
+    final data = expense.splitData;
+    switch (expense.splitType ?? SplitType.equal) {
+      case SplitType.equal:
+      case SplitType.custom:
+        if (data != null && data.isNotEmpty) {
+          raw = Map.of(data);
+        } else if (expense.splitType == SplitType.custom) {
+          raw = {};
+        } else {
+          raw = equalSplitInCents(
+              expense.amount, members.map((m) => m.userId).toList());
+        }
+      case SplitType.lend:
+        raw = equalSplitInCents(
+          expense.amount,
+          members
+              .map((m) => m.userId)
+              .where((id) => id != expense.paidBy)
+              .toList(),
+        );
+      default:
+        raw = {};
+    }
+  }
+
+  raw.removeWhere((_, amount) => amount <= 0);
+  final ordered = <String, double>{};
+  for (final m in members) {
+    final amount = raw.remove(m.userId);
+    if (amount != null) ordered[m.userId] = amount;
+  }
+  ordered.addAll(raw); // ex membri con una quota registrata
+  return ordered;
+}
 
 class ExpenseDetailView extends StatefulWidget {
   final int expenseId;
@@ -72,7 +142,7 @@ class _ExpenseDetailViewState extends State<ExpenseDetailView> {
         final members = await _groupService.getGroupMembers(exp.groupId!);
         _group = g;
         _groupMembers = members;
-        _computeSplits(exp, members);
+        await _loadSplits(exp);
       }
 
       // Load wallet if present
@@ -96,18 +166,14 @@ class _ExpenseDetailViewState extends State<ExpenseDetailView> {
     }
   }
 
-  void _computeSplits(Expense exp, List<GroupMember> members) {
-    final Map<String, double> splits = {};
-    if (exp.splitType == SplitType.custom && exp.splitData != null) {
-      splits.addAll(exp.splitData!);
-    } else if (exp.splitType == SplitType.equal && members.isNotEmpty) {
-      final perPerson = exp.amount / members.length;
-      final rounded = double.parse(perPerson.toStringAsFixed(2));
-      for (final m in members) {
-        splits[m.userId] = rounded;
-      }
-    }
-    _resolvedSplits = splits;
+  /// Legge le quote dalla stessa fonte dei saldi (`expense_splits`).
+  Future<void> _loadSplits(Expense exp) async {
+    final stored = await _expenseService.getExpenseSplits(exp.id);
+    _resolvedSplits = resolveDisplaySplits(
+      expense: exp,
+      members: _groupMembers,
+      storedSplits: stored,
+    );
   }
 
   String _getPayerName(String? payerId) {
@@ -214,12 +280,11 @@ class _ExpenseDetailViewState extends State<ExpenseDetailView> {
     );
 
     if (updated != null && mounted) {
-      setState(() {
-        _expense = updated;
-        if (updated.groupId != null && _groupMembers.isNotEmpty) {
-          _computeSplits(updated, _groupMembers);
-        }
-      });
+      setState(() => _expense = updated);
+      if (updated.groupId != null && _groupMembers.isNotEmpty) {
+        await _loadSplits(updated);
+        if (mounted) setState(() {});
+      }
     }
   }
 
@@ -970,11 +1035,16 @@ class _EditExpenseSheetState extends State<_EditExpenseSheet> {
           );
           return;
         }
-        splitData = {};
-        final perPerson = double.parse((amount / _includedMemberIds.length).toStringAsFixed(2));
-        for (final m in _groupMembers) {
-          splitData[m.userId] = _includedMemberIds.contains(m.userId) ? perPerson : 0.0;
-        }
+        final shares = equalSplitInCents(
+          amount,
+          _groupMembers
+              .map((m) => m.userId)
+              .where(_includedMemberIds.contains)
+              .toList(),
+        );
+        splitData = {
+          for (final m in _groupMembers) m.userId: shares[m.userId] ?? 0.0,
+        };
       }
     }
 
