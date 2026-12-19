@@ -89,12 +89,17 @@ int _cents(double value) => (value * 100).round();
 /// Da dove parte il foglio «Modifica Spesa»: tipo e quote dei membri attuali.
 @visibleForTesting
 class EditSplitStart {
-  const EditSplitStart({required this.type, required this.shares});
+  const EditSplitStart({required this.type, required this.shares, required this.included});
 
   final SplitType type;
 
-  /// Quote positive dei membri attuali: chi ne ha una è incluso.
+  /// Quote positive dei membri attuali.
   final Map<String, double> shares;
+
+  /// Chi parte incluso fra i partecipanti della divisione equa: chi ha una
+  /// quota; per Presta e Offri, o senza quote, tutti i membri (le righe di un
+  /// prestito escludono il pagatore, che passando a «Equamente» va incluso).
+  final Set<String> included;
 }
 
 /// Quote di partenza del foglio, prese come nel dettaglio: prima le righe di
@@ -111,7 +116,13 @@ EditSplitStart editSplitStart({
     members: members,
     storedSplits: storedSplits,
   )..removeWhere((id, _) => !memberIds.contains(id));
-  return EditSplitStart(type: expense.splitType ?? SplitType.equal, shares: shares);
+  final type = expense.splitType ?? SplitType.equal;
+  final ownShares = type == SplitType.equal || type == SplitType.custom;
+  return EditSplitStart(
+    type: type,
+    shares: shares,
+    included: ownShares && shares.isNotEmpty ? shares.keys.toSet() : memberIds,
+  );
 }
 
 /// `splitData` da salvare. Se quote, tipo, importo e pagatore non cambiano
@@ -134,7 +145,7 @@ Map<String, double>? editedSplitData({
       _cents(amount) == _cents(original.amount) &&
       paidBy == (original.paidBy ?? original.userId);
   if (type == SplitType.equal) {
-    if (sameBasics && included.length == start.shares.length && included.containsAll(start.shares.keys)) {
+    if (sameBasics && included.length == start.included.length && included.containsAll(start.included)) {
       return original.splitData;
     }
     final shares = equalSplitInCents(amount, memberIds.where(included.contains).toList());
@@ -1039,11 +1050,7 @@ class _EditExpenseSheetState extends State<_EditExpenseSheet> {
               text: val != null ? val.toStringAsFixed(2) : '',
             );
           }
-          _includedMemberIds.addAll(start.shares.keys);
-          // Offri o nessuna quota: passando a «Equamente» si parte da tutti.
-          if (_includedMemberIds.isEmpty) {
-            _includedMemberIds.addAll(members.map((m) => m.userId));
-          }
+          _includedMemberIds.addAll(start.included);
           _isLoadingMembers = false;
         });
       }
@@ -1108,6 +1115,7 @@ class _EditExpenseSheetState extends State<_EditExpenseSheet> {
 
     Map<String, double>? splitData;
     SplitType? effectiveSplitType;
+    var sharesUnchanged = true;
 
     if (widget.expense.groupId != null && _groupMembers.isNotEmpty && _splitStart != null) {
       effectiveSplitType = _splitType;
@@ -1117,6 +1125,22 @@ class _EditExpenseSheetState extends State<_EditExpenseSheet> {
         for (final id in memberIds) {
           customShares[id] = CurrencyInputHelper.parse(_customSplitControllers[id]?.text) ?? 0.0;
         }
+      }
+      splitData = editedSplitData(
+        original: widget.expense,
+        start: _splitStart!,
+        type: _splitType,
+        amount: amount,
+        paidBy: _selectedPayerId,
+        memberIds: memberIds,
+        included: _includedMemberIds,
+        customShares: customShares,
+      );
+      // Quote invariate (anche se un ex membro ne ha una): nessun controllo,
+      // si salva il resto senza riscriverle.
+      sharesUnchanged =
+          _splitType == _splitStart!.type && identical(splitData, widget.expense.splitData);
+      if (_splitType == SplitType.custom && !sharesUnchanged) {
         final totalCustom = customShares.values.fold(0.0, (a, b) => a + b);
         if (!customSharesMatchTotal(customShares.values, amount)) {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -1138,16 +1162,6 @@ class _EditExpenseSheetState extends State<_EditExpenseSheet> {
           return;
         }
       }
-      splitData = editedSplitData(
-        original: widget.expense,
-        start: _splitStart!,
-        type: _splitType,
-        amount: amount,
-        paidBy: _selectedPayerId,
-        memberIds: memberIds,
-        included: _includedMemberIds,
-        customShares: customShares,
-      );
     }
 
     setState(() => _isSaving = true);
@@ -1158,8 +1172,12 @@ class _EditExpenseSheetState extends State<_EditExpenseSheet> {
         amount: amount,
         type: _selectedCategory,
         date: _selectedDate,
-        paidBy: _selectedPayerId,
-        splitType: effectiveSplitType,
+        // null tiene il valore registrato: un pagatore o un tipo mancanti non
+        // devono sembrare cambiati, o il servizio riscrive le quote su tutti.
+        paidBy: _selectedPayerId == (widget.expense.paidBy ?? widget.expense.userId)
+            ? null
+            : _selectedPayerId,
+        splitType: sharesUnchanged && widget.expense.splitType == null ? null : effectiveSplitType,
         splitData: splitData,
       );
 

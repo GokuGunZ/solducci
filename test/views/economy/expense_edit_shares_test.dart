@@ -139,6 +139,40 @@ void main() {
     });
   });
 
+  group('rilievi della revisione', () {
+    test('quota di un ex membro: invariata, si salva senza riscrivere né controllare', () {
+      // c ha lasciato il gruppo: i membri attuali sono a e b.
+      final original = expense(amount: 30.0, type: SplitType.custom, splitData: {a: 10.0, b: 10.0, c: 10.0});
+      final current = [member(a), member(b)];
+      final start = editSplitStart(
+        expense: original,
+        members: current,
+        storedSplits: [stored(a, 10.0), stored(b, 10.0), stored(c, 10.0)],
+      );
+      final data = editedSplitData(
+        original: original,
+        start: start,
+        type: SplitType.custom,
+        amount: 30.0,
+        paidBy: a,
+        memberIds: [a, b],
+        included: start.included,
+        customShares: {a: 10.0, b: 10.0},
+      );
+      expect(data, same(original.splitData));
+    });
+
+    test('Presta: passando a «Equamente» il pagatore parte incluso', () {
+      final original = expense(amount: 30.0, type: SplitType.lend);
+      final start = editSplitStart(
+        expense: original,
+        members: members,
+        storedSplits: [stored(b, 15.0), stored(c, 15.0)],
+      );
+      expect(start.included, {a, b, c});
+    });
+  });
+
   group('Presta e Offri', () {
     test('il foglio parte dal tipo della spesa e salvando lo tiene', () {
       for (final type in [SplitType.lend, SplitType.offer]) {
