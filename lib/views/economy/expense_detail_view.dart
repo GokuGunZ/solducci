@@ -84,6 +84,77 @@ Map<String, double> resolveDisplaySplits({
   return ordered;
 }
 
+int _cents(double value) => (value * 100).round();
+
+/// Da dove parte il foglio «Modifica Spesa»: tipo e quote dei membri attuali.
+@visibleForTesting
+class EditSplitStart {
+  const EditSplitStart({required this.type, required this.shares});
+
+  final SplitType type;
+
+  /// Quote positive dei membri attuali: chi ne ha una è incluso.
+  final Map<String, double> shares;
+}
+
+/// Quote di partenza del foglio, prese come nel dettaglio: prima le righe di
+/// `expense_splits`, poi `splitData`, infine tutti i membri.
+@visibleForTesting
+EditSplitStart editSplitStart({
+  required Expense expense,
+  required List<GroupMember> members,
+  required List<ExpenseSplit> storedSplits,
+}) {
+  final memberIds = members.map((m) => m.userId).toSet();
+  final shares = resolveDisplaySplits(
+    expense: expense,
+    members: members,
+    storedSplits: storedSplits,
+  )..removeWhere((id, _) => !memberIds.contains(id));
+  return EditSplitStart(type: expense.splitType ?? SplitType.equal, shares: shares);
+}
+
+/// `splitData` da salvare. Se quote, tipo, importo e pagatore non cambiano
+/// resta quello di [original], così il servizio non riscrive le quote.
+/// Presta e Offri non usano `splitData`: resta quello di [original].
+@visibleForTesting
+Map<String, double>? editedSplitData({
+  required Expense original,
+  required EditSplitStart start,
+  required SplitType type,
+  required double amount,
+  required String? paidBy,
+  required List<String> memberIds,
+  required Set<String> included,
+  required Map<String, double> customShares,
+}) {
+  if (type == SplitType.lend || type == SplitType.offer) return original.splitData;
+
+  final sameBasics = type == start.type &&
+      _cents(amount) == _cents(original.amount) &&
+      paidBy == (original.paidBy ?? original.userId);
+  if (type == SplitType.equal) {
+    if (sameBasics && included.length == start.shares.length && included.containsAll(start.shares.keys)) {
+      return original.splitData;
+    }
+    final shares = equalSplitInCents(amount, memberIds.where(included.contains).toList());
+    return {for (final id in memberIds) id: shares[id] ?? 0.0};
+  }
+
+  final custom = {for (final id in memberIds) id: _cents(customShares[id] ?? 0) / 100};
+  final positive = {
+    for (final e in custom.entries)
+      if (e.value > 0) e.key: _cents(e.value)
+  };
+  final startCents = {for (final e in start.shares.entries) e.key: _cents(e.value)};
+  if (sameBasics &&
+      positive.length == startCents.length &&
+      positive.entries.every((e) => startCents[e.key] == e.value)) {
+    return original.splitData;
+  }
+  return custom;
+}
+
 class ExpenseDetailView extends StatefulWidget {
   final int expenseId;
   final Expense? initialExpense;
@@ -110,6 +181,7 @@ class _ExpenseDetailViewState extends State<ExpenseDetailView> {
   ExpenseGroup? _group;
   List<GroupMember> _groupMembers = [];
   Map<String, double> _resolvedSplits = {};
+  List<ExpenseSplit> _storedSplits = const [];
   Map<String, String> _splitUserNames = {};
   Wallet? _wallet;
 
@@ -171,6 +243,7 @@ class _ExpenseDetailViewState extends State<ExpenseDetailView> {
   /// Legge le quote dalla stessa fonte dei saldi (`expense_splits`).
   Future<void> _loadSplits(Expense exp) async {
     final stored = await _expenseService.getExpenseSplits(exp.id);
+    _storedSplits = stored;
     _splitUserNames = {
       for (final s in stored)
         if (s.userName != null || s.userEmail != null)
@@ -284,6 +357,7 @@ class _ExpenseDetailViewState extends State<ExpenseDetailView> {
       builder: (ctx) => _EditExpenseSheet(
         expense: _expense!,
         groupMembers: _groupMembers,
+        storedSplits: _storedSplits,
       ),
     );
 
@@ -875,9 +949,13 @@ class _EditExpenseSheet extends StatefulWidget {
   final Expense expense;
   final List<GroupMember> groupMembers;
 
+  /// Righe di `expense_splits` lette dal dettaglio: da qui partono le quote.
+  final List<ExpenseSplit> storedSplits;
+
   const _EditExpenseSheet({
     required this.expense,
     required this.groupMembers,
+    required this.storedSplits,
   });
 
   @override
@@ -896,6 +974,7 @@ class _EditExpenseSheetState extends State<_EditExpenseSheet> {
   List<GroupMember> _groupMembers = [];
   bool _isLoadingMembers = false;
   SplitType _splitType = SplitType.equal;
+  EditSplitStart? _splitStart;
   final Set<String> _includedMemberIds = {};
   final Map<String, TextEditingController> _customSplitControllers = {};
 
@@ -920,27 +999,28 @@ class _EditExpenseSheetState extends State<_EditExpenseSheet> {
       if (mounted) {
         setState(() {
           _groupMembers = members;
-          _splitType = widget.expense.splitType ?? SplitType.equal;
+          final start = editSplitStart(
+            expense: widget.expense,
+            members: members,
+            storedSplits: widget.storedSplits,
+          );
+          _splitStart = start;
+          _splitType = start.type;
           _selectedPayerId = widget.expense.paidBy ?? widget.expense.userId;
           if (_selectedPayerId == null && members.isNotEmpty) {
             _selectedPayerId = members.first.userId;
           }
 
-          if (widget.expense.splitData != null && widget.expense.splitData!.isNotEmpty) {
-            for (final m in members) {
-              final val = widget.expense.splitData![m.userId] ?? 0.0;
-              _customSplitControllers[m.userId] = TextEditingController(
-                text: val > 0 ? val.toStringAsFixed(2) : '',
-              );
-              if (val > 0) {
-                _includedMemberIds.add(m.userId);
-              }
-            }
-          } else {
-            for (final m in members) {
-              _includedMemberIds.add(m.userId);
-              _customSplitControllers[m.userId] = TextEditingController();
-            }
+          for (final m in members) {
+            final val = start.shares[m.userId];
+            _customSplitControllers[m.userId] = TextEditingController(
+              text: val != null ? val.toStringAsFixed(2) : '',
+            );
+          }
+          _includedMemberIds.addAll(start.shares.keys);
+          // Offri o nessuna quota: passando a «Equamente» si parte da tutti.
+          if (_includedMemberIds.isEmpty) {
+            _includedMemberIds.addAll(members.map((m) => m.userId));
           }
           _isLoadingMembers = false;
         });
@@ -1007,16 +1087,15 @@ class _EditExpenseSheetState extends State<_EditExpenseSheet> {
     Map<String, double>? splitData;
     SplitType? effectiveSplitType;
 
-    if (widget.expense.groupId != null && _groupMembers.isNotEmpty) {
+    if (widget.expense.groupId != null && _groupMembers.isNotEmpty && _splitStart != null) {
       effectiveSplitType = _splitType;
+      final memberIds = _groupMembers.map((m) => m.userId).toList();
+      final customShares = <String, double>{};
       if (_splitType == SplitType.custom) {
-        splitData = {};
-        double totalCustom = 0;
-        for (final m in _groupMembers) {
-          final val = CurrencyInputHelper.parse(_customSplitControllers[m.userId]?.text) ?? 0.0;
-          splitData[m.userId] = val;
-          totalCustom += val;
+        for (final id in memberIds) {
+          customShares[id] = CurrencyInputHelper.parse(_customSplitControllers[id]?.text) ?? 0.0;
         }
+        final totalCustom = customShares.values.fold(0.0, (a, b) => a + b);
         if ((totalCustom - amount).abs() > 0.05) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -1036,17 +1115,17 @@ class _EditExpenseSheetState extends State<_EditExpenseSheet> {
           );
           return;
         }
-        final shares = equalSplitInCents(
-          amount,
-          _groupMembers
-              .map((m) => m.userId)
-              .where(_includedMemberIds.contains)
-              .toList(),
-        );
-        splitData = {
-          for (final m in _groupMembers) m.userId: shares[m.userId] ?? 0.0,
-        };
       }
+      splitData = editedSplitData(
+        original: widget.expense,
+        start: _splitStart!,
+        type: _splitType,
+        amount: amount,
+        paidBy: _selectedPayerId,
+        memberIds: memberIds,
+        included: _includedMemberIds,
+        customShares: customShares,
+      );
     }
 
     setState(() => _isSaving = true);
