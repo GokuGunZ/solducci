@@ -173,8 +173,15 @@ class BubbleService : Service() {
     /** The capture window came in front or went away. */
     fun onCaptureWindowChanged() {
         val replaced = CaptureEngineHost.windowVisible && CaptureEngineHost.bubbleTaken
-        bubble?.visibility = if (replaced) View.GONE else View.VISIBLE
+        // A GONE root view takes its window off screen and out of the way of touches.
+        bubble?.visibility = if (replaced || appVisible) View.GONE else View.VISIBLE
         wakeUp()
+    }
+
+    /** The app came in front or went away: the bubble is only for outside it. */
+    private fun onAppVisibilityChanged() {
+        if (appVisible) hideCloseTarget()
+        onCaptureWindowChanged()
     }
 
     private fun wakeUp() {
@@ -347,5 +354,23 @@ class BubbleService : Service() {
         /** The running bubble, if any. */
         var current: BubbleService? = null
             private set
+
+        /**
+         * Whether the app is on screen. Kept here too, so that a bubble started
+         * later starts hidden.
+         */
+        var appVisible = false
+            private set
+
+        /**
+         * Hides the bubble while the app is visible, and shows it again after.
+         * The service keeps running: started again from the background with
+         * nothing on screen, Android 12+ would not let it go foreground.
+         */
+        fun setAppVisible(visible: Boolean) {
+            if (appVisible == visible) return
+            appVisible = visible
+            current?.onAppVisibilityChanged()
+        }
     }
 }
