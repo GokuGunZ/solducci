@@ -30,6 +30,20 @@ class MainActivity: FlutterActivity() {
         CaptureBubble.sync(this)
     }
 
+    // Visible, even beside another app on a split screen: the bubble is not needed.
+    override fun onStart() {
+        super.onStart()
+        if (CaptureBubble.isSupported) BubbleService.setAppVisible(true)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Rotating or folding stops the activity only to start it again at once.
+        if (CaptureBubble.isSupported && !isChangingConfigurations) {
+            BubbleService.setAppVisible(false)
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         // An alarm is ringing: opening the app leads straight to its page, so
