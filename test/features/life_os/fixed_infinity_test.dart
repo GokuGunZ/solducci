@@ -128,7 +128,7 @@ void main() {
     await tester.tap(field);
     await tester.pumpAndSettle();
     expect(bar, findsOneWidget);
-    expect(find.textContaining('Cattura'), findsWidgets, reason: 'with its header');
+    expect(find.text('Cattura LifeOS'), findsOneWidget, reason: 'with its header, not a link');
     expect(tester.getTopLeft(find.byKey(const Key('capture_bubble'))), const Offset(352, 720));
     expect(tester.getRect(find.byKey(const ValueKey('capture_container'))).left, 12);
     expect(rest.hitTestable(), findsNothing);

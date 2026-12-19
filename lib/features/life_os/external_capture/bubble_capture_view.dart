@@ -60,6 +60,9 @@ class BubbleCaptureView extends StatefulWidget {
   /// Opens on the wheel, following this press.
   final HeldPress? held;
 
+  /// Whether "(Life OS)" in the header opens the app: not when already in it.
+  final bool opensApp;
+
   const BubbleCaptureView({
     super.key,
     required this.controller,
@@ -69,6 +72,7 @@ class BubbleCaptureView extends StatefulWidget {
     this.movable = true,
     this.slideOut = true,
     this.held,
+    this.opensApp = true,
   });
 
   @override
@@ -418,7 +422,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
       ),
       onTextSyncedBack: (_) {},
       onOpenEntity: _controller.openEntity,
-      onOpenApp: _controller.openApp,
+      onOpenApp: widget.opensApp ? _controller.openApp : null,
       onStored: () {
         _storedBar = _controller.barId;
         _flow.forward();
