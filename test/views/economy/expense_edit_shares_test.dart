@@ -106,4 +106,37 @@ void main() {
     });
   });
 
+  group('quote personalizzate', () {
+    test('somma uguale al totale al centesimo', () {
+      expect(customSharesMatchTotal([3.34, 3.33, 3.33], 10.0), isTrue);
+      expect(customSharesMatchTotal([0.1, 0.2], 0.3), isTrue);
+    });
+
+    test('scarto di qualche centesimo: non si salva', () {
+      expect(customSharesMatchTotal([3.33, 3.33, 3.33], 10.0), isFalse);
+      expect(customSharesMatchTotal([5.0, 5.04], 10.0), isFalse);
+    });
+
+    test('quote invariate non vengono riscritte', () {
+      final original = expense(type: SplitType.custom, splitData: {a: 7.0, b: 3.0});
+      final start = editSplitStart(
+        expense: original,
+        members: members,
+        storedSplits: [stored(a, 7.0), stored(b, 3.0)],
+      );
+      expect(start.shares, {a: 7.0, b: 3.0});
+      final data = editedSplitData(
+        original: original,
+        start: start,
+        type: SplitType.custom,
+        amount: 10.0,
+        paidBy: a,
+        memberIds: memberIds,
+        included: const {},
+        customShares: {a: 7.0, b: 3.0, c: 0.0},
+      );
+      expect(data, same(original.splitData));
+    });
+  });
+
 }

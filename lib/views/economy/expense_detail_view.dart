@@ -155,6 +155,11 @@ Map<String, double>? editedSplitData({
   return custom;
 }
 
+/// Le quote personalizzate tornano col totale al centesimo.
+@visibleForTesting
+bool customSharesMatchTotal(Iterable<double> shares, double total) =>
+    shares.fold<int>(0, (sum, share) => sum + _cents(share)) == _cents(total);
+
 class ExpenseDetailView extends StatefulWidget {
   final int expenseId;
   final Expense? initialExpense;
@@ -1096,7 +1101,7 @@ class _EditExpenseSheetState extends State<_EditExpenseSheet> {
           customShares[id] = CurrencyInputHelper.parse(_customSplitControllers[id]?.text) ?? 0.0;
         }
         final totalCustom = customShares.values.fold(0.0, (a, b) => a + b);
-        if ((totalCustom - amount).abs() > 0.05) {
+        if (!customSharesMatchTotal(customShares.values, amount)) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text('La somma delle quote (€${totalCustom.toStringAsFixed(2)}) non corrisponde al totale (€${amount.toStringAsFixed(2)})'),
