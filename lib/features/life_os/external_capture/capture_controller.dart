@@ -30,7 +30,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
   static const _draftDelay = Duration(milliseconds: 300);
 
   final CaptureBridge _bridge;
-  final CaptureSession _session;
+  final CaptureIdentity _session;
   final CaptureStore _store;
   final CaptureDestinationRepository _destinationRepository;
   final LifeEntityRepository entityRepository;
@@ -78,7 +78,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
   bool _windowFocused = false;
 
   CaptureController({
-    required CaptureSession session,
+    required CaptureIdentity session,
     required CaptureStore store,
     required CaptureDestinationRepository destinationRepository,
     required this.entityRepository,

@@ -1,0 +1,386 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:solducci/core/di/service_locator.dart';
+import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/external_capture/bubble_capture_view.dart';
+import 'package:solducci/features/life_os/external_capture/capture_app.dart';
+import 'package:solducci/features/life_os/external_capture/capture_bridge.dart';
+import 'package:solducci/features/life_os/external_capture/capture_controller.dart';
+import 'package:solducci/features/life_os/external_capture/capture_destinations.dart';
+import 'package:solducci/features/life_os/external_capture/capture_session.dart';
+import 'package:solducci/features/life_os/external_capture/capture_store.dart';
+import 'package:solducci/features/life_os/external_capture/capture_week.dart';
+import 'package:solducci/features/life_os/external_capture/external_seed_changes.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// Pages without the bar: before signing in there is nobody to capture for.
+const fixedInfinityHiddenOn = {'/', '/login', '/signup', '/forgot_password'};
+
+/// The bridge of the bar fixed in the app: no window and no floating icon,
+/// so nothing reaches the native side.
+class AppCaptureBridge extends CaptureBridge {
+  /// The capture view asked to be closed.
+  VoidCallback? onClose;
+
+  /// The capture view asked to show an entity in the app.
+  ValueChanged<String>? onOpenEntity;
+
+  AppCaptureBridge();
+
+  @override
+  bool get isSupported => false;
+
+  @override
+  Future<void> close() async => onClose?.call();
+
+  @override
+  Future<void> openEntity(String entityId) async => onOpenEntity?.call(entityId);
+
+  /// The app is in front: the screens showing seeds reload at once.
+  @override
+  Future<void> seedsChanged() async => ExternalSeedChanges.instance.report();
+}
+
+/// Inside the app the user is whoever the app's own auth says.
+class AppCaptureIdentity implements CaptureIdentity {
+  const AppCaptureIdentity();
+
+  @override
+  Future<String?> currentUserId() async => Supabase.instance.client.auth.currentUser?.id;
+
+  /// The app's client refreshes its session by itself.
+  @override
+  CaptureSessionFailure? get lastFailure => null;
+
+  @override
+  void reset() {}
+}
+
+/// The one capture controller of the app's bar, kept across openings like the
+/// bubble's: closing never interrupts what is being stored.
+class FixedInfinity {
+  FixedInfinity._();
+
+  static final bridge = AppCaptureBridge();
+  static CaptureController? _controller;
+
+  static CaptureController controller() {
+    final client = Supabase.instance.client;
+    return _controller ??= CaptureController(
+      session: const AppCaptureIdentity(),
+      store: CaptureStore.app(),
+      destinationRepository: CaptureDestinationRepository(client),
+      entityRepository: getIt<LifeEntityRepository>(),
+      relationRepository: getIt<EntityRelationRepository>(),
+      week: SupabaseCaptureWeek(client),
+      bridge: bridge,
+    );
+  }
+
+  /// After a sign-out asked by the user: nothing of theirs stays in memory.
+  /// Not disposed: the bar on screen may still be listening to it.
+  static void forget() => _controller = null;
+}
+
+/// Puts the bar fixed at the bottom under every page of the app: the same bar
+/// as the floating bubble, at rest until it is touched. Meant for
+/// `MaterialApp.builder`, around the app's navigator.
+class FixedInfinityFrame extends StatefulWidget {
+  final Widget child;
+
+  /// The navigator over which the capture opens.
+  final GlobalKey<NavigatorState> navigatorKey;
+
+  /// Notifies when [currentPath] may have changed.
+  final Listenable routeChanges;
+  final String Function() currentPath;
+
+  final CaptureController Function() controller;
+  final AppCaptureBridge bridge;
+
+  /// Shows an entity in the app.
+  final ValueChanged<String> openEntity;
+
+  const FixedInfinityFrame({
+    super.key,
+    required this.child,
+    required this.navigatorKey,
+    required this.routeChanges,
+    required this.currentPath,
+    required this.controller,
+    required this.bridge,
+    required this.openEntity,
+  });
+
+  @override
+  State<FixedInfinityFrame> createState() => _FixedInfinityFrameState();
+}
+
+class _FixedInfinityFrameState extends State<FixedInfinityFrame> {
+  final _iconKey = GlobalKey();
+  Route<void>? _route;
+  HeldPress? _held;
+  late bool _available = _isAvailable();
+
+  bool _isAvailable() => !fixedInfinityHiddenOn.contains(widget.currentPath());
+
+  @override
+  void initState() {
+    super.initState();
+    widget.routeChanges.addListener(_routeChanged);
+    widget.bridge
+      ..onClose = _closed
+      ..onOpenEntity = _openEntity;
+  }
+
+  @override
+  void didUpdateWidget(FixedInfinityFrame oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.routeChanges != widget.routeChanges) {
+      oldWidget.routeChanges.removeListener(_routeChanged);
+      widget.routeChanges.addListener(_routeChanged);
+    }
+    widget.bridge
+      ..onClose = _closed
+      ..onOpenEntity = _openEntity;
+  }
+
+  @override
+  void dispose() {
+    widget.routeChanges.removeListener(_routeChanged);
+    super.dispose();
+  }
+
+  void _routeChanged() {
+    final available = _isAvailable();
+    if (available != _available && mounted) setState(() => _available = available);
+  }
+
+  // --- Opening and closing ------------------------------------------------
+
+  /// Opens the capture over the page, its icon exactly where the bar's is.
+  Future<void> _open({HeldPress? held}) async {
+    final navigator = widget.navigatorKey.currentState;
+    final icon = _iconKey.currentContext?.findRenderObject() as RenderBox?;
+    if (_route != null || navigator == null || icon == null || !icon.attached) return;
+    final corner = icon.localToGlobal(Offset.zero);
+    final view = View.of(context);
+    final screen = MediaQueryData.fromView(view);
+    final room = screen.size.height - screen.viewPadding.vertical - InfinityIcon.size;
+    final anchor = BubbleAnchor(
+      onRight: true,
+      height: room <= 0 ? 1 : ((corner.dy - screen.viewPadding.top) / room).clamp(0.0, 1.0),
+      offset: corner * view.devicePixelRatio,
+    );
+    final controller = widget.controller();
+    final route = PageRouteBuilder<void>(
+      opaque: false,
+      barrierColor: Colors.transparent,
+      transitionDuration: Duration.zero,
+      reverseTransitionDuration: Duration.zero,
+      pageBuilder: (context, _, __) =>
+          _FixedCapture(controller: controller, anchor: anchor, held: held),
+    );
+    setState(() {
+      _route = route;
+      _held = held;
+    });
+    unawaited(controller.open());
+    await navigator.push(route);
+    // Gone some other way, e.g. back pressed before the bar was ready
+    if (_route == route) _forget(route);
+  }
+
+  void _forget(Route<void> route) {
+    if (!mounted) return;
+    setState(() {
+      _route = null;
+      _held = null;
+    });
+  }
+
+  /// The capture view is done: away with its page.
+  void _closed() {
+    final route = _route;
+    if (route != null) {
+      if (route.isActive) route.navigator?.removeRoute(route);
+      _forget(route);
+    }
+    unawaited(widget.controller().closed());
+  }
+
+  void _openEntity(String entityId) {
+    _closed();
+    widget.openEntity(entityId);
+  }
+
+  void _holdStarted() {
+    if (_route != null) return;
+    _open(held: HeldPress());
+  }
+
+  // --- Layout --------------------------------------------------------------
+
+  @override
+  Widget build(BuildContext context) {
+    final media = MediaQuery.of(context);
+    // Another field has the keyboard: the bar would only be under it
+    final typingElsewhere = media.viewInsets.bottom > 0 && _route == null;
+    final shown = _available && _route == null && !typingElsewhere;
+    return Column(
+      children: [
+        Expanded(
+          // Always the same widgets around the navigator, which must never be rebuilt
+          child: MediaQuery(
+            data: shown ? media.removePadding(removeBottom: true) : media,
+            child: widget.child,
+          ),
+        ),
+        // Folded away rather than removed: a press that opened the wheel goes on here
+        ClipRect(
+          child: Align(
+            alignment: Alignment.topCenter,
+            heightFactor: shown ? 1 : 0,
+            child: _available
+                ? ListenableBuilder(
+                    listenable: widget.controller(),
+                    builder: (context, _) => FixedInfinityBar(
+                      iconKey: _iconKey,
+                      draftText: widget.controller().draft.text,
+                      bottomPadding: media.padding.bottom,
+                      onTap: _open,
+                      onHoldStart: _holdStarted,
+                      onHoldMove: (dy) => _held?.moveTo(dy),
+                      onHoldEnd: () => _held?.end(),
+                    ),
+                  )
+                : const SizedBox(width: double.infinity),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The page over the app while capturing: the same view as the floating bubble.
+class _FixedCapture extends StatelessWidget {
+  final CaptureController controller;
+  final BubbleAnchor anchor;
+  final HeldPress? held;
+
+  const _FixedCapture({required this.controller, required this.anchor, this.held});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      // Keeps the bar above the keyboard, which is almost always open here
+      resizeToAvoidBottomInset: true,
+      body: ListenableBuilder(
+        listenable: controller,
+        builder: (context, _) => controller.phase == CapturePhase.ready
+            ? BubbleCaptureView(
+                key: ValueKey(controller.windowId),
+                controller: controller,
+                anchor: anchor,
+                destination: CaptureDestinationChip(controller: controller),
+                notice: captureNotice(controller),
+                movable: false,
+                slideOut: false,
+                held: held,
+              )
+            : const SizedBox.expand(),
+      ),
+    );
+  }
+}
+
+/// The bar at rest: looks like the capture bar, but only opens it. A tap opens
+/// it to write; holding the icon opens the wheel of modes, as on the bubble.
+class FixedInfinityBar extends StatelessWidget {
+  static const hint = 'Cattura un pensiero, seme o @entità...';
+
+  final Key iconKey;
+  final String draftText;
+  final double bottomPadding;
+  final VoidCallback onTap;
+  final VoidCallback onHoldStart;
+  final ValueChanged<double> onHoldMove;
+  final VoidCallback onHoldEnd;
+
+  const FixedInfinityBar({
+    super.key,
+    required this.iconKey,
+    required this.draftText,
+    required this.bottomPadding,
+    required this.onTap,
+    required this.onHoldStart,
+    required this.onHoldMove,
+    required this.onHoldEnd,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final hasDraft = draftText.trim().isNotEmpty;
+    return Material(
+      key: const Key('fixed_infinity'),
+      color: const Color(0xFF09090B),
+      child: Padding(
+        // As the bubble's bar beside its icon, docked on the right edge
+        // and as high as the open view keeps it above the system bar
+        padding: EdgeInsets.fromLTRB(12, 4, 0, 8 + bottomPadding),
+        child: Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                button: true,
+                label: hasDraft ? 'Riprendi a scrivere: $draftText' : 'Cattura un seme',
+                excludeSemantics: true,
+                child: GestureDetector(
+                  key: const Key('fixed_infinity_field'),
+                  onTap: onTap,
+                  behavior: HitTestBehavior.opaque,
+                  child: Container(
+                    constraints: const BoxConstraints(minHeight: InfinityIcon.size),
+                    alignment: Alignment.centerLeft,
+                    padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF18181B),
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: Colors.white.withOpacity(0.12), width: 1.2),
+                    ),
+                    child: Text(
+                      hasDraft ? draftText.replaceAll('\n', ' ') : hint,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: hasDraft ? Colors.white70 : Colors.white30,
+                        fontSize: 14,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Semantics(
+              button: true,
+              label: 'Cattura un seme',
+              hint: 'Tieni premuto per scegliere la modalità',
+              child: GestureDetector(
+                key: const Key('fixed_infinity_icon'),
+                onTap: onTap,
+                onLongPressStart: (_) => onHoldStart(),
+                onLongPressMoveUpdate: (details) => onHoldMove(details.offsetFromOrigin.dy),
+                onLongPressEnd: (_) => onHoldEnd(),
+                onLongPressCancel: onHoldEnd,
+                child: InfinityIcon(key: iconKey, ring: Colors.transparent),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
