@@ -244,6 +244,16 @@ void main() {
     expect(prefs.getKeys().map((k) => '${prefs.get(k)}').join(), isNot(contains('Segreto')));
   });
 
+  test('opening the app keeps what was just typed', () async {
+    final controller = newProcess();
+    await controller.start();
+    // Before the delay that would save it anyway
+    controller.draftChanged(const CaptureDraft(text: 'Appena scritto'));
+    await controller.openApp();
+    expect(native.calls, contains('openApp'));
+    expect((await CaptureStore().load('user-1')).draft?.text, 'Appena scritto');
+  });
+
   test('a seed stored after closing is not offered again', () async {
     final controller = newProcess();
     await controller.start();

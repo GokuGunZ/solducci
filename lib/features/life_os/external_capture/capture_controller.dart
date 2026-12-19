@@ -242,7 +242,10 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     await _bridge.close();
   }
 
-  Future<void> openApp() => _bridge.openApp();
+  Future<void> openApp() async {
+    await _flushDraft();
+    await _bridge.openApp();
+  }
 
   Future<void> openEntity(LifeEntity entity) async {
     await _flushDraft();
