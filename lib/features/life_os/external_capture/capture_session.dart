@@ -23,11 +23,24 @@ class CaptureSessionException implements Exception {
   String toString() => 'CaptureSessionException(${failure.name})';
 }
 
+/// Who is capturing, as the capture controller needs it: the bubble asks the
+/// app through [CaptureSession], the app itself asks its own auth.
+abstract interface class CaptureIdentity {
+  /// Who is signed in, without any network request. Null when nobody is.
+  Future<String?> currentUserId();
+
+  /// Why the last token request failed; null after a success.
+  CaptureSessionFailure? get lastFailure;
+
+  /// Forgets what was kept in memory, e.g. because time passed with the window closed.
+  void reset();
+}
+
 /// The session as seen by the capture window.
 ///
 /// While the app is alive it asks the app for a token and never refreshes.
 /// Otherwise it refreshes the stored session itself, holding the native lock.
-class CaptureSession {
+class CaptureSession implements CaptureIdentity {
   /// Shorter than `MainSessionHost.maxLockWait`.
   static const refreshTimeout = Duration(seconds: 8);
   static const _startupPoll = Duration(milliseconds: 200);
@@ -39,7 +52,7 @@ class CaptureSession {
   Session? _ownSession;
   Future<String>? _refreshing;
 
-  /// Why the last token request failed; null after a success.
+  @override
   CaptureSessionFailure? lastFailure;
 
   CaptureSession({
@@ -50,7 +63,7 @@ class CaptureSession {
         _bridge = bridge,
         _httpClient = httpClient;
 
-  /// Who is signed in, without any network request. Null when nobody is.
+  @override
   Future<String?> currentUserId() async {
     final reply = await _bridge.mainSession(refresh: false);
     if (reply['who'] == 'main') return reply['userId'] as String?;
@@ -70,7 +83,7 @@ class CaptureSession {
     }
   }
 
-  /// Forgets what was kept in memory, e.g. because time passed with the window closed.
+  @override
   void reset() {
     _ownSession = null;
     lastFailure = null;

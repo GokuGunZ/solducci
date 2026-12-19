@@ -15,6 +15,7 @@ import 'package:solducci/core/config/supabase_config.dart';
 import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/features/life_os/external_capture/capture_app.dart';
 import 'package:solducci/features/life_os/external_capture/main_session_host.dart';
+import 'package:solducci/features/life_os/external_capture/fixed_infinity.dart';
 import 'package:solducci/core/cache/cache_manager.dart';
 import 'package:solducci/core/cache/persistent/hive_adapters.dart';
 import 'package:solducci/service/expense_service_cached.dart';
@@ -346,6 +347,16 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
       supportedLocales: const [Locale('it', 'IT'), Locale('en', 'US')],
       locale: const Locale('it', 'IT'),
       routerConfig: AppRouter.router,
+      // The bar fixed at the bottom, under every page
+      builder: (context, child) => FixedInfinityFrame(
+        navigatorKey: AppRouter.router.routerDelegate.navigatorKey,
+        routeChanges: AppRouter.router.routerDelegate,
+        currentPath: () => AppRouter.router.routerDelegate.currentConfiguration.uri.path,
+        controller: FixedInfinity.controller,
+        bridge: FixedInfinity.bridge,
+        openEntity: (id) => AppRouter.router.push('/life_os/entity/$id'),
+        child: child ?? const SizedBox.shrink(),
+      ),
     );
   }
 }

@@ -75,6 +75,9 @@ class SeedCaptureFlow extends StatefulWidget {
   /// been written, to add under it what comes to mind.
   final LifeEntity? openedEntity;
 
+  /// Outside the app: makes "(Life OS)" in the label open the app.
+  final VoidCallback? onOpenApp;
+
   const SeedCaptureFlow({
     super.key,
     required this.initialText,
@@ -99,11 +102,18 @@ class SeedCaptureFlow extends StatefulWidget {
     this.suggestionsBelow = false,
     this.focusNode,
     this.openedEntity,
+    this.onOpenApp,
   });
 
   @override
   State<SeedCaptureFlow> createState() => _SeedCaptureFlowState();
 }
+
+const _labelStyle = TextStyle(
+  color: Color(0xFF8B5CF6),
+  fontSize: 11,
+  fontWeight: FontWeight.bold,
+);
 
 class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
   late final TextEditingController _controller;
@@ -261,32 +271,55 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
   }
 
   Widget _buildHeader() {
+    final openApp = widget.onOpenApp;
+    final chip = Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: const Color(0xFF8B5CF6).withOpacity(0.18),
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: [
+          if (widget.stageBuilder == null) ...const [
+            Icon(Icons.all_inclusive_rounded, color: Color(0xFF8B5CF6), size: 14),
+            SizedBox(width: 6),
+          ],
+          if (openApp == null)
+            const Text('Cattura LifeOS', style: _labelStyle)
+          else ...const [
+            Text('Cattura ', style: _labelStyle),
+            Text(
+              '(Life OS)',
+              style: TextStyle(
+                color: Color(0xFFA78BFA),
+                fontSize: 11,
+                fontWeight: FontWeight.bold,
+                decoration: TextDecoration.underline,
+                decorationColor: Color(0xFFA78BFA),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-          decoration: BoxDecoration(
-            color: const Color(0xFF8B5CF6).withOpacity(0.18),
-            borderRadius: BorderRadius.circular(10),
+        if (openApp == null)
+          chip
+        else
+          // The whole label opens the app: the words alone are too small a target.
+          Semantics(
+            button: true,
+            label: 'Apri Life OS',
+            excludeSemantics: true,
+            child: GestureDetector(
+              key: const Key('open_app_link'),
+              behavior: HitTestBehavior.opaque,
+              onTap: openApp,
+              child: Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: chip),
+            ),
           ),
-          child: Row(
-            children: [
-              if (widget.stageBuilder == null) ...const [
-                Icon(Icons.all_inclusive_rounded, color: Color(0xFF8B5CF6), size: 14),
-                SizedBox(width: 6),
-              ],
-              const Text(
-                'Cattura LifeOS',
-                style: TextStyle(
-                  color: Color(0xFF8B5CF6),
-                  fontSize: 11,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-            ],
-          ),
-        ),
         if (widget.destination != null) ...[
           const SizedBox(width: 8),
           Expanded(
