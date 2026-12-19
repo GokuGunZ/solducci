@@ -160,6 +160,30 @@ Map<String, double>? editedSplitData({
 bool customSharesMatchTotal(Iterable<double> shares, double total) =>
     shares.fold<int>(0, (sum, share) => sum + _cents(share)) == _cents(total);
 
+/// Come è divisa la spesa, per il riquadro delle quote.
+@visibleForTesting
+String splitMethodLabel(SplitType? type) {
+  switch (type ?? SplitType.equal) {
+    case SplitType.equal:
+      return 'Divisione Equa';
+    case SplitType.custom:
+      return 'Quote Personalizzate';
+    case SplitType.lend:
+      return 'Prestito: rimborsano gli altri';
+    case SplitType.offer:
+      return 'Offerto interamente';
+  }
+}
+
+/// Riga sotto il nome di chi ha pagato.
+@visibleForTesting
+String payerSummary(Expense expense) {
+  if (expense.groupId == null) return 'Spesa addebitata sul tuo profilo personale';
+  final total = '€${expense.amount.toStringAsFixed(2)}';
+  if (expense.splitType == SplitType.offer) return 'Ha offerto l\'intero importo di $total';
+  return 'Ha anticipato l\'intero importo di $total';
+}
+
 class ExpenseDetailView extends StatefulWidget {
   final int expenseId;
   final Expense? initialExpense;
@@ -691,9 +715,7 @@ class _ExpenseDetailViewState extends State<ExpenseDetailView> {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      isGroup
-                          ? 'Ha anticipato l\'intero importo di €${expense.amount.toStringAsFixed(2)}'
-                          : 'Spesa addebitata sul tuo profilo personale',
+                      payerSummary(expense),
                       style: const TextStyle(
                         color: Colors.white60,
                         fontSize: 12,
@@ -723,12 +745,7 @@ class _ExpenseDetailViewState extends State<ExpenseDetailView> {
   }
 
   Widget _buildSplitsCard(Expense expense) {
-    String splitMethodLabel = 'Divisione Equa';
-    if (expense.splitType == SplitType.custom) {
-      splitMethodLabel = 'Quote Personalizzate';
-    } else if (expense.splitType == SplitType.offer) {
-      splitMethodLabel = 'Offerto interamente';
-    }
+    final methodLabel = splitMethodLabel(expense.splitType);
 
     return Container(
       padding: const EdgeInsets.all(18),
@@ -765,7 +782,7 @@ class _ExpenseDetailViewState extends State<ExpenseDetailView> {
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
-                  splitMethodLabel,
+                  methodLabel,
                   style: const TextStyle(
                     color: Color(0xFF34D399),
                     fontSize: 11,
@@ -1387,43 +1404,43 @@ class _EditExpenseSheetState extends State<_EditExpenseSheet> {
                 style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600),
               ),
               const SizedBox(height: 10),
-              Row(
+              Wrap(
+                spacing: 10,
+                runSpacing: 8,
                 children: [
-                  ChoiceChip(
-                    label: const Text('Equamente'),
-                    selected: _splitType == SplitType.equal,
-                    onSelected: (val) {
-                      if (val) setState(() => _splitType = SplitType.equal);
-                    },
-                    selectedColor: const Color(0xFF8B5CF6).withOpacity(0.3),
-                    backgroundColor: Colors.white.withOpacity(0.05),
-                    labelStyle: TextStyle(
-                      color: _splitType == SplitType.equal ? const Color(0xFFA78BFA) : Colors.white70,
-                      fontWeight: _splitType == SplitType.equal ? FontWeight.bold : FontWeight.normal,
+                  for (final option in const [
+                    (SplitType.equal, 'Equamente'),
+                    (SplitType.custom, 'Personalizzata'),
+                    (SplitType.lend, 'Presta'),
+                    (SplitType.offer, 'Offri'),
+                  ])
+                    ChoiceChip(
+                      label: Text(option.$2),
+                      selected: _splitType == option.$1,
+                      onSelected: (val) {
+                        if (val) setState(() => _splitType = option.$1);
+                      },
+                      selectedColor: const Color(0xFF8B5CF6).withOpacity(0.3),
+                      backgroundColor: Colors.white.withOpacity(0.05),
+                      labelStyle: TextStyle(
+                        color: _splitType == option.$1 ? const Color(0xFFA78BFA) : Colors.white70,
+                        fontWeight: _splitType == option.$1 ? FontWeight.bold : FontWeight.normal,
+                      ),
+                      side: BorderSide(
+                        color: _splitType == option.$1 ? const Color(0xFF8B5CF6) : Colors.white10,
+                      ),
                     ),
-                    side: BorderSide(
-                      color: _splitType == SplitType.equal ? const Color(0xFF8B5CF6) : Colors.white10,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  ChoiceChip(
-                    label: const Text('Personalizzata'),
-                    selected: _splitType == SplitType.custom,
-                    onSelected: (val) {
-                      if (val) setState(() => _splitType = SplitType.custom);
-                    },
-                    selectedColor: const Color(0xFF8B5CF6).withOpacity(0.3),
-                    backgroundColor: Colors.white.withOpacity(0.05),
-                    labelStyle: TextStyle(
-                      color: _splitType == SplitType.custom ? const Color(0xFFA78BFA) : Colors.white70,
-                      fontWeight: _splitType == SplitType.custom ? FontWeight.bold : FontWeight.normal,
-                    ),
-                    side: BorderSide(
-                      color: _splitType == SplitType.custom ? const Color(0xFF8B5CF6) : Colors.white10,
-                    ),
-                  ),
                 ],
               ),
+              if (_splitType == SplitType.lend || _splitType == SplitType.offer) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _splitType == SplitType.lend
+                      ? 'Chi ha pagato anticipa per tutti gli altri membri, che lo rimborsano in parti uguali.'
+                      : 'Chi ha pagato offre la spesa: nessun rimborso.',
+                  style: const TextStyle(color: Colors.white60, fontSize: 12),
+                ),
+              ],
               const SizedBox(height: 12),
 
               // Partecipanti / Quote

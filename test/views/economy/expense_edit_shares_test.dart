@@ -139,4 +139,38 @@ void main() {
     });
   });
 
+  group('Presta e Offri', () {
+    test('il foglio parte dal tipo della spesa e salvando lo tiene', () {
+      for (final type in [SplitType.lend, SplitType.offer]) {
+        final original = expense(type: type);
+        final start = editSplitStart(expense: original, members: members, storedSplits: const []);
+        expect(start.type, type);
+        final data = editedSplitData(
+          original: original,
+          start: start,
+          type: start.type,
+          amount: 10.0,
+          paidBy: a,
+          memberIds: memberIds,
+          included: {a, b, c},
+          customShares: const {},
+        );
+        final saved = original.copyWith(splitType: start.type, splitData: data);
+        expect(saved.splitType, type);
+        expect(ExpenseSplitRules.needsSplitRecalculation(original, saved), isFalse);
+      }
+    });
+
+    test('nel dettaglio una spesa Presta non è «Divisione Equa»', () {
+      expect(splitMethodLabel(SplitType.lend), isNot('Divisione Equa'));
+      expect(splitMethodLabel(SplitType.equal), 'Divisione Equa');
+      expect(splitMethodLabel(null), 'Divisione Equa');
+    });
+
+    test('per Offri il pagatore non «Ha anticipato»', () {
+      expect(payerSummary(expense(type: SplitType.offer)), isNot(contains('anticipato')));
+      expect(payerSummary(expense(type: SplitType.offer)), contains('offerto'));
+      expect(payerSummary(expense()), contains('anticipato'));
+    });
+  });
 }
