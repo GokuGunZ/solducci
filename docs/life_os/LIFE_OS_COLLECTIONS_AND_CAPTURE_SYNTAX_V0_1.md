@@ -306,3 +306,4 @@ Idee approvate come direzione ma rimandate:
 - Domanda 3: la vista in linea include i semi (si possono nascondere) e mostra il percorso.
 - Domande 4 e 5: schema e tipo di collezione vivono nei metadati della collezione.
 - Casa unica: garantita dal codice (`CollectionService`), nessun vincolo nel database per ora.
+- Domanda 7 (provvisoria, fase 3): dizionario degli alias di `#` fisso nel codice (`TagResolver`), con la sola scala Priorità (Bassa, Media, Alta, Importante, Urgente); le etichette libere finiscono nella proprietà `labels` ("Etichette").

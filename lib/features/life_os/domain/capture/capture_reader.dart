@@ -268,6 +268,49 @@ class CaptureReader {
     );
   }
 
+  /// [text] as it should be stored once its tags are applied: header and
+  /// title tags taken out, lines made only of tags dropped. Tags inside body
+  /// sentences stay. Everything else is kept as written.
+  static String withoutTags(String text) {
+    final tags = read(text).tags;
+    if (tags.isEmpty) return text;
+    final out = <String>[];
+    var offset = 0;
+    for (final rawLine in text.split('\n')) {
+      final lineStart = offset;
+      final lineEnd = offset + rawLine.length;
+      offset = lineEnd + 1;
+      final inLine = tags.where((t) => t.start >= lineStart && t.end <= lineEnd).toList()
+        ..sort((a, b) => a.start.compareTo(b.start));
+      if (inLine.isEmpty) {
+        out.add(rawLine);
+        continue;
+      }
+      String cut(Iterable<CaptureTag> removed) {
+        final buffer = StringBuffer();
+        var i = 0;
+        for (final t in removed) {
+          buffer.write(rawLine.substring(i, t.start - lineStart));
+          i = t.end - lineStart;
+        }
+        buffer.write(rawLine.substring(i));
+        return buffer.toString();
+      }
+
+      if (cut(inLine).trim().isEmpty) continue; // only tags
+      final removable = inLine.where((t) => t.scope != CaptureScope.body);
+      if (removable.isEmpty) {
+        out.add(rawLine);
+        continue;
+      }
+      final cr = rawLine.endsWith('\r');
+      var kept = cut(removable).replaceAll(RegExp(r'[ \t]{2,}'), ' ').trimRight();
+      if (cr && !kept.endsWith('\r')) kept = '$kept\r';
+      out.add(kept);
+    }
+    return out.join('\n');
+  }
+
   static bool _startsWithSymbol(String line) {
     final trimmed = line.trimLeft();
     final start = line.length - trimmed.length;
@@ -352,6 +395,15 @@ class CaptureReader {
     if (line[from] == '"') {
       final close = line.indexOf('"', from + 1);
       final end = close == -1 ? line.length : close + 1;
+      // `#"Città natale":Roma`: a quoted key followed by a value.
+      if (close != -1 && end + 1 < line.length && line[end] == ':' && !_isSpace(line[end + 1])) {
+        final rest = _readValue(line, end + 1);
+        return (
+          value: '${line.substring(from, end)}:${rest.value}',
+          end: rest.end,
+          quoted: false,
+        );
+      }
       final inner = line.substring(from + 1, close == -1 ? line.length : close);
       return (value: inner.trim(), end: end, quoted: true);
     }

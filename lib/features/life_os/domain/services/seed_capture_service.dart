@@ -1,5 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:solducci/core/logging/app_logger.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_reader.dart';
+import 'package:solducci/features/life_os/domain/capture/tag_resolver.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
@@ -96,7 +98,7 @@ class SeedCaptureService {
     final LifeEntity seed;
     try {
       seed = await ensureEntity(
-        LifeEntity(
+        withTags(LifeEntity(
           id: draft.seedId,
           userId: draft.userId,
           groupId: draft.groupId,
@@ -107,7 +109,7 @@ class SeedCaptureService {
           currentMode: OperationMode.exploration,
           createdAt: now,
           updatedAt: now,
-        ),
+        )),
         verifyFirst: isRetry,
       );
     } catch (e) {
@@ -121,6 +123,18 @@ class SeedCaptureService {
       failedMentions: links.failed,
       updatedParents: links.updatedParents,
     );
+  }
+
+  /// [entity] with the `#tags` of its title applied (state, posture,
+  /// properties, labels) and taken out of the title. A title made only of
+  /// tags is kept as written, so nothing typed is lost.
+  static LifeEntity withTags(LifeEntity entity, {List<PropertyTemplate> templates = const []}) {
+    final reading = CaptureReader.read(entity.title);
+    if (reading.tags.isEmpty) return entity;
+    final title = CaptureReader.withoutTags(entity.title).trim();
+    if (title.isEmpty) return entity;
+    final resolution = TagResolver(templates: templates).resolve(reading.tags);
+    return resolution.applyTo(entity.copyWith(title: title));
   }
 
   /// Links [seed] to each mention and, for "figlio di" links, appends it to the
