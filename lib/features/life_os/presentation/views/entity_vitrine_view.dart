@@ -8,7 +8,7 @@ import 'package:solducci/features/life_os/domain/services/user_property_pack_ser
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_cubit.dart';
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_action_dialogs.dart';
-import 'package:solducci/features/life_os/presentation/widgets/entity_collections_section.dart';
+import 'package:solducci/features/life_os/presentation/widgets/entity_lists_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connection_capture_sheet.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connections_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_copy_modal.dart';
@@ -211,7 +211,7 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
             ? getIt<UserPropertyPackService>().getCachedTemplatesForRole(entity.semanticRole)
             : RolePropertyPacks.getSuggestionsForRole(entity.semanticRole);
         final suggestedTemplates = templateList
-            .where((t) => !t.isCollection && !entity.properties.any((p) => p.key == t.key))
+            .where((t) => !t.isList && !entity.properties.any((p) => p.key == t.key))
             .toList();
 
         final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
@@ -387,7 +387,7 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                             const SizedBox(height: 10),
 
                             // Special Collection Connections (e.g. "Idee")
-                            EntityCollectionsSection(
+                            EntityListsSection(
                               connections: state.nonHierarchicalConnections,
                               roleTemplates: templateList,
                               onAddToCollection: (optionId) => _handleAddConnection(
@@ -402,9 +402,9 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                             // Base Property: Bilateral Connections (hidden when empty)
                             EntityConnectionsPropertyRow(
                               connections: state.nonHierarchicalConnections
-                                  .where((c) => !EntityCollectionsSection.isCollectionConnection(
+                                  .where((c) => !EntityListsSection.isListConnection(
                                         c,
-                                        {for (final t in templateList) if (t.isCollection) t.key},
+                                        {for (final t in templateList) if (t.isList) t.key},
                                       ))
                                   .toList(),
                               onAddConnection: () => _handleAddConnection(context, entity, state),

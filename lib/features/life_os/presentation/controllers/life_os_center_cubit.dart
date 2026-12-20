@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/services/hierarchy_index.dart';
 import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -15,6 +16,10 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
   final String? _injectedUserId;
   final _uuid = const Uuid();
   SeedDraft? _lastFailedDraft;
+
+  /// Every `partOf` edge among the loaded entities; the source of the parent
+  /// maps in the state.
+  HierarchyIndex _hierarchy = HierarchyIndex.empty;
 
   LifeOsCenterCubit({
     required LifeEntityRepository entityRepository,
@@ -153,20 +158,23 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
     return groups;
   }
 
-  ({Map<String, List<LifeEntity>> directChildren, Map<String, int> grandchildCounts})
-      _buildChildrenMaps(
+  /// A child with several parents is listed under each of them.
+  static ({Map<String, List<LifeEntity>> directChildren, Map<String, int> grandchildCounts})
+      buildChildrenMaps(
     List<LifeEntity> seeds,
     List<LifeEntity> activeEntities,
-    Map<String, String> childToParent,
+    HierarchyIndex hierarchy,
   ) {
     final all = <LifeEntity>[...activeEntities, ...seeds];
     final byId = {for (final e in all) e.id: e};
     final direct = <String, List<LifeEntity>>{};
-    for (final entry in childToParent.entries) {
+    for (final entry in hierarchy.allParents.entries) {
       final child = byId[entry.key];
-      final parentId = entry.value;
-      if (child != null && parentId != child.id && byId.containsKey(parentId)) {
-        direct.putIfAbsent(parentId, () => []).add(child);
+      if (child == null) continue;
+      for (final parentId in entry.value) {
+        if (parentId != child.id && byId.containsKey(parentId)) {
+          direct.putIfAbsent(parentId, () => []).add(child);
+        }
       }
     }
     for (final list in direct.values) {
@@ -176,6 +184,33 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
       for (final entry in direct.entries) entry.key: entry.value.length,
     };
     return (directChildren: direct, grandchildCounts: grandCounts);
+  }
+
+  /// The state fields that follow from [hierarchy] and the given lists.
+  LifeOsCenterState _withHierarchy(
+    LifeOsCenterState base,
+    HierarchyIndex hierarchy,
+    List<LifeEntity> seeds,
+    List<LifeEntity> activeEntities,
+  ) {
+    _hierarchy = hierarchy;
+    final primary = hierarchy.primaryParents;
+    final childrenMaps = buildChildrenMaps(seeds, activeEntities, hierarchy);
+    return base.copyWith(
+      seeds: seeds,
+      activeEntities: activeEntities,
+      favoriteEntities: _extractFavorites(seeds, activeEntities),
+      recentSeedGroups: buildRecentSeedGroups(
+        seeds: seeds,
+        activeEntities: activeEntities,
+        childToParentMap: primary,
+      ),
+      childToParentMap: primary,
+      childToParentsMap: hierarchy.allParents,
+      cyclicEntityIds: hierarchy.cyclicIds,
+      directChildrenMap: childrenMaps.directChildren,
+      grandchildCountsMap: childrenMaps.grandchildCounts,
+    );
   }
 
   List<LifeEntity> _extractFavorites(List<LifeEntity> seeds, List<LifeEntity> activeEntities) {
@@ -210,41 +245,27 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
           .toList()
         ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 
-      final Map<String, String> childToParent = {};
+      // Parents of every loaded entity: a partial map would make an entity
+      // look parentless and put it among the roots by mistake.
+      var hierarchy = HierarchyIndex.empty;
       if (_relationRepository != null && (seeds.isNotEmpty || active.isNotEmpty)) {
         try {
           final sourceIds = <String>{
-            ...seeds.take(40).map((s) => s.id),
-            ...active.take(40).map((a) => a.id),
+            ...seeds.map((s) => s.id),
+            ...active.map((a) => a.id),
           }.toList();
           final rels = await _relationRepository.getRelationsForSources(sourceIds);
-          for (final rel in rels) {
-            if (rel.relationType == RelationType.partOf && rel.targetType == TargetType.entity) {
-              childToParent.putIfAbsent(rel.sourceId, () => rel.targetId);
-            }
-          }
+          hierarchy = HierarchyIndex.fromRelations(rels);
         } catch (_) {
           // Graceful fallback to flat seed view if relation query fails
         }
       }
 
-      final groups = buildRecentSeedGroups(
-        seeds: seeds,
-        activeEntities: active,
-        childToParentMap: childToParent,
-      );
-      final favorites = _extractFavorites(seeds, active);
-      final childrenMaps = _buildChildrenMaps(seeds, active, childToParent);
-
-      emit(state.copyWith(
-        status: LifeOsCenterStatus.success,
-        seeds: seeds,
-        activeEntities: active,
-        favoriteEntities: favorites,
-        recentSeedGroups: groups,
-        childToParentMap: childToParent,
-        directChildrenMap: childrenMaps.directChildren,
-        grandchildCountsMap: childrenMaps.grandchildCounts,
+      emit(_withHierarchy(
+        state.copyWith(status: LifeOsCenterStatus.success),
+        hierarchy,
+        seeds,
+        active,
       ));
     } catch (e) {
       emit(state.copyWith(
@@ -334,31 +355,24 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
         if (s.id != seed.id) latest(s),
     ];
     final updatedActiveEntities = state.activeEntities.map(latest).toList();
-    final updatedChildToParent = {
-      ...state.childToParentMap,
-      if (_relationRepository != null)
-        for (final m in draft.mentions)
-          if (m.relationType == RelationType.partOf && !result.failedMentions.contains(m))
-            seed.id: m.entityId,
-    };
-    final childrenMaps =
-        _buildChildrenMaps(updatedSeeds, updatedActiveEntities, updatedChildToParent);
+    var hierarchy = _hierarchy;
+    if (_relationRepository != null) {
+      for (final m in draft.mentions) {
+        if (m.relationType == RelationType.partOf && !result.failedMentions.contains(m)) {
+          hierarchy = hierarchy.withAddedParent(seed.id, m.entityId);
+        }
+      }
+    }
 
-    emit(state.copyWith(
-      isCapturing: false,
-      seeds: updatedSeeds,
-      activeEntities: updatedActiveEntities,
-      favoriteEntities: _extractFavorites(updatedSeeds, updatedActiveEntities),
-      recentSeedGroups: buildRecentSeedGroups(
-        seeds: updatedSeeds,
-        activeEntities: updatedActiveEntities,
-        childToParentMap: updatedChildToParent,
+    emit(_withHierarchy(
+      state.copyWith(
+        isCapturing: false,
+        captureError: () => null,
+        lastFailedCaptureTitle: () => null,
       ),
-      childToParentMap: updatedChildToParent,
-      directChildrenMap: childrenMaps.directChildren,
-      grandchildCountsMap: childrenMaps.grandchildCounts,
-      captureError: () => null,
-      lastFailedCaptureTitle: () => null,
+      hierarchy,
+      updatedSeeds,
+      updatedActiveEntities,
     ));
     return result;
   }
@@ -383,21 +397,7 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
     }
 
     if (changed) {
-      final groups = buildRecentSeedGroups(
-        seeds: updatedSeeds,
-        activeEntities: updatedActive,
-        childToParentMap: state.childToParentMap,
-      );
-      final favorites = _extractFavorites(updatedSeeds, updatedActive);
-      final childrenMaps = _buildChildrenMaps(updatedSeeds, updatedActive, state.childToParentMap);
-      emit(state.copyWith(
-        seeds: updatedSeeds,
-        activeEntities: updatedActive,
-        favoriteEntities: favorites,
-        recentSeedGroups: groups,
-        directChildrenMap: childrenMaps.directChildren,
-        grandchildCountsMap: childrenMaps.grandchildCounts,
-      ));
+      emit(_withHierarchy(state, _hierarchy, updatedSeeds, updatedActive));
     }
   }
 
@@ -406,27 +406,11 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
     final updatedSeeds = state.seeds.any((s) => s.id == newSeed.id)
         ? state.seeds
         : [newSeed, ...state.seeds];
-    final updatedChildToParent = Map<String, String>.from(state.childToParentMap);
-    if (parentId != null && parentId.isNotEmpty) {
-      updatedChildToParent[newSeed.id] = parentId;
-    }
+    final hierarchy = parentId != null && parentId.isNotEmpty
+        ? _hierarchy.withAddedParent(newSeed.id, parentId)
+        : _hierarchy;
 
-    final groups = buildRecentSeedGroups(
-      seeds: updatedSeeds,
-      activeEntities: state.activeEntities,
-      childToParentMap: updatedChildToParent,
-    );
-    final favorites = _extractFavorites(updatedSeeds, state.activeEntities);
-    final childrenMaps = _buildChildrenMaps(updatedSeeds, state.activeEntities, updatedChildToParent);
-
-    emit(state.copyWith(
-      seeds: updatedSeeds,
-      favoriteEntities: favorites,
-      recentSeedGroups: groups,
-      childToParentMap: updatedChildToParent,
-      directChildrenMap: childrenMaps.directChildren,
-      grandchildCountsMap: childrenMaps.grandchildCounts,
-    ));
+    emit(_withHierarchy(state, hierarchy, updatedSeeds, state.activeEntities));
   }
 
   /// Toggles favorite status for an entity directly from LifeOS Center lists.
@@ -480,27 +464,7 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
   void _removeFromLocalState(String entityId) {
     final updatedSeeds = state.seeds.where((s) => s.id != entityId).toList();
     final updatedActive = state.activeEntities.where((e) => e.id != entityId).toList();
-    final updatedMap = Map<String, String>.from(state.childToParentMap)
-      ..remove(entityId)
-      ..removeWhere((_, parentId) => parentId == entityId);
-
-    final groups = buildRecentSeedGroups(
-      seeds: updatedSeeds,
-      activeEntities: updatedActive,
-      childToParentMap: updatedMap,
-    );
-    final favorites = _extractFavorites(updatedSeeds, updatedActive);
-    final childrenMaps = _buildChildrenMaps(updatedSeeds, updatedActive, updatedMap);
-
-    emit(state.copyWith(
-      seeds: updatedSeeds,
-      activeEntities: updatedActive,
-      favoriteEntities: favorites,
-      recentSeedGroups: groups,
-      childToParentMap: updatedMap,
-      directChildrenMap: childrenMaps.directChildren,
-      grandchildCountsMap: childrenMaps.grandchildCounts,
-    ));
+    emit(_withHierarchy(state, _hierarchy.without(entityId), updatedSeeds, updatedActive));
   }
 
   /// Moves [dragged] inside [targetParent] via drag-and-drop reparenting.
@@ -511,6 +475,11 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
   }) async {
     if (_relationRepository == null) {
       return const ReparentResult.error('Servizio relazioni non disponibile.');
+    }
+
+    if (dragged.id != targetParent.id &&
+        _hierarchy.wouldCreateCycle(childId: dragged.id, parentId: targetParent.id)) {
+      return const ReparentResult.error('Impossibile spostare un genitore dentro un proprio figlio.');
     }
 
     final hierarchyService = ProjectHierarchyService(
@@ -527,20 +496,12 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
       if (!result.success) return result;
 
       // Immediately update local parent map and rebuild recent seed groups & children maps
-      final updatedMap = Map<String, String>.from(state.childToParentMap)
-        ..[dragged.id] = targetParent.id;
-      final updatedGroups = buildRecentSeedGroups(
-        seeds: state.seeds,
-        activeEntities: state.activeEntities,
-        childToParentMap: updatedMap,
-      );
-      final childrenMaps = _buildChildrenMaps(state.seeds, state.activeEntities, updatedMap);
-
-      emit(state.copyWith(
-        childToParentMap: updatedMap,
-        recentSeedGroups: updatedGroups,
-        directChildrenMap: childrenMaps.directChildren,
-        grandchildCountsMap: childrenMaps.grandchildCounts,
+      // Moving replaces every old parent (see reparentNodeWithBlockSync).
+      emit(_withHierarchy(
+        state,
+        _hierarchy.withParents(dragged.id, [targetParent.id]),
+        state.seeds,
+        state.activeEntities,
       ));
 
       // Background sync to keep blocks/timestamps consistent

@@ -2,6 +2,7 @@ import 'package:equatable/equatable.dart';
 import 'package:solducci/core/logging/app_logger.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
 import 'package:uuid/uuid.dart';
 
 /// Everything needed to create one seed.
@@ -124,17 +125,31 @@ class SeedCaptureService {
 
   /// Links [seed] to each mention and, for "figlio di" links, appends it to the
   /// parent's living blocks. One failing link does not stop the others.
+  ///
+  /// With [guardCycles] (for a [seed] that may already have children) a
+  /// "figlio di" link that would make [seed] its own ancestor is stored as a
+  /// simple link instead.
   Future<({List<SeedMention> failed, List<LifeEntity> updatedParents})> linkMentions(
     LifeEntity seed,
     List<SeedMention> mentions, {
     bool verifyFirst = false,
+    bool guardCycles = false,
   }) async {
     final failed = <SeedMention>[];
     final updatedParents = <LifeEntity>[];
-    if (_relations == null) return (failed: failed, updatedParents: updatedParents);
+    final relations = _relations;
+    if (relations == null) return (failed: failed, updatedParents: updatedParents);
 
-    for (final mention in mentions) {
+    for (final original in mentions) {
+      var mention = original;
       try {
+        if (guardCycles && mention.relationType == RelationType.partOf) {
+          final cycle = await ProjectHierarchyService(
+            entityRepository: _entities,
+            relationRepository: relations,
+          ).wouldCreateCycle(childId: seed.id, parentId: mention.entityId);
+          if (cycle) mention = mention.copyWith(relationType: RelationType.relatesTo);
+        }
         await ensureRelation(
           relationForMention(seed, mention),
           verifyFirst: verifyFirst,
@@ -145,7 +160,7 @@ class SeedCaptureService {
         }
       } catch (e, stackTrace) {
         AppLogger.error('Seed link not stored', e, stackTrace);
-        failed.add(mention);
+        failed.add(original);
       }
     }
     return (failed: failed, updatedParents: updatedParents);

@@ -56,8 +56,8 @@ class _CustomizeLifeOsViewState extends State<CustomizeLifeOsView> {
         return 'Numero';
       case PropertyType.url:
         return 'Link URL';
-      case PropertyType.collection:
-        return 'Collezione entità';
+      case PropertyType.list:
+        return 'Lista di entità';
     }
   }
 
@@ -119,7 +119,7 @@ class _CustomizeLifeOsViewState extends State<CustomizeLifeOsView> {
                             if (val != null) {
                               setDialogState(() {
                                 selectedType = val;
-                                if (val != PropertyType.collection) {
+                                if (val != PropertyType.list) {
                                   selectedTargetRole = null;
                                 }
                               });
@@ -129,7 +129,7 @@ class _CustomizeLifeOsViewState extends State<CustomizeLifeOsView> {
                       ),
                     ],
                   ),
-                  if (selectedType == PropertyType.collection) ...[
+                  if (selectedType == PropertyType.list) ...[
                     const SizedBox(height: 10),
                     Row(
                       children: [
@@ -372,8 +372,8 @@ class _CustomizeLifeOsViewState extends State<CustomizeLifeOsView> {
                                 style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
                               ),
                               subtitle: Text(
-                                template.isCollection
-                                    ? 'Collezione (${template.targetRole != null ? _roleLabel(template.targetRole!) : "Qualsiasi"}) • key: ${template.key}'
+                                template.isList
+                                    ? 'Lista (${template.targetRole != null ? _roleLabel(template.targetRole!) : "Qualsiasi"}) • key: ${template.key}'
                                     : 'Tipo: ${_typeLabel(template.defaultType)} • key: ${template.key}',
                                 style: const TextStyle(color: Colors.white38, fontSize: 11),
                               ),

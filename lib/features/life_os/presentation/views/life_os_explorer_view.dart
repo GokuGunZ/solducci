@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/services/hierarchy_index.dart';
 import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_action_dialogs.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_entity_tile.dart';
@@ -85,17 +86,13 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
 
     try {
       final items = await _entityRepository.getEntities();
-      final Map<String, String> parentMap = {};
+      Map<String, String> parentMap = {};
       if (_relationRepository != null && items.isNotEmpty) {
         try {
           final rels = await _relationRepository!.getRelationsForSources(
             items.map((e) => e.id).toList(),
           );
-          for (final rel in rels) {
-            if (rel.relationType == RelationType.partOf && rel.targetType == TargetType.entity) {
-              parentMap.putIfAbsent(rel.sourceId, () => rel.targetId);
-            }
-          }
+          parentMap = HierarchyIndex.fromRelations(rels).primaryParents;
         } catch (_) {}
       }
 

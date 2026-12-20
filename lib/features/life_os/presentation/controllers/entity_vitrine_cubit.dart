@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import 'entity_vitrine_state.dart';
@@ -592,6 +593,20 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
     emit(state.copyWith(isSaving: true, errorMessage: () => null));
     try {
       final isChild = relationType == RelationType.partOf;
+      if (isChild) {
+        final cycle = await ProjectHierarchyService(
+          entityRepository: _entityRepository,
+          relationRepository: _relationRepository,
+        ).wouldCreateCycle(childId: targetEntity.id, parentId: entityId);
+        if (cycle) {
+          emit(state.copyWith(
+            isSaving: false,
+            errorMessage: () =>
+                '"${targetEntity.title}" contiene già questa entità: non può diventarne figlio.',
+          ));
+          return false;
+        }
+      }
       final rel = EntityRelation(
         id: _uuid.v4(),
         userId: userId,

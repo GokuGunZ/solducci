@@ -2,7 +2,31 @@ import 'package:equatable/equatable.dart';
 import 'package:solducci/features/life_os/domain/models/enums.dart';
 
 /// Data type of an EntityProperty.
-enum PropertyType { text, date, number, url, collection }
+///
+/// [list] is a list of linked entities (e.g. "Idee" on a project). It used to
+/// be called `collection`, a name now taken by LifeOS Collections; stored data
+/// keeps the old spelling (see [wireName]).
+enum PropertyType {
+  text,
+  date,
+  number,
+  url,
+  list;
+
+  /// The spelling stored in JSON. [list] is still written as `collection`
+  /// so that installed app versions, which share the same database, keep
+  /// reading it; switch to `list` once they are all updated.
+  String get wireName => this == PropertyType.list ? 'collection' : name;
+
+  /// Reads both the stored spelling and the current name; unknown → [text].
+  static PropertyType fromWire(Object? value) {
+    if (value == 'collection') return PropertyType.list;
+    return PropertyType.values.firstWhere(
+      (t) => t.name == value,
+      orElse: () => PropertyType.text,
+    );
+  }
+}
 
 /// Pure domain representation of a progressive property attached to a [LifeEntity].
 class EntityProperty extends Equatable {
@@ -61,7 +85,7 @@ class EntityProperty extends Equatable {
         return d != null ? d.toIso8601String() : value.toString();
       case PropertyType.text:
       case PropertyType.url:
-      case PropertyType.collection:
+      case PropertyType.list:
         return value.toString();
     }
   }
@@ -70,14 +94,11 @@ class EntityProperty extends Equatable {
         'key': key.trim(),
         'label': label,
         'value': canonicalJsonValue,
-        'type': type.name,
+        'type': type.wireName,
       };
 
   factory EntityProperty.fromJson(Map<String, dynamic> json) {
-    final type = PropertyType.values.firstWhere(
-      (t) => t.name == json['type'],
-      orElse: () => PropertyType.text,
-    );
+    final type = PropertyType.fromWire(json['type']);
     final rawVal = json['value'];
     Object typedVal;
     switch (type) {
@@ -102,7 +123,7 @@ class EntityProperty extends Equatable {
         break;
       case PropertyType.text:
       case PropertyType.url:
-      case PropertyType.collection:
+      case PropertyType.list:
         typedVal = rawVal?.toString() ?? '';
         break;
     }
@@ -126,7 +147,7 @@ class PropertyTemplate extends Equatable {
   final String placeholder;
   final PropertyType defaultType;
 
-  /// Optional target [SemanticRole] when [defaultType] is [PropertyType.collection]
+  /// Optional target [SemanticRole] when [defaultType] is [PropertyType.list]
   /// (e.g. "Idee" collection on a Project targets [SemanticRole.idea]).
   final SemanticRole? targetRole;
 
@@ -138,13 +159,13 @@ class PropertyTemplate extends Equatable {
     this.targetRole,
   });
 
-  bool get isCollection => defaultType == PropertyType.collection;
+  bool get isList => defaultType == PropertyType.list;
 
   Map<String, dynamic> toJson() => {
         'key': key,
         'label': label,
         'placeholder': placeholder,
-        'type': defaultType.name,
+        'type': defaultType.wireName,
         if (targetRole != null) 'target_role': targetRole!.name,
       };
 
@@ -154,10 +175,7 @@ class PropertyTemplate extends Equatable {
       key: json['key'] as String? ?? '',
       label: json['label'] as String? ?? '',
       placeholder: json['placeholder'] as String? ?? '',
-      defaultType: PropertyType.values.firstWhere(
-        (t) => t.name == json['type'],
-        orElse: () => PropertyType.text,
-      ),
+      defaultType: PropertyType.fromWire(json['type']),
       targetRole: rawRole != null && rawRole.isNotEmpty
           ? SemanticRole.fromString(rawRole)
           : null,
@@ -193,8 +211,8 @@ class RolePropertyPacks {
           PropertyTemplate(
             key: 'ideas',
             label: 'Idee',
-            placeholder: 'Collezione di idee collegate',
-            defaultType: PropertyType.collection,
+            placeholder: 'Lista di idee collegate',
+            defaultType: PropertyType.list,
             targetRole: SemanticRole.idea,
           ),
         ];

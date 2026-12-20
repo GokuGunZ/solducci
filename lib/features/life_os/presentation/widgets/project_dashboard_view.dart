@@ -4,7 +4,7 @@ import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/models/project_scope_context.dart';
 import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
-import 'package:solducci/features/life_os/presentation/widgets/entity_collections_section.dart';
+import 'package:solducci/features/life_os/presentation/widgets/entity_lists_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connections_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_genealogy_hero.dart';
 import 'package:solducci/features/life_os/presentation/widgets/living_block_card.dart';
@@ -196,7 +196,7 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
               ],
 
               // 1b. Special Collections (e.g. "Idee") & non-hierarchical Connections
-              EntityCollectionsSection(
+              EntityListsSection(
                 connections: widget.connections,
                 roleTemplates: widget.roleTemplates,
                 onAddToCollection: widget.onAddToCollection,
@@ -204,9 +204,9 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
               ),
               EntityConnectionsPropertyRow(
                 connections: widget.connections
-                    .where((c) => !EntityCollectionsSection.isCollectionConnection(
+                    .where((c) => !EntityListsSection.isListConnection(
                           c,
-                          {for (final t in widget.roleTemplates) if (t.isCollection) t.key},
+                          {for (final t in widget.roleTemplates) if (t.isList) t.key},
                         ))
                     .toList(),
                 onAddConnection: widget.onAddConnection,
