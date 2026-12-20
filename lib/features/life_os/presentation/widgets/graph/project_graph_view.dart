@@ -738,6 +738,7 @@ class ProjectGraphViewState extends State<ProjectGraphView> {
       SemanticRole.practice => 'Pratiche',
       SemanticRole.project => 'Progetti',
       SemanticRole.entity => 'Entità',
+      SemanticRole.collection => 'Collezioni',
     };
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),

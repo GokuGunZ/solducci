@@ -286,6 +286,7 @@ class RolePropertyPacks {
         ];
 
       case SemanticRole.seed:
+      case SemanticRole.collection:
         return const [];
     }
   }

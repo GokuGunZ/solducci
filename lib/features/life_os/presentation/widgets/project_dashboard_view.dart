@@ -22,6 +22,9 @@ class ProjectDashboardView extends StatefulWidget {
   final VoidCallback? onToggleSiblingCarousel;
   final List<ConnectedEntityItem> connections;
   final List<PropertyTemplate> roleTemplates;
+
+  /// Where this project is catalogued (see EntityMembershipPanel).
+  final Widget? collectionsPanel;
   final VoidCallback? onTapCurrentEntity;
   final VoidCallback? onAddConnection;
   final void Function(String optionId)? onAddToCollection;
@@ -47,6 +50,7 @@ class ProjectDashboardView extends StatefulWidget {
     this.onToggleSiblingCarousel,
     this.connections = const [],
     this.roleTemplates = const [],
+    this.collectionsPanel,
     this.onTapCurrentEntity,
     this.onAddConnection,
     this.onAddToCollection,
@@ -196,6 +200,7 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
               ],
 
               // 1b. Special Collections (e.g. "Idee") & non-hierarchical Connections
+              if (widget.collectionsPanel != null) widget.collectionsPanel!,
               EntityListsSection(
                 connections: widget.connections,
                 roleTemplates: widget.roleTemplates,

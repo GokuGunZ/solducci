@@ -9,6 +9,7 @@ import 'package:solducci/features/life_os/presentation/controllers/entity_vitrin
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_action_dialogs.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_lists_section.dart';
+import 'package:solducci/features/life_os/presentation/widgets/entity_membership_panel.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connection_capture_sheet.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connections_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_copy_modal.dart';
@@ -385,6 +386,9 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                               ],
                             ),
                             const SizedBox(height: 10),
+
+                            // Collections: where it lives, or its members
+                            _buildMembershipPanel(context, entity, state),
 
                             // Special Collection Connections (e.g. "Idee")
                             EntityListsSection(
@@ -837,6 +841,56 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
     }
   }
 
+  Widget _buildMembershipPanel(
+    BuildContext context,
+    LifeEntity entity,
+    EntityVitrineState state,
+  ) {
+    final cubit = context.read<EntityVitrineCubit>();
+    return EntityMembershipPanel(
+      entity: entity,
+      memberships: state.collectionMemberships,
+      members: state.collectionMembers,
+      onCatalog: () => _pickCollection(context, cubit, hasHome: state.collectionMemberships.isNotEmpty),
+      onAddMember: () => _pickMember(context, cubit),
+      onRemove: (item) => cubit.removeMembership(item),
+      onEntityReturned: () => cubit.load(),
+    );
+  }
+
+  Future<void> _pickCollection(
+    BuildContext context,
+    EntityVitrineCubit cubit, {
+    required bool hasHome,
+  }) async {
+    final candidates = await cubit.loadPickerCandidates(collections: true);
+    if (!context.mounted) return;
+    final pick = await showEntityPickerSheet(
+      context,
+      title: hasHome ? 'Sposta o aggiungi a una collezione' : 'Cataloga in una collezione',
+      candidates: candidates,
+      allowCreate: true,
+      offerSecondary: hasHome,
+    );
+    if (pick == null) return;
+    if (pick.newTitle != null) {
+      await cubit.createCollectionAndCatalog(pick.newTitle!);
+    } else if (pick.entity != null) {
+      await cubit.catalogIn(pick.entity!, asHome: pick.asHome);
+    }
+  }
+
+  Future<void> _pickMember(BuildContext context, EntityVitrineCubit cubit) async {
+    final candidates = await cubit.loadPickerCandidates(collections: false);
+    if (!context.mounted) return;
+    final pick = await showEntityPickerSheet(
+      context,
+      title: 'Aggiungi alla collezione',
+      candidates: candidates,
+    );
+    if (pick?.entity != null) await cubit.addCollectionMember(pick!.entity!);
+  }
+
   Future<void> _handleAddConnection(
     BuildContext context,
     LifeEntity currentEntity,
@@ -1136,6 +1190,7 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
           onToggleSiblingCarousel: _toggleSiblingCarousel,
           connections: state.nonHierarchicalConnections,
           roleTemplates: templateList,
+          collectionsPanel: _buildMembershipPanel(context, entity, state),
           topHeaderHeight: headerHeight,
           bottomInset: floatingNavBottomOffset,
           onTapCurrentEntity: () => _openIdentityAndRoleSheet(context, entity),

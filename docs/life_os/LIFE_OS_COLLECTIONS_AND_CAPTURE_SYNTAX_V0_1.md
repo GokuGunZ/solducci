@@ -299,3 +299,10 @@ Idee approvate come direzione ma rimandate:
 7. Dizionario degli alias di `#`: fisso, personalizzabile, o imparato dall'uso?
 8. Le MetaEntità compaiono anche nel grafo?
 9. `$` crea davvero una spesa nel modulo spese o solo un blocco con importo?
+
+### Decisioni (2026-12-21)
+- Domanda 1: confermati "MetaEntità", `memberOf` (salvata come `member_of`, migrazione `20261221_entity_relations_member_of.sql`) e la natura `collection`.
+- Domanda 2: sì, le collezioni Base compaiono come cartelle virtuali in fondo alla vista radici; aprirne una mostra la vista in linea filtrata per natura.
+- Domanda 3: la vista in linea include i semi (si possono nascondere) e mostra il percorso.
+- Domande 4 e 5: schema e tipo di collezione vivono nei metadati della collezione.
+- Casa unica: garantita dal codice (`CollectionService`), nessun vincolo nel database per ora.

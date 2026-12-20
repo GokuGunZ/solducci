@@ -113,6 +113,8 @@ class _LifeOsPinnedEntityWidgetState extends State<LifeOsPinnedEntityWidget> {
         return Icons.category_rounded;
       case SemanticRole.seed:
         return Icons.eco_outlined;
+      case SemanticRole.collection:
+        return Icons.folder_special_rounded;
     }
   }
 
@@ -130,6 +132,8 @@ class _LifeOsPinnedEntityWidgetState extends State<LifeOsPinnedEntityWidget> {
         return const Color(0xFFEC4899);
       case SemanticRole.seed:
         return Colors.white54;
+      case SemanticRole.collection:
+        return const Color(0xFF14B8A6);
     }
   }
 
@@ -147,6 +151,8 @@ class _LifeOsPinnedEntityWidgetState extends State<LifeOsPinnedEntityWidget> {
         return 'Idea';
       case SemanticRole.entity:
         return 'Entità';
+      case SemanticRole.collection:
+        return 'Collezione';
     }
   }
 

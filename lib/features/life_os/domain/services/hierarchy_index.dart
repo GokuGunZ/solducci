@@ -15,11 +15,15 @@ class HierarchyIndex {
   static const HierarchyIndex empty = HierarchyIndex._({});
 
   /// Builds the index from any relations; only `partOf` edges towards an
-  /// entity count. Self-edges are ignored.
-  factory HierarchyIndex.fromRelations(Iterable<EntityRelation> relations) {
+  /// entity count (or the given [types], e.g. `partOf` and `memberOf` for
+  /// "contained in" questions such as cycle checks). Self-edges are ignored.
+  factory HierarchyIndex.fromRelations(
+    Iterable<EntityRelation> relations, {
+    Set<RelationType> types = const {RelationType.partOf},
+  }) {
     final edges = relations
         .where((r) =>
-            r.relationType == RelationType.partOf &&
+            types.contains(r.relationType) &&
             r.targetType == TargetType.entity &&
             r.sourceId != r.targetId)
         .toList()

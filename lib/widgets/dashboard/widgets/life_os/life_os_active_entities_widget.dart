@@ -58,7 +58,7 @@ class _LifeOsActiveEntitiesWidgetState extends State<LifeOsActiveEntitiesWidget>
       );
 
       final active = all
-          .where((e) => !e.isSeed && !e.isArchived && e.lifecycleState == LifecycleState.active)
+          .where((e) => !e.isSeed && !e.isCollection && !e.isArchived && e.lifecycleState == LifecycleState.active)
           .toList()
         ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 
@@ -92,6 +92,8 @@ class _LifeOsActiveEntitiesWidgetState extends State<LifeOsActiveEntitiesWidget>
         return Icons.category_rounded;
       case SemanticRole.seed:
         return Icons.eco_outlined;
+      case SemanticRole.collection:
+        return Icons.folder_special_rounded;
     }
   }
 
@@ -109,6 +111,8 @@ class _LifeOsActiveEntitiesWidgetState extends State<LifeOsActiveEntitiesWidget>
         return const Color(0xFFEC4899);
       case SemanticRole.seed:
         return Colors.white54;
+      case SemanticRole.collection:
+        return const Color(0xFF14B8A6);
     }
   }
 

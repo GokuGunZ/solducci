@@ -241,7 +241,7 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
       final active = all
-          .where((e) => !e.isSeed && e.isActive)
+          .where((e) => !e.isSeed && !e.isCollection && e.isActive)
           .toList()
         ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
 

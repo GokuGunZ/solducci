@@ -9,7 +9,11 @@ enum SemanticRole {
   project,
   practice,
   concept,
-  entity;
+  entity,
+
+  /// A folder of entities (see LIFE_OS_COLLECTIONS_AND_CAPTURE_SYNTAX_V0_1).
+  /// Members point at it with [RelationType.memberOf].
+  collection;
 
   static SemanticRole fromString(String? value) {
     if (value == null) return SemanticRole.seed;
@@ -24,6 +28,8 @@ enum SemanticRole {
         return SemanticRole.concept;
       case 'entity':
         return SemanticRole.entity;
+      case 'collection':
+        return SemanticRole.collection;
       case 'seed':
       default:
         return SemanticRole.seed;
@@ -124,7 +130,11 @@ enum RelationType {
   partOf,
   contextFor,
   fundedBy,
-  relatesTo;
+  relatesTo,
+
+  /// "Is catalogued in" a collection, distinct from [partOf] ("is a piece of").
+  /// `metadata['home'] == true` marks the one home collection of an entity.
+  memberOf;
 
   static RelationType fromString(String value) {
     switch (value.toLowerCase().trim()) {
@@ -141,6 +151,9 @@ enum RelationType {
       case 'funded_by':
       case 'fundedby':
         return RelationType.fundedBy;
+      case 'member_of':
+      case 'memberof':
+        return RelationType.memberOf;
       case 'relates_to':
       case 'relatesto':
       default:
@@ -158,6 +171,8 @@ enum RelationType {
         return 'funded_by';
       case RelationType.relatesTo:
         return 'relates_to';
+      case RelationType.memberOf:
+        return 'member_of';
       default:
         return name;
     }

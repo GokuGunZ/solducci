@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/services/collection_service.dart';
 import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -632,6 +633,141 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
         isSaving: false,
         errorMessage: () => 'Impossibile creare la connessione.',
       ));
+      return false;
+    }
+  }
+
+  CollectionService get _collections => CollectionService(
+        entityRepository: _entityRepository,
+        relationRepository: _relationRepository,
+      );
+
+  static String _membershipErrorText(MembershipError? error, String collectionTitle) {
+    switch (error) {
+      case MembershipError.notACollection:
+        return '"$collectionTitle" non è una collezione.';
+      case MembershipError.self:
+        return 'Una collezione non può contenere sé stessa.';
+      case MembershipError.cycle:
+        return '"$collectionTitle" è già dentro questa entità: si creerebbe un anello.';
+      case null:
+        return 'Impossibile aggiornare la collezione.';
+    }
+  }
+
+  /// Entities of the same destination as this one, for the pickers:
+  /// collections when [collections] is true, everything else otherwise.
+  Future<List<LifeEntity>> loadPickerCandidates({required bool collections}) async {
+    final current = state.entity;
+    if (current == null) return const [];
+    try {
+      final all = await _entityRepository.getEntities(
+        groupId: current.groupId,
+        isPersonal: current.groupId == null,
+      );
+      return all
+          .where((e) => e.id != current.id && !e.isArchived && e.isCollection == collections)
+          .toList()
+        ..sort((a, b) => a.title.toLowerCase().compareTo(b.title.toLowerCase()));
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Catalogues this entity in [collection]: as its home ([asHome]) or as a
+  /// secondary membership (home anyway when it has none).
+  Future<bool> catalogIn(LifeEntity collection, {bool asHome = true}) async {
+    final current = state.entity;
+    if (current == null) return false;
+    emit(state.copyWith(isSaving: true, errorMessage: () => null));
+    try {
+      final result = asHome
+          ? await _collections.setHome(member: current, collection: collection, userId: _currentUserId)
+          : await _collections.addMember(member: current, collection: collection, userId: _currentUserId);
+      if (!result.success) {
+        emit(state.copyWith(
+          isSaving: false,
+          errorMessage: () => _membershipErrorText(result.error, collection.title),
+        ));
+        return false;
+      }
+      await load();
+      emit(state.copyWith(
+        isSaving: false,
+        successMessage: () => asHome
+            ? 'Ora "${current.title}" vive in "${collection.title}".'
+            : 'Aggiunto anche a "${collection.title}".',
+      ));
+      return true;
+    } catch (e) {
+      emit(state.copyWith(isSaving: false, errorMessage: () => _membershipErrorText(null, '')));
+      return false;
+    }
+  }
+
+  /// Adds [member] to this entity, which must be a collection.
+  Future<bool> addCollectionMember(LifeEntity member) async {
+    final current = state.entity;
+    if (current == null) return false;
+    emit(state.copyWith(isSaving: true, errorMessage: () => null));
+    try {
+      final result = await _collections.addMember(
+        member: member,
+        collection: current,
+        userId: _currentUserId,
+      );
+      if (!result.success) {
+        emit(state.copyWith(
+          isSaving: false,
+          errorMessage: () => _membershipErrorText(result.error, current.title),
+        ));
+        return false;
+      }
+      await load();
+      emit(state.copyWith(
+        isSaving: false,
+        successMessage: () => '"${member.title}" aggiunto alla collezione.',
+      ));
+      return true;
+    } catch (e) {
+      emit(state.copyWith(isSaving: false, errorMessage: () => _membershipErrorText(null, '')));
+      return false;
+    }
+  }
+
+  /// Removes the membership shown by [item] (from either side).
+  Future<bool> removeMembership(ConnectedEntityItem item) async {
+    emit(state.copyWith(isSaving: true, errorMessage: () => null));
+    try {
+      await _collections.removeMember(
+        memberId: item.relation.sourceId,
+        collectionId: item.relation.targetId,
+      );
+      await load();
+      emit(state.copyWith(isSaving: false, successMessage: () => 'Tolto dalla collezione.'));
+      return true;
+    } catch (e) {
+      emit(state.copyWith(isSaving: false, errorMessage: () => _membershipErrorText(null, '')));
+      return false;
+    }
+  }
+
+  /// Creates a collection in the same destination as this entity, inside
+  /// [ownerId] when given, and makes it this entity's home.
+  Future<bool> createCollectionAndCatalog(String title, {String? ownerId}) async {
+    final current = state.entity;
+    final trimmed = title.trim();
+    if (current == null || trimmed.isEmpty) return false;
+    try {
+      final collection = await _collections.createCollection(
+        title: trimmed,
+        userId: _currentUserId,
+        groupId: current.groupId,
+        ownerId: ownerId,
+      );
+      return catalogIn(collection);
+    } catch (e) {
+      emit(state.copyWith(errorMessage: () => 'Impossibile creare la collezione "$trimmed".'));
       return false;
     }
   }

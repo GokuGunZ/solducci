@@ -17,6 +17,8 @@ class LifeOsRoleStyle {
         return const Color(0xFFEC4899); // Pink
       case SemanticRole.seed:
         return const Color(0xFF10B981); // Emerald
+      case SemanticRole.collection:
+        return const Color(0xFF14B8A6); // Teal
     }
   }
 
@@ -34,6 +36,8 @@ class LifeOsRoleStyle {
         return Icons.category_rounded;
       case SemanticRole.seed:
         return Icons.eco_outlined;
+      case SemanticRole.collection:
+        return Icons.folder_special_rounded;
     }
   }
 
@@ -51,6 +55,28 @@ class LifeOsRoleStyle {
         return 'Entità';
       case SemanticRole.seed:
         return 'Seme';
+      case SemanticRole.collection:
+        return 'Collezione';
+    }
+  }
+
+  /// Plural label, used for the Base collections ("Idee", "Progetti", ...).
+  static String rolePluralLabel(SemanticRole role) {
+    switch (role) {
+      case SemanticRole.project:
+        return 'Progetti';
+      case SemanticRole.practice:
+        return 'Pratiche';
+      case SemanticRole.concept:
+        return 'Conoscenze';
+      case SemanticRole.idea:
+        return 'Idee';
+      case SemanticRole.entity:
+        return 'Entità';
+      case SemanticRole.seed:
+        return 'Semi';
+      case SemanticRole.collection:
+        return 'Collezioni';
     }
   }
 

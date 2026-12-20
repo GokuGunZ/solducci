@@ -1,9 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
-import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/domain/services/hierarchy_index.dart';
 import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
 import 'package:solducci/features/life_os/presentation/controllers/life_os_center_cubit.dart';
+
+import 'support/in_memory_repos.dart';
 
 EntityRelation _edge(
   String child,
@@ -29,78 +30,6 @@ LifeEntity _entity(String id, {SemanticRole role = SemanticRole.seed}) => LifeEn
       createdAt: DateTime(2026),
       updatedAt: DateTime(2026),
     );
-
-class _Entities implements LifeEntityRepository {
-  final Map<String, LifeEntity> store = {};
-
-  @override
-  Future<LifeEntity> createEntity(LifeEntity entity) async => store[entity.id] = entity;
-
-  @override
-  Future<void> deleteEntity(String id) async => store.remove(id);
-
-  @override
-  Future<List<LifeEntity>> getEntities({
-    String? groupId,
-    List<String>? groupIds,
-    bool isPersonal = false,
-    SemanticRole? role,
-    LifecycleState? lifecycle,
-  }) async =>
-      store.values.toList();
-
-  @override
-  Future<LifeEntity?> getEntityById(String id) async => store[id];
-
-  @override
-  Future<LifeEntity> updateEntity(LifeEntity entity) async => store[entity.id] = entity;
-
-  @override
-  Stream<List<LifeEntity>> watchEntities({String? groupId, bool isPersonal = false}) =>
-      Stream.value(store.values.toList());
-
-  @override
-  Future<void> updateMeaningfulActivity(String entityId, DateTime activityTime) async {}
-
-  @override
-  Future<DateTime?> recalculateMeaningfulActivity(String entityId) async => null;
-}
-
-class _Relations implements EntityRelationRepository {
-  final List<EntityRelation> store = [];
-  final List<List<String>> sourceQueries = [];
-
-  @override
-  Future<EntityRelation> createRelation(EntityRelation relation) async {
-    store.add(relation);
-    return relation;
-  }
-
-  @override
-  Future<void> deleteRelation(String id) async => store.removeWhere((r) => r.id == id);
-
-  @override
-  Future<void> deleteRelationsBySource(String sourceId) async =>
-      store.removeWhere((r) => r.sourceId == sourceId);
-
-  @override
-  Future<List<EntityRelation>> getRelationsForSource(String sourceId) async =>
-      store.where((r) => r.sourceId == sourceId).toList();
-
-  @override
-  Future<List<EntityRelation>> getRelationsForSources(List<String> sourceIds) async {
-    sourceQueries.add(sourceIds);
-    final set = sourceIds.toSet();
-    return store.where((r) => set.contains(r.sourceId)).toList();
-  }
-
-  @override
-  Future<List<EntityRelation>> getRelationsForTarget(String targetId, TargetType targetType) async =>
-      store.where((r) => r.targetId == targetId && r.targetType == targetType).toList();
-
-  @override
-  Future<EntityRelation> updateRelation(EntityRelation relation) async => relation;
-}
 
 void main() {
   group('HierarchyIndex', () {
@@ -226,8 +155,8 @@ void main() {
 
   group('LifeOsCenterCubit parents', () {
     test('loads the parents of every entity, not only the first 40', () async {
-      final entities = _Entities();
-      final relations = _Relations();
+      final entities = InMemoryEntities();
+      final relations = InMemoryRelations();
       entities.store['root'] = _entity('root', role: SemanticRole.project);
       for (var i = 0; i < 60; i++) {
         entities.store['s$i'] = _entity('s$i');
@@ -251,8 +180,8 @@ void main() {
     });
 
     test('refuses to move a parent inside its own child, without writing', () async {
-      final entities = _Entities();
-      final relations = _Relations();
+      final entities = InMemoryEntities();
+      final relations = InMemoryRelations();
       final parent = _entity('parent', role: SemanticRole.project);
       final child = _entity('child');
       entities.store
@@ -276,8 +205,8 @@ void main() {
 
   group('SeedCaptureService cycle guard', () {
     test('a "figlio di" link that would close a loop becomes a simple link', () async {
-      final entities = _Entities();
-      final relations = _Relations();
+      final entities = InMemoryEntities();
+      final relations = InMemoryRelations();
       final root = _entity('root');
       entities.store
         ..['root'] = root

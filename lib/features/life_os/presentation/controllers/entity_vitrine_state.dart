@@ -68,6 +68,24 @@ class EntityVitrineState extends Equatable {
       .where((c) => !c.isOutgoing && c.relation.relationType == RelationType.partOf)
       .toList();
 
+  /// Collections this entity is catalogued in (outgoing `memberOf`), home first.
+  List<ConnectedEntityItem> get collectionMemberships {
+    final list = connectedEntities
+        .where((c) => c.isOutgoing && c.relation.relationType == RelationType.memberOf)
+        .toList();
+    list.sort((a, b) {
+      final ah = a.relation.metadata['home'] == true ? 0 : 1;
+      final bh = b.relation.metadata['home'] == true ? 0 : 1;
+      return ah.compareTo(bh);
+    });
+    return list;
+  }
+
+  /// Members of this entity when it is a collection (incoming `memberOf`).
+  List<ConnectedEntityItem> get collectionMembers => connectedEntities
+      .where((c) => !c.isOutgoing && c.relation.relationType == RelationType.memberOf)
+      .toList();
+
   /// Lateral/non-hierarchical connections (excludes parents and children to avoid redundancy).
   List<ConnectedEntityItem> get nonHierarchicalConnections {
     final hierarchicalIds = <String>{
@@ -77,6 +95,7 @@ class EntityVitrineState extends Equatable {
     return connectedEntities
         .where((c) =>
             c.relation.relationType != RelationType.partOf &&
+            c.relation.relationType != RelationType.memberOf &&
             !hierarchicalIds.contains(c.entity.id))
         .toList();
   }
