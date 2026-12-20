@@ -1,5 +1,6 @@
 import 'package:equatable/equatable.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
+import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 
 enum VitrineStatus { initial, loading, success, failure }
 
@@ -37,6 +38,9 @@ class EntityVitrineState extends Equatable {
   final List<ConnectedEntityItem> connectedEntities;
   final List<LifeEntity> siblingEntities;
   final Map<String, List<LifeEntity>> subChildrenByChildId;
+
+  /// Tasks of the task module that belong to this entity.
+  final List<EntityTaskItem> tasks;
   final bool isSaving;
   final String? errorMessage;
   final String? successMessage;
@@ -50,6 +54,7 @@ class EntityVitrineState extends Equatable {
     this.connectedEntities = const [],
     this.siblingEntities = const [],
     this.subChildrenByChildId = const {},
+    this.tasks = const [],
     this.isSaving = false,
     this.errorMessage,
     this.successMessage,
@@ -57,6 +62,9 @@ class EntityVitrineState extends Equatable {
 
   bool get isLoading => status == VitrineStatus.loading;
   bool get hasError => errorMessage != null;
+
+  /// Counters of the MetaEntità (questions, decisions, tasks, sources).
+  MetaEntitySummary get metaSummary => MetaEntitySummary.of(entity?.blocks ?? const [], tasks);
 
   /// Parent entities (outgoing `part_of` relations: current entity is part of parent).
   List<ConnectedEntityItem> get parentEntities => connectedEntities
@@ -109,6 +117,7 @@ class EntityVitrineState extends Equatable {
     List<ConnectedEntityItem>? connectedEntities,
     List<LifeEntity>? siblingEntities,
     Map<String, List<LifeEntity>>? subChildrenByChildId,
+    List<EntityTaskItem>? tasks,
     bool? isSaving,
     String? Function()? errorMessage,
     String? Function()? successMessage,
@@ -122,6 +131,7 @@ class EntityVitrineState extends Equatable {
       connectedEntities: connectedEntities ?? this.connectedEntities,
       siblingEntities: siblingEntities ?? this.siblingEntities,
       subChildrenByChildId: subChildrenByChildId ?? this.subChildrenByChildId,
+      tasks: tasks ?? this.tasks,
       isSaving: isSaving ?? this.isSaving,
       errorMessage: errorMessage != null ? errorMessage() : this.errorMessage,
       successMessage: successMessage != null ? successMessage() : this.successMessage,
@@ -138,6 +148,7 @@ class EntityVitrineState extends Equatable {
         connectedEntities,
         siblingEntities,
         subChildrenByChildId,
+        tasks,
         isSaving,
         errorMessage,
         successMessage,

@@ -293,7 +293,6 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
         ],
       ),
     );
-    controller.dispose();
     if (title == null || title.trim().isEmpty) return;
     try {
       await CollectionService(

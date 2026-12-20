@@ -2,6 +2,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/domain/services/collection_service.dart';
+import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -11,6 +12,7 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
   final LifeEntityRepository _entityRepository;
   final EntityRelationRepository _relationRepository;
   final UserEntityOverlayRepository _overlayRepository;
+  final EntityTaskGateway? _taskGateway;
   final String entityId;
   final String? _injectedUserId;
   final _uuid = const Uuid();
@@ -20,9 +22,11 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
     required LifeEntityRepository entityRepository,
     required EntityRelationRepository relationRepository,
     required UserEntityOverlayRepository overlayRepository,
+    EntityTaskGateway? taskGateway,
     LifeEntity? initialEntity,
     String? currentUserId,
   })  : _entityRepository = entityRepository,
+        _taskGateway = taskGateway,
         _relationRepository = relationRepository,
         _overlayRepository = overlayRepository,
         _injectedUserId = currentUserId,
@@ -56,12 +60,14 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
       final overlayFuture = _overlayRepository
           .getOverlay(entityId)
           .catchError((_) => null);
+      final tasksFuture = _loadTasks();
 
       final results = await Future.wait<dynamic>([
         entityFuture,
         outgoingFuture,
         incomingFuture,
         overlayFuture,
+        tasksFuture,
       ]);
 
       final entity = results[0] as LifeEntity?;
@@ -76,6 +82,7 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
       final relations = results[1] as List<EntityRelation>;
       final incomingRelations = results[2] as List<EntityRelation>;
       final overlay = results[3] as UserEntityOverlay?;
+      final tasks = results[4] as List<EntityTaskItem>;
 
       final connectedEntities = await _resolveConnectedEntities(
         outgoing: relations,
@@ -107,6 +114,7 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
         connectedEntities: connectedEntities,
         siblingEntities: siblingEntities,
         subChildrenByChildId: subChildrenByChildId,
+        tasks: tasks,
         overlay: overlay,
         errorMessage: () => null,
       ));
@@ -635,6 +643,206 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
       ));
       return false;
     }
+  }
+
+  // ---------------------------------------------------------------------------
+  // MetaEntità: typed blocks and tasks
+  // ---------------------------------------------------------------------------
+
+  Future<List<EntityTaskItem>> _loadTasks() async {
+    final gateway = _taskGateway;
+    if (gateway == null) return const [];
+    try {
+      return await gateway.tasksFor(entityId);
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Whether tasks can be read and created here.
+  bool get supportsTasks => _taskGateway != null;
+
+  Future<bool> _saveBlocks(List<EntityBlock> blocks, String failure) async {
+    final current = state.entity;
+    if (current == null) return false;
+    emit(state.copyWith(isSaving: true, errorMessage: () => null));
+    try {
+      final saved = await _entityRepository.updateEntity(
+        current.copyWith(blocks: blocks, updatedAt: DateTime.now()),
+      );
+      emit(state.copyWith(isSaving: false, entity: saved));
+      return true;
+    } catch (e) {
+      emit(state.copyWith(isSaving: false, errorMessage: () => failure));
+      return false;
+    }
+  }
+
+  List<EntityBlock> _mapBlock(String blockId, EntityBlock Function(EntityBlock) change) => [
+        for (final b in state.entity?.blocks ?? const <EntityBlock>[])
+          b.id == blockId ? change(b) : b,
+      ];
+
+  /// Appends a typed block: a question starts open.
+  Future<bool> addTypedBlock(BlockKind kind, String content) async {
+    final current = state.entity;
+    final text = content.trim();
+    if (current == null || text.isEmpty) return false;
+    final now = DateTime.now();
+    return _saveBlocks([
+      ...current.blocks,
+      EntityBlock(
+        id: _uuid.v4(),
+        content: text,
+        position: current.blocks.length,
+        createdAt: now,
+        kind: kind,
+        status: kind == BlockKind.question ? BlockStatus.open : null,
+      ),
+    ], 'Impossibile aggiungere il blocco.');
+  }
+
+  /// Turns an existing block into [kind] (questions start open).
+  Future<bool> setBlockKind(String blockId, BlockKind kind) => _saveBlocks(
+        _mapBlock(
+          blockId,
+          (b) => b.copyWith(
+            kind: kind,
+            status: () => kind == BlockKind.question ? (b.status ?? BlockStatus.open) : null,
+            updatedAt: DateTime.now(),
+          ),
+        ),
+        'Impossibile cambiare il tipo del blocco.',
+      );
+
+  /// Answers a question inline and closes it; an empty answer reopens it.
+  Future<bool> answerQuestion(String blockId, String answer) {
+    final text = answer.trim();
+    return _saveBlocks(
+      _mapBlock(
+        blockId,
+        (b) => b.copyWith(
+          answer: () => text.isEmpty ? null : text,
+          status: () => text.isEmpty ? BlockStatus.open : BlockStatus.answered,
+          updatedAt: DateTime.now(),
+        ),
+      ),
+      'Impossibile salvare la risposta.',
+    );
+  }
+
+  /// Marks a question answered or open again, keeping any answer text.
+  Future<bool> setQuestionOpen(String blockId, bool open) => _saveBlocks(
+        _mapBlock(
+          blockId,
+          (b) => b.copyWith(
+            status: () => open ? BlockStatus.open : BlockStatus.answered,
+            updatedAt: DateTime.now(),
+          ),
+        ),
+        'Impossibile aggiornare la domanda.',
+      );
+
+  /// A question (or decision) that grew: becomes a child seed; the block
+  /// stays as the link to it.
+  Future<bool> promoteBlock(String blockId) async {
+    final current = state.entity;
+    final block = current?.blocks.where((b) => b.id == blockId).firstOrNull;
+    if (current == null || block == null || block.linkedEntityId != null) return false;
+    final now = DateTime.now();
+    try {
+      final child = await _entityRepository.createEntity(LifeEntity(
+        id: _uuid.v4(),
+        userId: _currentUserId,
+        groupId: current.groupId,
+        title: block.content,
+        semanticRole: SemanticRole.seed,
+        lifecycleState: LifecycleState.active,
+        currentMode: OperationMode.exploration,
+        createdAt: now,
+        updatedAt: now,
+      ));
+      await _relationRepository.createRelation(EntityRelation(
+        id: _uuid.v4(),
+        userId: _currentUserId ?? '',
+        sourceId: child.id,
+        targetType: TargetType.entity,
+        targetId: current.id,
+        relationType: RelationType.partOf,
+        createdAt: now,
+      ));
+      final ok = await _saveBlocks(
+        _mapBlock(blockId, (b) => b.copyWith(linkedEntityId: child.id, updatedAt: now)),
+        'Seme creato, ma il blocco non è stato collegato.',
+      );
+      await load();
+      return ok;
+    } catch (e) {
+      emit(state.copyWith(errorMessage: () => 'Impossibile creare il seme figlio.'));
+      return false;
+    }
+  }
+
+  Future<bool> addTask(String title) async {
+    final gateway = _taskGateway;
+    final text = title.trim();
+    if (gateway == null || text.isEmpty) return false;
+    try {
+      final created = await gateway.create(entityId, text);
+      emit(state.copyWith(tasks: [...state.tasks, created]));
+      return true;
+    } catch (e) {
+      emit(state.copyWith(errorMessage: () => 'Impossibile creare il task.'));
+      return false;
+    }
+  }
+
+  Future<bool> setTaskDone(String taskId, bool done) async {
+    final gateway = _taskGateway;
+    if (gateway == null) return false;
+    final before = state.tasks;
+    emit(state.copyWith(tasks: [
+      for (final t in before)
+        t.id == taskId
+            ? EntityTaskItem(id: t.id, title: t.title, isDone: done, dueDate: t.dueDate)
+            : t,
+    ]));
+    try {
+      await gateway.setDone(taskId, done);
+      return true;
+    } catch (e) {
+      emit(state.copyWith(tasks: before, errorMessage: () => 'Impossibile aggiornare il task.'));
+      return false;
+    }
+  }
+
+  /// This entity followed by everything inside it: children (`partOf`) and
+  /// members of collections (`memberOf`), at any depth.
+  Future<List<LifeEntity>> loadSubtree() async {
+    final current = state.entity;
+    if (current == null) return const [];
+    final out = <LifeEntity>[current];
+    final seen = <String>{current.id};
+    final queue = <String>[current.id];
+    while (queue.isNotEmpty) {
+      final id = queue.removeAt(0);
+      List<EntityRelation> incoming;
+      try {
+        incoming = await _relationRepository.getRelationsForTarget(id, TargetType.entity);
+      } catch (_) {
+        continue;
+      }
+      for (final rel in incoming) {
+        final contains = rel.relationType == RelationType.partOf ||
+            rel.relationType == RelationType.memberOf;
+        if (!contains || !seen.add(rel.sourceId)) continue;
+        final entity = await _entityRepository.getEntityById(rel.sourceId);
+        if (entity == null) continue;
+        out.add(entity);
+        queue.add(entity.id);
+      }
+    }
+    return out;
   }
 
   CollectionService get _collections => CollectionService(

@@ -10,6 +10,11 @@ import 'package:solducci/features/life_os/presentation/controllers/entity_vitrin
 import 'package:solducci/features/life_os/presentation/widgets/entity_action_dialogs.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_lists_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_membership_panel.dart';
+import 'package:solducci/features/life_os/presentation/widgets/meta_entity_access_row.dart';
+import 'package:solducci/features/life_os/presentation/views/meta_entity_view.dart';
+import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
+import 'package:solducci/features/life_os/data/repositories/task_service_entity_tasks.dart';
+import 'package:solducci/service/task_service.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connection_capture_sheet.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connections_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_copy_modal.dart';
@@ -46,6 +51,9 @@ class EntityVitrineView extends StatelessWidget {
         entityRepository: getIt<LifeEntityRepository>(),
         relationRepository: getIt<EntityRelationRepository>(),
         overlayRepository: getIt<UserEntityOverlayRepository>(),
+        taskGateway: getIt.isRegistered<TaskService>()
+            ? TaskServiceEntityTasks(taskService: getIt<TaskService>())
+            : null,
         initialEntity: initialEntity,
       )..load(),
       child: _EntityVitrineContent(showContextSwitcher: showContextSwitcher),
@@ -386,6 +394,9 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                               ],
                             ),
                             const SizedBox(height: 10),
+
+                            // MetaEntità: questions, decisions, tasks, sources
+                            _buildMetaEntityRow(context, state),
 
                             // Collections: where it lives, or its members
                             _buildMembershipPanel(context, entity, state),
@@ -841,6 +852,19 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
     }
   }
 
+  Widget _buildMetaEntityRow(BuildContext context, EntityVitrineState state) {
+    final cubit = context.read<EntityVitrineCubit>();
+    return MetaEntityAccessRow(
+      summary: state.metaSummary,
+      addable: [
+        for (final k in MetaEntityKind.values)
+          if (k != MetaEntityKind.tasks || cubit.supportsTasks) k,
+      ],
+      onOpen: (kind) => MetaEntityView.open(context, kind),
+      onAdd: (kind) => MetaEntityView.open(context, kind),
+    );
+  }
+
   Widget _buildMembershipPanel(
     BuildContext context,
     LifeEntity entity,
@@ -1190,7 +1214,13 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
           onToggleSiblingCarousel: _toggleSiblingCarousel,
           connections: state.nonHierarchicalConnections,
           roleTemplates: templateList,
-          collectionsPanel: _buildMembershipPanel(context, entity, state),
+          collectionsPanel: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildMetaEntityRow(context, state),
+              _buildMembershipPanel(context, entity, state),
+            ],
+          ),
           topHeaderHeight: headerHeight,
           bottomInset: floatingNavBottomOffset,
           onTapCurrentEntity: () => _openIdentityAndRoleSheet(context, entity),
