@@ -149,6 +149,7 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
                     // 2. Redesigned Dynamic Capture Bar with Spatial Morphing & Mentions
                     DynamicCaptureBar(
                       availableEntities: allEntities,
+                      collections: state.collections,
                       isCapturing: state.isCapturing,
                       errorMessage: state.captureError,
                       groupId: cubit.captureGroupId,

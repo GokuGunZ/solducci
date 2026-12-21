@@ -489,7 +489,13 @@ class CaptureReader {
               end: token.end,
             ));
           case '#':
-            tags.add(_tag(token, scope));
+            final tag = _tag(token, scope);
+            // `#Stato:` asks for a value only on a line of tags (the lines
+            // of a schema); inside a sentence the colon is punctuation.
+            final keyOnly = tag.key != null && tag.value.isEmpty;
+            tags.add(keyOnly && !metaOnly
+                ? CaptureTag(raw: tag.key!, value: tag.key!, scope: scope, start: tag.start, end: tag.end)
+                : tag);
           case '^':
             dates.add(_date(token, scope, onEntity: isTitle || metaOnly));
         }
@@ -666,6 +672,16 @@ class CaptureReader {
   static CaptureTag _tag(_Token token, CaptureScope scope) {
     final raw = token.value;
     final colon = token.quoted ? -1 : raw.indexOf(':');
+    if (!token.quoted && raw.length > 1 && raw.endsWith(':') && colon == raw.length - 1) {
+      return CaptureTag(
+        raw: raw,
+        key: _unquote(raw.substring(0, raw.length - 1)),
+        value: '',
+        scope: scope,
+        start: token.start,
+        end: token.end,
+      );
+    }
     if (colon > 0 && colon < raw.length - 1) {
       return CaptureTag(
         raw: raw,
@@ -712,6 +728,17 @@ class CaptureReader {
       final isDate = char != '^' || CaptureDates.isDate(read.value);
       if (read.value.isEmpty || !isDate) {
         i = read.end;
+        continue;
+      }
+      // `#Stato:` with nothing after: a key still to fill in (schema lines).
+      final keyOnly = char == '#' &&
+          read.end < line.length &&
+          line[read.end] == ':' &&
+          (read.end + 1 == line.length || _isSpace(line[read.end + 1]));
+      if (keyOnly) {
+        final key = read.quoted ? '"${read.value}"' : read.value;
+        tokens.add(_Token(char, '$key:', lineOffset + i, lineOffset + read.end + 1, false));
+        i = read.end + 1;
         continue;
       }
       tokens.add(_Token(char, read.value, lineOffset + i, lineOffset + read.end, read.quoted));

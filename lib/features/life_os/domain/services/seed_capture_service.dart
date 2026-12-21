@@ -5,6 +5,7 @@ import 'package:solducci/features/life_os/domain/capture/capture_reader.dart';
 import 'package:solducci/features/life_os/domain/capture/tag_resolver.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/services/collection_schema.dart';
 import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
 import 'package:uuid/uuid.dart';
@@ -288,8 +289,15 @@ class SeedCaptureService {
           failedMentions.addAll(links.failed);
           updatedParents.addAll(links.updatedParents);
         } else {
+          // Home collection (`<Moduli`, `@Solducci/Moduli`): its schema
+          // says which `#Key:value` are its fields.
+          final home = reading.collections.firstOrNull;
+          final collection = home == null ? null : await resolver.collection(home.name);
+          if (home != null && collection == null) unresolved.add(home.name);
+          final schema = collection == null ? CollectionSchema.empty : CollectionSchema.of(collection);
+
           final id = i == 0 ? draft.seedId : _idFor(draft, path);
-          final entity = plan.applyTo(LifeEntity(
+          final entity = plan.applyTo(templates: [for (final f in schema.fields) f.template], LifeEntity(
             id: id,
             userId: draft.userId,
             groupId: draft.groupId,
@@ -314,16 +322,9 @@ class SeedCaptureService {
             final parent = await _link(target, owner.id, RelationType.partOf, verifyFirst: isRetry);
             if (parent != null) updatedParents.add(parent);
           }
-          // Home collection (`<Moduli`, `@Solducci/Moduli`).
-          final home = reading.collections.firstOrNull;
-          if (home != null) {
-            final collection = await resolver.collection(home.name);
-            if (collection == null) {
-              unresolved.add(home.name);
-            } else {
-              await _link(target, collection.id, RelationType.memberOf,
-                  metadata: const {'home': true}, verifyFirst: isRetry);
-            }
+          if (collection != null) {
+            await _link(target, collection.id, RelationType.memberOf,
+                metadata: const {'home': true}, verifyFirst: isRetry);
           }
         }
 

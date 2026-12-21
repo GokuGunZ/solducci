@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:solducci/features/life_os/domain/capture/capture_preview.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_reader.dart';
+import 'package:solducci/features/life_os/domain/capture/tag_resolver.dart';
+import 'package:solducci/features/life_os/domain/models/models.dart';
+import 'package:solducci/features/life_os/domain/services/collection_schema.dart';
 
 /// One symbol of the bar above the keyboard.
 class CaptureSymbol {
@@ -60,6 +64,40 @@ class CaptureSymbols {
       text: updated,
       selection: TextSelection.collapsed(offset: cursor + insert.length),
     );
+  }
+
+  /// [value] with [lines] added at the end, each on its own line; the
+  /// cursor goes after the first `:` added, ready for its value.
+  static TextEditingValue appendLines(TextEditingValue value, List<String> lines) {
+    if (lines.isEmpty) return value;
+    final text = value.text;
+    final prefix = text.isEmpty || text.endsWith('\n') ? '' : '\n';
+    final added = '$prefix${lines.join('\n')}';
+    return TextEditingValue(
+      text: '$text$added',
+      selection: TextSelection.collapsed(offset: text.length + prefix.length + lines.first.length),
+    );
+  }
+
+  /// The collection named by the first `<` of [text], among [collections],
+  /// when exactly one has that title and it has a schema; with the capture
+  /// lines of its fields not written yet.
+  static ({LifeEntity collection, List<String> lines})? schemaLinesFor(
+    String text,
+    List<LifeEntity> collections,
+  ) {
+    final reading = CaptureReader.read(text);
+    final ref = reading.collections.firstOrNull;
+    if (ref == null) return null;
+    final key = TagResolver.normalize(ref.name);
+    final matches = collections.where((c) => TagResolver.normalize(c.title) == key).toList();
+    if (matches.length != 1) return null;
+    final schema = CollectionSchema.of(matches.single);
+    final lines = schema.captureLines(writtenKeys: [
+      for (final t in reading.tags)
+        if (t.key != null) t.key!,
+    ]);
+    return lines.isEmpty ? null : (collection: matches.single, lines: lines);
   }
 
   /// [value] with `\` written at [offset]: the symbol there becomes text.
@@ -136,12 +174,20 @@ class CaptureFeedback extends StatelessWidget {
   final ValueChanged<int> onEscape;
   final DateTime? now;
 
+  /// Collections whose schema can be offered after `<Name`.
+  final List<LifeEntity> collections;
+
+  /// Writes the given capture lines (the fields of a schema).
+  final ValueChanged<List<String>>? onAddLines;
+
   const CaptureFeedback({
     super.key,
     required this.text,
     required this.onEscape,
     this.ownerName,
     this.now,
+    this.collections = const [],
+    this.onAddLines,
   });
 
   @override
@@ -149,7 +195,8 @@ class CaptureFeedback extends StatelessWidget {
     if (text.trim().isEmpty) return const SizedBox.shrink();
     final summary = CapturePreview.describe(text, ownerName: ownerName, now: now ?? DateTime.now());
     final marks = CapturePreview.marks(text);
-    if (summary == null && marks.isEmpty) return const SizedBox.shrink();
+    final schema = onAddLines == null ? null : CaptureSymbols.schemaLinesFor(text, collections);
+    if (summary == null && marks.isEmpty && schema == null) return const SizedBox.shrink();
     return Padding(
       key: const Key('capture_feedback'),
       padding: const EdgeInsets.only(bottom: 6),
@@ -166,6 +213,26 @@ class CaptureFeedback extends StatelessWidget {
                 style: const TextStyle(color: Colors.white70, fontSize: 12),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
+              ),
+            ),
+          if (schema != null)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: InkWell(
+                key: const Key('capture_schema_fields'),
+                borderRadius: BorderRadius.circular(10),
+                onTap: () => onAddLines!(schema.lines),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF14B8A6).withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '+ Campi di ${schema.collection.title} (${schema.lines.length})',
+                    style: const TextStyle(color: Colors.white, fontSize: 11.5),
+                  ),
+                ),
               ),
             ),
           if (marks.isNotEmpty)

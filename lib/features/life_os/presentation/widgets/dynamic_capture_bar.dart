@@ -94,6 +94,9 @@ class DynamicCaptureBar extends StatefulWidget {
   /// text will create.
   final bool showSyntaxHelp;
 
+  /// Collections whose schema is offered after `<Name`.
+  final List<LifeEntity> collections;
+
   const DynamicCaptureBar({
     super.key,
     this.onCapture,
@@ -122,6 +125,7 @@ class DynamicCaptureBar extends StatefulWidget {
     this.minHeight = 0,
     this.suggestionsBelow = false,
     this.showSyntaxHelp = true,
+    this.collections = const [],
   });
 
   @override
@@ -529,6 +533,13 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
                     onEscape: _isBusy
                         ? (_) {}
                         : (offset) => _controller.value = CaptureSymbols.escape(_controller.value, offset),
+                    collections: widget.collections,
+                    onAddLines: _isBusy
+                        ? null
+                        : (lines) {
+                            _controller.value = CaptureSymbols.appendLines(_controller.value, lines);
+                            if (!_focusNode.hasFocus) _focusNode.requestFocus();
+                          },
                   ),
                   if (_focusNode.hasFocus && !_isBusy)
                     Padding(

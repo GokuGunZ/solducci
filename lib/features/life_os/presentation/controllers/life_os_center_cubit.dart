@@ -266,7 +266,10 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
       }
 
       emit(_withHierarchy(
-        state.copyWith(status: LifeOsCenterStatus.success),
+        state.copyWith(
+          status: LifeOsCenterStatus.success,
+          collections: all.where((e) => e.isCollection && e.isActive).toList(),
+        ),
         hierarchy,
         seeds,
         active,

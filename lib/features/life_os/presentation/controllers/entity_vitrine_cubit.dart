@@ -1,6 +1,7 @@
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/services/collection_schema.dart';
 import 'package:solducci/features/life_os/domain/services/collection_service.dart';
 import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
@@ -843,6 +844,61 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
       }
     }
     return out;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Collection schemas
+  // ---------------------------------------------------------------------------
+
+  /// The schema of this entity, when it is a collection.
+  CollectionSchema get schema {
+    final entity = state.entity;
+    return entity == null || !entity.isCollection ? CollectionSchema.empty : CollectionSchema.of(entity);
+  }
+
+  /// Fields the members share and the schema does not have yet.
+  List<SchemaField> get suggestedFields => CollectionSchema.suggest(
+        [for (final m in state.collectionMembers) m.entity],
+        existing: schema,
+      );
+
+  /// The home collection of this entity, if it has a schema.
+  LifeEntity? get homeWithSchema {
+    for (final item in state.collectionMemberships) {
+      if (item.relation.metadata['home'] != true) continue;
+      return CollectionSchema.of(item.entity).fields.isEmpty ? null : item.entity;
+    }
+    return null;
+  }
+
+  Future<bool> saveSchema(CollectionSchema schema) async {
+    final current = state.entity;
+    if (current == null || !current.isCollection) return false;
+    emit(state.copyWith(isSaving: true, errorMessage: () => null));
+    try {
+      final saved = await _entityRepository.updateEntity(
+        schema.applyTo(current).copyWith(updatedAt: DateTime.now()),
+      );
+      emit(state.copyWith(isSaving: false, entity: saved));
+      return true;
+    } catch (e) {
+      emit(state.copyWith(isSaving: false, errorMessage: () => 'Impossibile salvare lo schema.'));
+      return false;
+    }
+  }
+
+  /// Fills a field of the home collection's schema on this entity.
+  Future<bool> fillField(SchemaField field, String value) {
+    final text = value.trim();
+    if (text.isEmpty) return Future.value(false);
+    final number = num.tryParse(text.replaceAll(',', '.'));
+    final asNumber = field.type == PropertyType.number && number != null;
+    return addOrUpdateProperty(EntityProperty(
+      key: field.key,
+      label: field.label,
+      value: asNumber ? number : text,
+      type: field.type == PropertyType.number && !asNumber ? PropertyType.text : field.type,
+    ));
   }
 
   CollectionService get _collections => CollectionService(

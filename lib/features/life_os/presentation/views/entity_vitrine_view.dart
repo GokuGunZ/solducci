@@ -10,6 +10,8 @@ import 'package:solducci/features/life_os/presentation/controllers/entity_vitrin
 import 'package:solducci/features/life_os/presentation/widgets/entity_action_dialogs.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_lists_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_membership_panel.dart';
+import 'package:solducci/features/life_os/presentation/widgets/collection_schema_panel.dart';
+import 'package:solducci/features/life_os/domain/services/collection_schema.dart';
 import 'package:solducci/features/life_os/presentation/widgets/meta_entity_access_row.dart';
 import 'package:solducci/features/life_os/presentation/views/meta_entity_view.dart';
 import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
@@ -871,14 +873,32 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
     EntityVitrineState state,
   ) {
     final cubit = context.read<EntityVitrineCubit>();
-    return EntityMembershipPanel(
-      entity: entity,
-      memberships: state.collectionMemberships,
-      members: state.collectionMembers,
-      onCatalog: () => _pickCollection(context, cubit, hasHome: state.collectionMemberships.isNotEmpty),
-      onAddMember: () => _pickMember(context, cubit),
-      onRemove: (item) => cubit.removeMembership(item),
-      onEntityReturned: () => cubit.load(),
+    final home = cubit.homeWithSchema;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        EntityMembershipPanel(
+          entity: entity,
+          memberships: state.collectionMemberships,
+          members: state.collectionMembers,
+          onCatalog: () => _pickCollection(context, cubit, hasHome: state.collectionMemberships.isNotEmpty),
+          onAddMember: () => _pickMember(context, cubit),
+          onRemove: (item) => cubit.removeMembership(item),
+          onEntityReturned: () => cubit.load(),
+        ),
+        if (entity.isCollection)
+          CollectionSchemaPanel(
+            schema: cubit.schema,
+            suggestions: cubit.suggestedFields,
+            onChanged: cubit.saveSchema,
+          )
+        else if (home != null)
+          SchemaFieldsToFill(
+            collection: home,
+            missing: CollectionSchema.of(home).missingFor(entity),
+            onFill: cubit.fillField,
+          ),
+      ],
     );
   }
 

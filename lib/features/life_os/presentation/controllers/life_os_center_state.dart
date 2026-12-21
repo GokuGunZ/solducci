@@ -34,6 +34,9 @@ class RecentSeedGroup extends Equatable {
 class LifeOsCenterState extends Equatable {
   final LifeOsCenterStatus status;
   final List<LifeEntity> seeds;
+
+  /// Active collections, for `<Name` and their schemas in the capture bar.
+  final List<LifeEntity> collections;
   final List<LifeEntity> activeEntities;
   final List<LifeEntity> favoriteEntities;
   final List<RecentSeedGroup> recentSeedGroups;
@@ -55,6 +58,7 @@ class LifeOsCenterState extends Equatable {
   const LifeOsCenterState({
     this.status = LifeOsCenterStatus.initial,
     this.seeds = const [],
+    this.collections = const [],
     this.activeEntities = const [],
     this.favoriteEntities = const [],
     this.recentSeedGroups = const [],
@@ -79,6 +83,7 @@ class LifeOsCenterState extends Equatable {
   LifeOsCenterState copyWith({
     LifeOsCenterStatus? status,
     List<LifeEntity>? seeds,
+    List<LifeEntity>? collections,
     List<LifeEntity>? activeEntities,
     List<LifeEntity>? favoriteEntities,
     List<RecentSeedGroup>? recentSeedGroups,
@@ -95,6 +100,7 @@ class LifeOsCenterState extends Equatable {
     return LifeOsCenterState(
       status: status ?? this.status,
       seeds: seeds ?? this.seeds,
+      collections: collections ?? this.collections,
       activeEntities: activeEntities ?? this.activeEntities,
       favoriteEntities: favoriteEntities ?? this.favoriteEntities,
       recentSeedGroups: recentSeedGroups ?? this.recentSeedGroups,
@@ -116,6 +122,7 @@ class LifeOsCenterState extends Equatable {
   List<Object?> get props => [
         status,
         seeds,
+        collections,
         activeEntities,
         favoriteEntities,
         recentSeedGroups,
