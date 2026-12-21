@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
+import 'package:solducci/features/life_os/presentation/widgets/mention_text_field.dart';
 
 /// Combined modal sheet triggered when tapping the central Current Entity Hero Chip:
 /// displays an inline Name/Title editor at the top AND the full Nature (SemanticRole) selector below.
@@ -9,6 +10,7 @@ class EntityIdentityAndRoleSheet extends StatefulWidget {
   final SemanticRole currentRole;
   final ValueChanged<String> onRename;
   final ValueChanged<SemanticRole> onSelectRole;
+  final MentionEntitySource? mentionSource;
 
   const EntityIdentityAndRoleSheet({
     super.key,
@@ -16,6 +18,7 @@ class EntityIdentityAndRoleSheet extends StatefulWidget {
     required this.currentRole,
     required this.onRename,
     required this.onSelectRole,
+    this.mentionSource,
   });
 
   static Future<void> show(
@@ -24,6 +27,7 @@ class EntityIdentityAndRoleSheet extends StatefulWidget {
     required SemanticRole currentRole,
     required ValueChanged<String> onRename,
     required ValueChanged<SemanticRole> onSelectRole,
+    MentionEntitySource? mentionSource,
   }) {
     return showModalBottomSheet<void>(
       context: context,
@@ -34,6 +38,7 @@ class EntityIdentityAndRoleSheet extends StatefulWidget {
         currentRole: currentRole,
         onRename: onRename,
         onSelectRole: onSelectRole,
+        mentionSource: mentionSource,
       ),
     );
   }
@@ -106,8 +111,9 @@ class _EntityIdentityAndRoleSheetState extends State<EntityIdentityAndRoleSheet>
             Row(
               children: [
                 Expanded(
-                  child: TextField(
+                  child: MentionTextField(
                     controller: _nameController,
+                    source: widget.mentionSource,
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 16,

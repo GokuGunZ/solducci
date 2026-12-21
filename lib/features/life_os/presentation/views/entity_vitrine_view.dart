@@ -16,6 +16,7 @@ import 'package:solducci/features/life_os/presentation/widgets/entity_genealogy_
 import 'package:solducci/features/life_os/presentation/widgets/human_intention_action_sheet.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
 import 'package:solducci/features/life_os/presentation/widgets/living_block_card.dart';
+import 'package:solducci/features/life_os/presentation/widgets/mention_text_field.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:solducci/widgets/context_switcher.dart';
 import 'package:solducci/widgets/solducci_app_bar.dart';
@@ -132,6 +133,27 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
         description: entity.description,
       ),
       onSelectRole: (role) => cubit.setRole(role),
+      mentionSource: _mentionSource(context, entity),
+    );
+  }
+
+  /// '@' in a title, description or block edit: suggests the other active
+  /// entities of the same context and connects the one picked to [entity].
+  MentionEntitySource _mentionSource(BuildContext context, LifeEntity entity) {
+    final cubit = context.read<EntityVitrineCubit>();
+    return MentionEntitySource(
+      load: () async {
+        final all = await getIt<LifeEntityRepository>().getEntities(
+          groupId: entity.groupId,
+          isPersonal: entity.isPersonal,
+        );
+        return all.where((e) => e.isActive && e.id != entity.id).toList()
+          ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+      },
+      onSelected: (target) {
+        final already = cubit.state.connectedEntities.any((c) => c.entity.id == target.id);
+        if (!already) cubit.addConnection(target);
+      },
     );
   }
 
@@ -310,8 +332,9 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                             const SizedBox(height: 22),
 
                             // --- Inline Editable Description / Context ---
-                            TextField(
+                            MentionTextField(
                               controller: _descController,
+                              source: _mentionSource(context, entity),
                               focusNode: _descFocusNode,
                               maxLines: null,
                               style: const TextStyle(
@@ -482,6 +505,7 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                                   },
                                   onDelete: () => _handleDeleteBlock(context, block),
                                   onEntityReturned: () => cubit.load(),
+                                  mentionSource: _mentionSource(context, entity),
                                 );
                               }),
                             ],
@@ -1129,6 +1153,7 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
             : RolePropertyPacks.getSuggestionsForRole(entity.semanticRole);
         return ProjectDashboardView(
           rootProject: entity,
+          mentionSource: _mentionSource(context, entity),
           parents: state.parentEntities,
           children: state.childEntities,
           siblings: state.siblingEntities,

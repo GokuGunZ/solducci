@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_copy_modal.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
+import 'package:solducci/features/life_os/presentation/widgets/mention_text_field.dart';
 import 'package:solducci/theme/app_theme.dart';
 
 /// Unified Living Content Block Tile (matches the exact visual design of RecentSeedsSection / LifeEntityTile,
@@ -16,6 +17,7 @@ class LivingBlockCard extends StatefulWidget {
   final ValueChanged<String> onUpdate;
   final VoidCallback onDelete;
   final VoidCallback? onEntityReturned;
+  final MentionEntitySource? mentionSource;
 
   const LivingBlockCard({
     super.key,
@@ -25,6 +27,7 @@ class LivingBlockCard extends StatefulWidget {
     required this.onUpdate,
     required this.onDelete,
     this.onEntityReturned,
+    this.mentionSource,
   });
 
   @override
@@ -95,8 +98,9 @@ class _LivingBlockCardState extends State<LivingBlockCard> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  TextField(
+                  MentionTextField(
                     controller: _editController,
+                    source: widget.mentionSource,
                     autofocus: true,
                     maxLines: null,
                     style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.45),

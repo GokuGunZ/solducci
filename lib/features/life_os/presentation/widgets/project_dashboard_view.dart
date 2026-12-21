@@ -7,6 +7,7 @@ import 'package:solducci/features/life_os/presentation/controllers/entity_vitrin
 import 'package:solducci/features/life_os/presentation/widgets/entity_collections_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connections_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_genealogy_hero.dart';
+import 'package:solducci/features/life_os/presentation/widgets/mention_text_field.dart';
 import 'package:solducci/features/life_os/presentation/widgets/living_block_card.dart';
 import 'package:solducci/theme/app_theme.dart';
 
@@ -30,6 +31,7 @@ class ProjectDashboardView extends StatefulWidget {
   final VoidCallback onSwitchToGraph;
   final void Function(String text)? onAddThought;
   final void Function(String blockId, String text)? onUpdateThought;
+  final MentionEntitySource? mentionSource;
   final void Function(String blockId)? onDeleteThought;
   final void Function(EntityBlock block)? onDeleteBlock;
   final LifeEntity? Function(EntityBlock block)? linkedEntityResolver;
@@ -55,6 +57,7 @@ class ProjectDashboardView extends StatefulWidget {
     required this.onSwitchToGraph,
     this.onAddThought,
     this.onUpdateThought,
+    this.mentionSource,
     this.onDeleteThought,
     this.onDeleteBlock,
     this.linkedEntityResolver,
@@ -301,6 +304,7 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
                   linkedEntity: linked,
                   children: subChildren,
                   onUpdate: (newText) => widget.onUpdateThought?.call(block.id, newText),
+                  mentionSource: widget.mentionSource,
                   onDelete: () {
                     if (widget.onDeleteBlock != null) {
                       widget.onDeleteBlock!(block);
