@@ -1,4 +1,7 @@
 import 'package:equatable/equatable.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_dates.dart';
+import 'package:solducci/features/life_os/domain/capture/tag_resolver.dart';
+import 'package:solducci/features/life_os/domain/models/enums.dart';
 
 /// Where a symbol was written in a capture.
 enum CaptureScope {
@@ -12,10 +15,23 @@ enum CaptureScope {
   body,
 }
 
+/// How a `@` link was written.
+enum LinkModifier {
+  /// `@Name`: "part of" in the header, a simple link elsewhere.
+  none,
+
+  /// `@~Name`: a simple link, even in the header.
+  weak,
+
+  /// `@!Name`: a link marked as a blocker.
+  blocker,
+}
+
 /// A `@Name` reference, not resolved to an entity yet.
 class CaptureLink extends Equatable {
   final String name;
   final CaptureScope scope;
+  final LinkModifier modifier;
 
   /// The first `@` of the header: the owner of what is captured (`partOf`),
   /// or the entity that receives the blocks when there is no title.
@@ -28,13 +44,14 @@ class CaptureLink extends Equatable {
   const CaptureLink({
     required this.name,
     required this.scope,
+    this.modifier = LinkModifier.none,
     this.isOwner = false,
     required this.start,
     required this.end,
   });
 
   @override
-  List<Object?> get props => [name, scope, isOwner, start, end];
+  List<Object?> get props => [name, scope, modifier, isOwner, start, end];
 
   @override
   String toString() => 'CaptureLink($name, $scope${isOwner ? ', owner' : ''})';
@@ -99,18 +116,108 @@ class CaptureTag extends Equatable {
   String toString() => key == null ? 'CaptureTag($value)' : 'CaptureTag($key: $value)';
 }
 
+/// A `^date`, not turned into a day yet (that needs "now").
+class CaptureDate extends Equatable {
+  final String raw;
+  final CaptureScope scope;
+
+  /// Written in the header, the title or a line of only tags and dates:
+  /// it is the date of the captured entity (its deadline).
+  final bool onEntity;
+  final int start;
+  final int end;
+
+  const CaptureDate({
+    required this.raw,
+    required this.scope,
+    required this.onEntity,
+    required this.start,
+    required this.end,
+  });
+
+  @override
+  List<Object?> get props => [raw, scope, onEntity, start, end];
+}
+
+/// What a body line is, from its first characters.
+enum CaptureLineKind {
+  text,
+
+  /// `?Come gestisco l'offline`
+  question,
+
+  /// `=Uso Supabase perché è già lì`
+  decision,
+
+  /// `[ ] Scrivere il parser`
+  task,
+
+  /// `[x] Scritto`
+  doneTask,
+
+  /// `"Una citazione` or a bare link `https://...`
+  source,
+
+  /// `$12.50 hosting`
+  expense;
+
+  bool get isTask => this == task || this == doneTask;
+}
+
 /// One line of the body, with its indentation level (a tab or two spaces).
+/// [text] has the line's symbol taken off (`?`, `=`, `[ ]`, `"`).
 class CaptureLine extends Equatable {
   final String text;
   final int indent;
+  final CaptureLineKind kind;
 
-  const CaptureLine(this.text, {this.indent = 0});
+  /// The `^dates` of the line, as written. On a task line they are also
+  /// taken out of [text].
+  final List<String> dates;
+
+  const CaptureLine(
+    this.text, {
+    this.indent = 0,
+    this.kind = CaptureLineKind.text,
+    this.dates = const [],
+  });
 
   @override
-  List<Object?> get props => [text, indent];
+  List<Object?> get props => [text, indent, kind, dates];
 
   @override
-  String toString() => 'CaptureLine(${'  ' * indent}$text)';
+  String toString() => 'CaptureLine(${'  ' * indent}${kind.name}: $text)';
+}
+
+/// A body line with the lines indented under it.
+class CaptureNode extends Equatable {
+  final CaptureLine line;
+  final List<CaptureNode> children;
+
+  const CaptureNode(this.line, [this.children = const []]);
+
+  /// [lines] as a tree: a line owns the following lines indented deeper.
+  static List<CaptureNode> treeOf(List<CaptureLine> lines) {
+    var i = 0;
+    List<CaptureNode> level(int minIndent) {
+      final out = <CaptureNode>[];
+      while (i < lines.length && lines[i].indent >= minIndent) {
+        final line = lines[i++];
+        final children = level(line.indent + 1);
+        out.add(CaptureNode(line, children));
+      }
+      return out;
+    }
+
+    final roots = <CaptureNode>[];
+    while (i < lines.length) {
+      roots.addAll(level(lines[i].indent));
+    }
+    return roots;
+  }
+
+  @override
+  List<Object?> get props => [line, children];
 }
 
 /// What a capture says, before any name is resolved.
@@ -121,13 +228,35 @@ class CaptureReading extends Equatable {
   final List<CaptureCollectionRef> collections;
   final List<CaptureTag> tags;
 
+  /// `!idea`: the nature of what is captured.
+  final SemanticRole? nature;
+
+  /// `~esecuzione`: its posture.
+  final OperationMode? posture;
+
+  /// `%40`: its progress, 0 to 100.
+  final int? progress;
+
+  /// Every `^date` (see [CaptureDate.onEntity]).
+  final List<CaptureDate> dates;
+
   const CaptureReading({
     this.title,
     this.body = const [],
     this.links = const [],
     this.collections = const [],
     this.tags = const [],
+    this.nature,
+    this.posture,
+    this.progress,
+    this.dates = const [],
   });
+
+  /// The body as a tree of indented lines.
+  List<CaptureNode> get tree => CaptureNode.treeOf(body);
+
+  /// The date of the captured entity: the first one written for it.
+  String? get entityDate => dates.where((d) => d.onEntity).firstOrNull?.raw;
 
   static const empty = CaptureReading();
 
@@ -143,33 +272,105 @@ class CaptureReading extends Equatable {
   bool get isAddition => title == null && owner != null;
 
   bool get isEmpty =>
-      title == null && body.isEmpty && links.isEmpty && collections.isEmpty && tags.isEmpty;
+      title == null &&
+      body.isEmpty &&
+      links.isEmpty &&
+      collections.isEmpty &&
+      tags.isEmpty &&
+      nature == null &&
+      posture == null &&
+      progress == null &&
+      dates.isEmpty;
 
   @override
-  List<Object?> get props => [title, body, links, collections, tags];
+  List<Object?> get props =>
+      [title, body, links, collections, tags, nature, posture, progress, dates];
 }
 
-/// Reads the LifeOS capture syntax (`@ < #` for now) out of plain text.
+/// Reads the LifeOS capture syntax out of plain text.
 ///
 /// Pure: no I/O, no entity lookup. Every symbol is optional, and text without
 /// symbols is a valid capture whose first line is the title.
 ///
-/// - **Header**: the first lines starting with `@`, `<` or `#`.
+/// - **Header**: the first lines made of `@ < # ! ~ % ^` symbols.
 ///   `@Name` alone on a line takes the rest of the line as its name; with more
 ///   symbols on the line, names end at a space unless quoted (`@"Life OS"`).
 ///   `@X/Y` is `@X` followed by `<Y`. `<` binds to the last `@` before it.
-/// - **Title**: the first line that does not start with a symbol. Its tags
-///   are taken out of it.
-/// - **Body**: the rest. `@` and `#` inside it are read; a line made only of
-///   tags adds tags and no line. `<` is plain text outside the header.
-/// - `\@`, `\#`, `\<` write the character itself; `# Heading` (with a space)
-///   and `##` are Markdown, not tags; `a@b.com` and `C#` are not symbols.
+///   `@~X` is a simple link and `@!X` a blocker, never the owner.
+///   `!natura`, `~postura`, `%40` and `^data` must be known values, or the
+///   line is not a header line.
+/// - **Title**: the first line after the header, if it starts with no symbol.
+///   Its tags and dates are taken out of it. When the first line is typed
+///   (`?`, `=`, `[ ]`...) there is no title: the capture adds to the owner.
+/// - **Body**: the rest. A line starting with `?`, `=`, `[ ]`/`[x]`, `"`, a
+///   bare link or `$12` is typed; `@`, `#` and `^` inside a line are read; a
+///   line made only of tags and dates adds them and no line. Indented lines
+///   (a tab or two spaces) belong to the line above them.
+/// - `\@`, `\#`, `\?`... write the character itself; `# Heading` (with a
+///   space), `##` and `~~` are Markdown; `a@b.com` and `C#` are not symbols.
+/// - A line `---` splits the text into several captures that share the
+///   header ([readAll]).
 class CaptureReader {
   const CaptureReader._();
 
-  static const _headerSymbols = {'@', '<', '#'};
-  static const _inlineSymbols = {'@', '#'};
+  static const _headerSymbols = {'@', '<', '#', '!', '~', '%', '^'};
+  static const _inlineSymbols = {'@', '#', '^'};
+  static const _doubledMarkdown = {'#', '~'};
   static const _trailingPunctuation = '.,;:!?)]}';
+
+  static const natures = {
+    'seme': SemanticRole.seed,
+    'seed': SemanticRole.seed,
+    'idea': SemanticRole.idea,
+    'progetto': SemanticRole.project,
+    'project': SemanticRole.project,
+    'pratica': SemanticRole.practice,
+    'practice': SemanticRole.practice,
+    'concetto': SemanticRole.concept,
+    'concept': SemanticRole.concept,
+    'entita': SemanticRole.entity,
+    'entity': SemanticRole.entity,
+    'collezione': SemanticRole.collection,
+    'collection': SemanticRole.collection,
+  };
+
+  static final _taskMarker = RegExp(r'^\[([ xX])\][ \t]+');
+  static final _expense = RegExp(r'^\$\d');
+  static final _link = RegExp(r'^https?://\S');
+
+  /// [text] split at the lines `---`: one reading per part, each with the
+  /// header of the first part. Empty parts are left out.
+  static List<CaptureReading> readAll(String text) {
+    final lines = text.split('\n');
+    final parts = <List<String>>[[]];
+    for (final line in lines) {
+      if (line.trim() == '---') {
+        parts.add([]);
+      } else {
+        parts.last.add(line);
+      }
+    }
+    if (parts.length == 1) {
+      final reading = read(text);
+      return reading.isEmpty ? const [] : [reading];
+    }
+
+    final header = <String>[];
+    for (final line in parts.first) {
+      if (line.trim().isEmpty) continue;
+      if (_headerLine(line, 0) == null) break;
+      header.add(line);
+    }
+    final out = <CaptureReading>[];
+    for (var i = 0; i < parts.length; i++) {
+      final part = parts[i];
+      if (part.every((l) => l.trim().isEmpty)) continue;
+      final reading = read([if (i > 0) ...header, ...part].join('\n'));
+      if (i > 0 && reading.title == null && reading.body.isEmpty) continue;
+      out.add(reading);
+    }
+    return out;
+  }
 
   static CaptureReading read(String text) {
     if (text.trim().isEmpty) return CaptureReading.empty;
@@ -177,9 +378,14 @@ class CaptureReader {
     final links = <CaptureLink>[];
     final collections = <CaptureCollectionRef>[];
     final tags = <CaptureTag>[];
+    final dates = <CaptureDate>[];
     final body = <CaptureLine>[];
     String? title;
+    SemanticRole? nature;
+    OperationMode? posture;
+    int? progress;
     var inHeader = true;
+    var titleOpen = true;
     String? lastHeaderLink;
 
     var offset = 0;
@@ -189,22 +395,27 @@ class CaptureReader {
       final line = rawLine.endsWith('\r') ? rawLine.substring(0, rawLine.length - 1) : rawLine;
       if (line.trim().isEmpty) continue;
 
-      if (inHeader && title == null && _startsWithSymbol(line)) {
-        for (final token in _headerTokens(line, lineOffset)) {
+      final headerTokens = inHeader ? _headerLine(line, lineOffset) : null;
+      if (headerTokens != null) {
+        for (final token in headerTokens) {
           switch (token.symbol) {
             case '@':
-              final slash = token.quoted ? -1 : token.value.indexOf('/');
-              final name = slash > 0 ? token.value.substring(0, slash).trim() : token.value;
-              final isOwner = !links.any((l) => l.isOwner);
+              final (modifier, value) = _modifierOf(token);
+              final slash = token.quoted ? -1 : value.indexOf('/');
+              final name = slash > 0 ? value.substring(0, slash).trim() : value;
+              if (name.isEmpty) continue;
+              final isOwner =
+                  modifier == LinkModifier.none && !links.any((l) => l.isOwner);
               links.add(CaptureLink(
                 name: name,
                 scope: CaptureScope.header,
+                modifier: modifier,
                 isOwner: isOwner,
                 start: token.start,
                 end: token.end,
               ));
               lastHeaderLink = name;
-              final collection = slash > 0 ? token.value.substring(slash + 1).trim() : '';
+              final collection = slash > 0 ? value.substring(slash + 1).trim() : '';
               if (collection.isNotEmpty) {
                 collections.add(CaptureCollectionRef(
                   name: collection,
@@ -222,40 +433,70 @@ class CaptureReader {
               ));
             case '#':
               tags.add(_tag(token, CaptureScope.header));
+            case '!':
+              nature = natures[TagResolver.normalize(token.value)];
+            case '~':
+              posture = TagResolver.modeAliases[TagResolver.normalize(token.value)];
+            case '%':
+              progress = int.parse(token.value);
+            case '^':
+              dates.add(_date(token, CaptureScope.header, onEntity: true));
           }
         }
         continue;
       }
       inHeader = false;
 
-      final scope = title == null ? CaptureScope.title : CaptureScope.body;
+      final indent = _indentOf(line);
+      final content = line.trimLeft();
+      final (kind, marker) = _kindOf(content);
+      final isTitle = titleOpen && kind == CaptureLineKind.text;
+      titleOpen = false;
+      final scope = isTitle ? CaptureScope.title : CaptureScope.body;
+
       final tokens = _scan(line, lineOffset, _inlineSymbols);
+      final dateTokens = tokens.where((t) => t.symbol == '^').toList();
+      final metaOnly = kind == CaptureLineKind.text &&
+          !isTitle &&
+          tokens.isNotEmpty &&
+          tokens.every((t) => t.symbol != '@') &&
+          _plainText(line, tokens, lineOffset).trim().isEmpty;
       for (final token in tokens) {
-        if (token.symbol == '@') {
-          links.add(CaptureLink(
-            name: token.value,
-            scope: scope,
-            start: token.start,
-            end: token.end,
-          ));
-        } else {
-          tags.add(_tag(token, scope));
+        switch (token.symbol) {
+          case '@':
+            final (modifier, name) = _modifierOf(token);
+            if (name.isEmpty) continue;
+            links.add(CaptureLink(
+              name: name,
+              scope: scope,
+              modifier: modifier,
+              start: token.start,
+              end: token.end,
+            ));
+          case '#':
+            tags.add(_tag(token, scope));
+          case '^':
+            dates.add(_date(token, scope, onEntity: isTitle || metaOnly));
         }
       }
 
-      if (scope == CaptureScope.title) {
-        title = _plainText(line, tokens.where((t) => t.symbol == '#'), lineOffset).trim();
+      if (isTitle) {
+        title = _plainText(line, tokens.where((t) => t.symbol != '@'), lineOffset).trim();
         continue;
       }
-      final onlyTags = tokens.isNotEmpty &&
-          tokens.every((t) => t.symbol == '#') &&
-          _plainText(line, tokens, lineOffset).trim().isEmpty;
-      if (onlyTags) continue;
+      if (metaOnly) continue;
 
-      final indent = _indentOf(line);
+      final removed = kind.isTask ? dateTokens : const <_Token>[];
+      var lineText = _plainText(line, removed, lineOffset).trimLeft().substring(marker);
+      if (kind == CaptureLineKind.source && content.startsWith('"') && lineText.trimRight().endsWith('"')) {
+        lineText = lineText.trimRight();
+        lineText = lineText.substring(0, lineText.length - 1);
+      }
       body.add(CaptureLine(
-        _plainText(line, const [], lineOffset).trimLeft(),
+        lineText.trim(),
         indent: indent,
+        kind: kind,
+        dates: [for (final t in dateTokens) t.value],
       ));
     }
 
@@ -265,6 +506,10 @@ class CaptureReader {
       links: links,
       collections: collections,
       tags: tags,
+      nature: nature,
+      posture: posture,
+      progress: progress,
+      dates: dates,
     );
   }
 
@@ -311,17 +556,81 @@ class CaptureReader {
     return out.join('\n');
   }
 
-  static bool _startsWithSymbol(String line) {
+  /// The tokens of a header line, or null when [line] is not one: it must
+  /// start with a symbol and every `! ~ % ^` on it must be a known value.
+  static List<_Token>? _headerLine(String line, int lineOffset) {
     final trimmed = line.trimLeft();
-    final start = line.length - trimmed.length;
-    return _scan(line, 0, _headerSymbols).any((t) => t.start == start);
+    final start = lineOffset + line.length - trimmed.length;
+    final tokens = _headerTokens(line, lineOffset);
+    if (tokens.isEmpty || tokens.first.start != start) return null;
+    for (final token in tokens) {
+      final valid = switch (token.symbol) {
+        '!' => natures.containsKey(TagResolver.normalize(token.value)),
+        '~' => TagResolver.modeAliases.containsKey(TagResolver.normalize(token.value)),
+        '%' => _progress(token.value) != null,
+        '^' => CaptureDates.isDate(token.value),
+        _ => true,
+      };
+      if (!valid) return null;
+    }
+    return tokens;
   }
+
+  static int? _progress(String value) {
+    final n = int.tryParse(value);
+    return n != null && n >= 0 && n <= 100 ? n : null;
+  }
+
+  /// The kind of a body line and the length of its symbol.
+  static (CaptureLineKind, int) _kindOf(String content) {
+    if (content.startsWith(r'\')) return (CaptureLineKind.text, 0);
+    final task = _taskMarker.firstMatch(content);
+    if (task != null && content.length > task.end) {
+      return (task[1] == ' ' ? CaptureLineKind.task : CaptureLineKind.doneTask, task.end);
+    }
+    for (final (symbol, kind) in const [
+      ('?', CaptureLineKind.question),
+      ('=', CaptureLineKind.decision),
+      ('"', CaptureLineKind.source),
+    ]) {
+      if (!content.startsWith(symbol) || content.length < 2) continue;
+      if (content[1] == symbol) break; // `??`, `==`: plain text
+      var marker = 1;
+      while (marker < content.length && _isSpace(content[marker])) {
+        marker++;
+      }
+      if (marker < content.length) return (kind, marker);
+    }
+    if (_link.hasMatch(content)) return (CaptureLineKind.source, 0);
+    if (_expense.hasMatch(content)) return (CaptureLineKind.expense, 0);
+    return (CaptureLineKind.text, 0);
+  }
+
+  /// `@~Name` and `@!Name`.
+  static (LinkModifier, String) _modifierOf(_Token token) {
+    final value = token.value;
+    if (token.quoted || value.length < 2) return (LinkModifier.none, value);
+    return switch (value[0]) {
+      '~' => (LinkModifier.weak, _unquote(value.substring(1))),
+      '!' => (LinkModifier.blocker, _unquote(value.substring(1))),
+      _ => (LinkModifier.none, value),
+    };
+  }
+
+  static CaptureDate _date(_Token token, CaptureScope scope, {required bool onEntity}) =>
+      CaptureDate(
+        raw: token.value,
+        scope: scope,
+        onEntity: onEntity,
+        start: token.start,
+        end: token.end,
+      );
 
   /// Header tokens, with the "rest of the line is the name" rule for a line
   /// holding a single unquoted `@` or `<`.
   static List<_Token> _headerTokens(String line, int lineOffset) {
     final tokens = _scan(line, lineOffset, _headerSymbols);
-    if (tokens.length == 1 && tokens.first.symbol != '#' && !tokens.first.quoted) {
+    if (tokens.length == 1 && const {'@', '<'}.contains(tokens.first.symbol) && !tokens.first.quoted) {
       final token = tokens.first;
       final rest = _unescape(line.substring(token.start - lineOffset + 1)).trim();
       if (rest.isNotEmpty) {
@@ -371,15 +680,16 @@ class CaptureReader {
         continue;
       }
       final next = line[i + 1];
-      if (_isSpace(next) || (char == '#' && next == '#')) {
-        // `# Heading`, `##`, a lone symbol: plain text. Skip a run of `#`.
+      if (_isSpace(next) || (_doubledMarkdown.contains(char) && next == char)) {
+        // `# Heading`, `##`, `~~`, a lone symbol: plain text. Skip the run.
         while (i < line.length && line[i] == char) {
           i++;
         }
         continue;
       }
       final read = _readValue(line, i + 1);
-      if (read.value.isEmpty) {
+      final isDate = char != '^' || CaptureDates.isDate(read.value);
+      if (read.value.isEmpty || !isDate) {
         i = read.end;
         continue;
       }
@@ -439,7 +749,7 @@ class CaptureReader {
   }
 
   static String _unescape(String text) =>
-      text.replaceAllMapped(RegExp(r'\\([@#<\\])'), (m) => m[1]!);
+      text.replaceAllMapped(RegExp(r'\\([@#<\\!~%^?=$"\[])'), (m) => m[1]!);
 
   static String _unquote(String text) {
     final t = text.trim();

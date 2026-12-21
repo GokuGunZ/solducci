@@ -44,7 +44,12 @@ class EntityTaskItem extends Equatable {
 /// belong to the entity's document (`tasks.document_id` = entity id).
 abstract class EntityTaskGateway {
   Future<List<EntityTaskItem>> tasksFor(String entityId);
-  Future<EntityTaskItem> create(String entityId, String title);
+  Future<EntityTaskItem> create(
+    String entityId,
+    String title, {
+    String? parentTaskId,
+    DateTime? dueDate,
+  });
   Future<void> setDone(String taskId, bool done);
 }
 

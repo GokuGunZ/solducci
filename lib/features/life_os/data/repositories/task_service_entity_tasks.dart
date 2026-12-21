@@ -16,11 +16,18 @@ class TaskServiceEntityTasks implements EntityTaskGateway {
   }
 
   @override
-  Future<EntityTaskItem> create(String entityId, String title) async {
+  Future<EntityTaskItem> create(
+    String entityId,
+    String title, {
+    String? parentTaskId,
+    DateTime? dueDate,
+  }) async {
     final now = DateTime.now();
     final created = await _tasks.createTask(Task(
       id: '',
       documentId: entityId,
+      parentTaskId: parentTaskId,
+      dueDate: dueDate,
       title: title.trim(),
       status: TaskStatus.pending,
       position: 0,

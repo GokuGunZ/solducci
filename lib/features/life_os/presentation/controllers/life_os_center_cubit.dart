@@ -1,3 +1,4 @@
+import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
@@ -13,6 +14,7 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
   final LifeEntityRepository _entityRepository;
   final EntityRelationRepository? _relationRepository;
   final ContextManager? _contextManager;
+  final EntityTaskGateway? _taskGateway;
   final String? _injectedUserId;
   final _uuid = const Uuid();
   SeedDraft? _lastFailedDraft;
@@ -25,9 +27,11 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
     required LifeEntityRepository entityRepository,
     EntityRelationRepository? relationRepository,
     ContextManager? contextManager,
+    EntityTaskGateway? taskGateway,
     String? currentUserId,
   })  : _entityRepository = entityRepository,
         _relationRepository = relationRepository,
+        _taskGateway = taskGateway,
         _contextManager = contextManager ?? _tryGetContextManager(),
         _injectedUserId = currentUserId,
         super(const LifeOsCenterState()) {
@@ -332,8 +336,22 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
     final result = await SeedCaptureService(
       entityRepository: _entityRepository,
       relationRepository: _relationRepository,
+      taskGateway: _taskGateway,
     ).capture(draft, isRetry: isRetry);
     if (isClosed) return result;
+
+    // Several seeds, children or an addition to an existing entity: the
+    // lists are simpler to read again than to patch.
+    if (result.seed != null && result.isStructured) {
+      _lastFailedDraft = null;
+      emit(state.copyWith(
+        isCapturing: false,
+        captureError: () => null,
+        lastFailedCaptureTitle: () => null,
+      ));
+      await loadEntities();
+      return result;
+    }
 
     final seed = result.seed;
     if (seed == null) {

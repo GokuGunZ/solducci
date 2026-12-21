@@ -1,9 +1,11 @@
 import 'package:equatable/equatable.dart';
 import 'package:solducci/core/logging/app_logger.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_plan.dart';
 import 'package:solducci/features/life_os/domain/capture/capture_reader.dart';
 import 'package:solducci/features/life_os/domain/capture/tag_resolver.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
 import 'package:uuid/uuid.dart';
 
@@ -58,17 +60,36 @@ class SeedCaptureResult extends Equatable {
   /// Parents whose living blocks were extended, as stored.
   final List<LifeEntity> updatedParents;
 
+  /// A structured capture: every entity it created (seeds of each `---`
+  /// part, child seeds), in order.
+  final List<LifeEntity> created;
+
+  /// A capture without a title: the existing entity it added to, as stored.
+  /// [seed] is then that entity.
+  final LifeEntity? appendedTo;
+
+  /// `@Name` and `<Collection` written in the text that matched no single
+  /// entity: they stay as text.
+  final List<String> unresolvedNames;
+
   const SeedCaptureResult({
     required this.status,
     this.seed,
     this.failedMentions = const [],
     this.updatedParents = const [],
+    this.created = const [],
+    this.appendedTo,
+    this.unresolvedNames = const [],
   });
 
   const SeedCaptureResult.failed() : this(status: SeedCaptureStatus.failed);
 
+  /// Read with the capture syntax: more than one seed, or an addition.
+  bool get isStructured => created.length > 1 || appendedTo != null;
+
   @override
-  List<Object?> get props => [status, seed, failedMentions, updatedParents];
+  List<Object?> get props =>
+      [status, seed, failedMentions, updatedParents, created, appendedTo, unresolvedNames];
 }
 
 /// The single place where a seed, its links and its parent's living blocks are
@@ -81,20 +102,40 @@ class SeedCaptureResult extends Equatable {
 class SeedCaptureService {
   final LifeEntityRepository _entities;
   final EntityRelationRepository? _relations;
+  final EntityTaskGateway? _tasks;
+  final Future<List<LifeEntity>> Function()? _nameCandidates;
   final Uuid _uuid;
 
+  /// [taskGateway] stores the `[ ]` lines as tasks; without it they are kept
+  /// as text blocks. [nameCandidates] are the entities a `@Name` written in
+  /// the text may stand for; by default those of the draft's group.
   const SeedCaptureService({
     required LifeEntityRepository entityRepository,
     EntityRelationRepository? relationRepository,
+    EntityTaskGateway? taskGateway,
+    Future<List<LifeEntity>> Function()? nameCandidates,
     Uuid uuid = const Uuid(),
   })  : _entities = entityRepository,
         _relations = relationRepository,
+        _tasks = taskGateway,
+        _nameCandidates = nameCandidates,
         _uuid = uuid;
 
   /// Stores [draft]. Pass [isRetry] when an earlier attempt with the same
   /// [SeedDraft.seedId] may have reached the server.
+  ///
+  /// Text using the capture syntax beyond a single line with `#tags` (a
+  /// header, typed lines, indentation, `---`, no title) is stored by
+  /// [_captureStructured].
   Future<SeedCaptureResult> capture(SeedDraft draft, {bool isRetry = false}) async {
     final now = DateTime.now();
+    if (draft.description == null) {
+      final plans = [
+        for (final reading in CaptureReader.readAll(draft.title)) CapturePlan.of(reading, now: now),
+      ];
+      final plain = plans.isEmpty || (plans.length == 1 && plans.single.isPlain);
+      if (!plain) return _captureStructured(draft, plans, now: now, isRetry: isRetry);
+    }
     final LifeEntity seed;
     try {
       seed = await ensureEntity(
@@ -180,6 +221,300 @@ class SeedCaptureService {
     return (failed: failed, updatedParents: updatedParents);
   }
 
+  // ---------------------------------------------------------------------------
+  // Structured capture (LIFE_OS_COLLECTIONS_AND_CAPTURE_SYNTAX_V0_1 §5)
+  // ---------------------------------------------------------------------------
+
+  /// Ids of everything a structured capture creates come from the draft's
+  /// [SeedDraft.seedId] and the place in the text, so a retry finds what an
+  /// earlier attempt stored instead of creating it twice.
+  String _idFor(SeedDraft draft, String path) =>
+      _uuid.v5(Namespace.url.value, 'lifeos-capture:${draft.seedId}/$path');
+
+  Future<SeedCaptureResult> _captureStructured(
+    SeedDraft draft,
+    List<CapturePlan> plans, {
+    required DateTime now,
+    required bool isRetry,
+  }) async {
+    final resolver = _NameResolver(
+      () => _nameCandidates?.call() ??
+          _entities.getEntities(groupId: draft.groupId, isPersonal: draft.groupId == null),
+    );
+    final ownerChip = draft.mentions
+            .where((m) => m.relationType == RelationType.partOf && m.isLeadingTag)
+            .firstOrNull ??
+        draft.mentions.where((m) => m.relationType == RelationType.partOf).firstOrNull;
+
+    final created = <LifeEntity>[];
+    final updatedParents = <LifeEntity>[];
+    final failedMentions = <SeedMention>[];
+    final unresolved = <String>{};
+    LifeEntity? appendedTo;
+    var problems = false;
+
+    for (var i = 0; i < plans.length; i++) {
+      var plan = plans[i];
+      final reading = plan.reading;
+      final path = 'p$i';
+
+      // The owner: a "figlio di" chip, else the first `@` of the header.
+      final ownerLink = reading.owner;
+      LifeEntity? owner;
+      if (ownerChip != null) {
+        owner = await _entities.getEntityById(ownerChip.entityId);
+      } else if (ownerLink != null) {
+        owner = await resolver.entity(ownerLink.name);
+        if (owner == null) unresolved.add(ownerLink.name);
+      }
+
+      if (plan.isAddition && owner == null) plan = plan.withTitleFromBody(now: now);
+      if (plan.title == null && plan.items.isEmpty && owner == null) continue;
+
+      try {
+        final LifeEntity target;
+        if (plan.isAddition) {
+          // No title: the blocks go to the owner.
+          final ownerEntity = owner!;
+          final blocks = _blocksFor(draft, plan.items, path, ownerEntity.blocks, now);
+          final updated = plan.applyTo(ownerEntity).copyWith(blocks: blocks, updatedAt: now);
+          target = updated == ownerEntity ? ownerEntity : await _entities.updateEntity(updated);
+          appendedTo = target;
+          final others = [
+            for (final m in draft.mentions)
+              if (m.entityId != target.id) m,
+          ];
+          final links = await linkMentions(target, others, verifyFirst: isRetry, guardCycles: true);
+          failedMentions.addAll(links.failed);
+          updatedParents.addAll(links.updatedParents);
+        } else {
+          final id = i == 0 ? draft.seedId : _idFor(draft, path);
+          final entity = plan.applyTo(LifeEntity(
+            id: id,
+            userId: draft.userId,
+            groupId: draft.groupId,
+            title: plan.title!,
+            semanticRole: SemanticRole.seed,
+            lifecycleState: LifecycleState.active,
+            currentMode: OperationMode.exploration,
+            createdAt: now,
+            updatedAt: now,
+          ));
+          target = await ensureEntity(
+            entity.copyWith(blocks: _blocksFor(draft, plan.items, path, const [], now)),
+            verifyFirst: isRetry || i > 0,
+          );
+          created.add(target);
+          final links = await linkMentions(target, draft.mentions, verifyFirst: isRetry);
+          failedMentions.addAll(links.failed);
+          updatedParents.addAll(links.updatedParents);
+
+          // A typed owner (`@Solducci` in the header) when there is no chip.
+          if (ownerChip == null && owner != null) {
+            final parent = await _link(target, owner.id, RelationType.partOf, verifyFirst: isRetry);
+            if (parent != null) updatedParents.add(parent);
+          }
+          // Home collection (`<Moduli`, `@Solducci/Moduli`).
+          final home = reading.collections.firstOrNull;
+          if (home != null) {
+            final collection = await resolver.collection(home.name);
+            if (collection == null) {
+              unresolved.add(home.name);
+            } else {
+              await _link(target, collection.id, RelationType.memberOf,
+                  metadata: const {'home': true}, verifyFirst: isRetry);
+            }
+          }
+        }
+
+        // `@~Name`, `@!Name` and `@Name` written inside the text.
+        for (final link in reading.links) {
+          if (link.isOwner) continue;
+          final other = await resolver.entity(link.name);
+          if (other == null) {
+            unresolved.add(link.name);
+            continue;
+          }
+          if (other.id == target.id || draft.mentions.any((m) => m.entityId == other.id)) continue;
+          await _link(
+            target,
+            other.id,
+            RelationType.relatesTo,
+            blocker: link.modifier == LinkModifier.blocker,
+            verifyFirst: isRetry,
+          );
+        }
+
+        final ok = await _storeItems(draft, target, plan.items, path, now, isRetry, created);
+        if (!ok) problems = true;
+      } catch (e, stackTrace) {
+        AppLogger.error('Structured capture not stored', e, stackTrace);
+        if (i == 0 && created.isEmpty && appendedTo == null) return const SeedCaptureResult.failed();
+        problems = true;
+      }
+    }
+
+    final seed = created.firstOrNull ?? appendedTo;
+    if (seed == null) return const SeedCaptureResult.failed();
+    return SeedCaptureResult(
+      status: problems || failedMentions.isNotEmpty ? SeedCaptureStatus.partial : SeedCaptureStatus.saved,
+      seed: seed,
+      failedMentions: failedMentions,
+      updatedParents: updatedParents,
+      created: created,
+      appendedTo: appendedTo,
+      unresolvedNames: unresolved.toList(),
+    );
+  }
+
+  /// [existing] blocks followed by the planned blocks not stored yet (and,
+  /// without a task gateway, the tasks as text).
+  List<EntityBlock> _blocksFor(
+    SeedDraft draft,
+    List<PlannedItem> items,
+    String path,
+    List<EntityBlock> existing,
+    DateTime now,
+  ) {
+    final blocks = [...existing];
+    final known = {for (final b in existing) b.id};
+    var k = 0;
+    void add(String content, {BlockKind kind = BlockKind.text, BlockStatus? status, String? answer}) {
+      final id = _idFor(draft, '$path/b${k++}');
+      if (known.contains(id)) return;
+      blocks.add(EntityBlock(
+        id: id,
+        content: content,
+        position: blocks.length,
+        createdAt: now,
+        kind: kind,
+        status: status,
+        answer: answer,
+      ));
+    }
+
+    void addTask(PlannedTask task, int depth) {
+      add('${'  ' * depth}${task.done ? '[x]' : '[ ]'} ${task.title}');
+      for (final sub in task.subtasks) {
+        addTask(sub, depth + 1);
+      }
+    }
+
+    for (final item in items) {
+      switch (item) {
+        case PlannedBlock():
+          add(item.content, kind: item.kind, status: item.status, answer: item.answer);
+        case PlannedTask():
+          if (_tasks == null) addTask(item, 0);
+        case PlannedChild():
+          break;
+      }
+    }
+    return blocks;
+  }
+
+  /// Child seeds and tasks of [owner], depth first. False when something
+  /// could not be stored (the rest is still tried).
+  Future<bool> _storeItems(
+    SeedDraft draft,
+    LifeEntity owner,
+    List<PlannedItem> items,
+    String path,
+    DateTime now,
+    bool verifyFirst,
+    List<LifeEntity> created,
+  ) async {
+    var ok = true;
+    var c = 0;
+    List<EntityTaskItem>? existingTasks;
+    for (final item in items) {
+      try {
+        switch (item) {
+          case PlannedBlock():
+            break;
+          case PlannedChild():
+            final childPath = '$path/c${c++}';
+            final child = await ensureEntity(
+              LifeEntity(
+                id: _idFor(draft, childPath),
+                userId: draft.userId,
+                groupId: owner.groupId ?? draft.groupId,
+                title: item.title,
+                semanticRole: SemanticRole.seed,
+                lifecycleState: LifecycleState.active,
+                currentMode: OperationMode.exploration,
+                createdAt: now,
+                updatedAt: now,
+                blocks: _blocksFor(draft, item.items, childPath, const [], now),
+              ),
+              verifyFirst: true,
+            );
+            created.add(child);
+            await _link(child, owner.id, RelationType.partOf, verifyFirst: true);
+            if (!await _storeItems(draft, child, item.items, childPath, now, verifyFirst, created)) {
+              ok = false;
+            }
+          case PlannedTask():
+            final tasks = _tasks;
+            if (tasks == null) break;
+            existingTasks ??= verifyFirst ? await tasks.tasksFor(owner.id) : const [];
+            await _storeTask(tasks, owner.id, item, null, existingTasks);
+        }
+      } catch (e, stackTrace) {
+        AppLogger.error('Capture item not stored', e, stackTrace);
+        ok = false;
+      }
+    }
+    return ok;
+  }
+
+  Future<void> _storeTask(
+    EntityTaskGateway tasks,
+    String entityId,
+    PlannedTask task,
+    String? parentTaskId,
+    List<EntityTaskItem> existing,
+  ) async {
+    final already = parentTaskId == null
+        ? existing.where((t) => t.title == task.title).firstOrNull
+        : null;
+    final stored = already ??
+        await tasks.create(entityId, task.title, parentTaskId: parentTaskId, dueDate: task.dueDate);
+    if (already == null && task.done) await tasks.setDone(stored.id, true);
+    if (already != null) return; // sub-tasks were stored with it
+    for (final sub in task.subtasks) {
+      await _storeTask(tasks, entityId, sub, stored.id, existing);
+    }
+  }
+
+  /// Stores a relation from [source] to [targetId]; for `partOf` also the
+  /// living block in the parent, which is returned.
+  Future<LifeEntity?> _link(
+    LifeEntity source,
+    String targetId,
+    RelationType type, {
+    bool blocker = false,
+    Map<String, dynamic> metadata = const {},
+    bool verifyFirst = false,
+  }) async {
+    await ensureRelation(
+      EntityRelation(
+        id: _uuid.v4(),
+        userId: source.userId ?? '',
+        sourceId: source.id,
+        targetType: TargetType.entity,
+        targetId: targetId,
+        relationType: type,
+        contextStatus: blocker ? ContextStatus.blocker : null,
+        metadata: metadata,
+        createdAt: DateTime.now(),
+      ),
+      verifyFirst: verifyFirst,
+    );
+    if (type != RelationType.partOf) return null;
+    return _appendToParent(targetId, source);
+  }
+
   EntityRelation relationForMention(LifeEntity source, SeedMention mention) {
     return EntityRelation(
       id: _uuid.v4(),
@@ -250,5 +585,36 @@ class SeedCaptureService {
       ],
       updatedAt: now,
     );
+  }
+}
+
+/// Finds the entity a name written in a capture stands for: the only one
+/// with that title (case and accents aside). Loads the candidates once.
+class _NameResolver {
+  final Future<List<LifeEntity>> Function() _load;
+  List<LifeEntity>? _candidates;
+
+  _NameResolver(this._load);
+
+  Future<List<LifeEntity>> _all() async {
+    try {
+      return _candidates ??= await _load();
+    } catch (e) {
+      return _candidates = const [];
+    }
+  }
+
+  Future<LifeEntity?> entity(String name) async {
+    final key = TagResolver.normalize(name);
+    final matches = (await _all()).where((e) => TagResolver.normalize(e.title) == key).toList();
+    return matches.length == 1 ? matches.single : null;
+  }
+
+  Future<LifeEntity?> collection(String name) async {
+    final key = TagResolver.normalize(name);
+    final matches = (await _all())
+        .where((e) => e.isCollection && TagResolver.normalize(e.title) == key)
+        .toList();
+    return matches.length == 1 ? matches.single : null;
   }
 }

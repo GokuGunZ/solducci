@@ -23,7 +23,7 @@ class _FakeTasks implements EntityTaskGateway {
   final List<(String, bool)> doneCalls = [];
 
   @override
-  Future<EntityTaskItem> create(String entityId, String title) async {
+  Future<EntityTaskItem> create(String entityId, String title, {String? parentTaskId, DateTime? dueDate}) async {
     final item = EntityTaskItem(id: 't${byEntity.length}-$title', title: title);
     byEntity.putIfAbsent(entityId, () => []).add(item);
     return item;

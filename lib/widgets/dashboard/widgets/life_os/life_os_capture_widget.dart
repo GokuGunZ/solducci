@@ -1,3 +1,5 @@
+import 'package:solducci/features/life_os/data/repositories/task_service_entity_tasks.dart';
+import 'package:solducci/service/task_service.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -208,6 +210,9 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
                 availableEntities: _cachedEntities,
                 entityRepository: entityRepo,
                 relationRepository: relationRepo,
+                taskGateway: getIt.isRegistered<TaskService>()
+                    ? TaskServiceEntityTasks(taskService: getIt<TaskService>())
+                    : null,
                 targetUserId: targetUserId,
                 targetGroupId: targetGroupId,
                 onTextSyncedBack: (remainingText) {
