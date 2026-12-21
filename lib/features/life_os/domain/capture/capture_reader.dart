@@ -175,11 +175,16 @@ class CaptureLine extends Equatable {
   /// taken out of [text].
   final List<String> dates;
 
+  /// Offset of the line's first character (after the indentation) in the
+  /// captured text; -1 when unknown. Not part of equality.
+  final int start;
+
   const CaptureLine(
     this.text, {
     this.indent = 0,
     this.kind = CaptureLineKind.text,
     this.dates = const [],
+    this.start = -1,
   });
 
   @override
@@ -335,6 +340,16 @@ class CaptureReader {
   };
 
   static final _taskMarker = RegExp(r'^\[([ xX])\][ \t]+');
+
+  /// Readable commands at the start of a line: `/domanda Come...`.
+  static const commands = {
+    'domanda': CaptureLineKind.question,
+    'decisione': CaptureLineKind.decision,
+    'task': CaptureLineKind.task,
+    'fatto': CaptureLineKind.doneTask,
+    'fonte': CaptureLineKind.source,
+  };
+  static final _command = RegExp(r'^/([a-zA-Z]+)[ \t]+\S');
   static final _expense = RegExp(r'^\$\d');
   static final _link = RegExp(r'^https?://\S');
 
@@ -497,6 +512,7 @@ class CaptureReader {
         indent: indent,
         kind: kind,
         dates: [for (final t in dateTokens) t.value],
+        start: lineOffset + line.length - content.length,
       ));
     }
 
@@ -584,6 +600,11 @@ class CaptureReader {
   /// The kind of a body line and the length of its symbol.
   static (CaptureLineKind, int) _kindOf(String content) {
     if (content.startsWith(r'\')) return (CaptureLineKind.text, 0);
+    final command = _command.firstMatch(content);
+    if (command != null) {
+      final kind = commands[command[1]!.toLowerCase()];
+      if (kind != null) return (kind, command.end - 1);
+    }
     final task = _taskMarker.firstMatch(content);
     if (task != null && content.length > task.end) {
       return (task[1] == ' ' ? CaptureLineKind.task : CaptureLineKind.doneTask, task.end);
@@ -749,7 +770,7 @@ class CaptureReader {
   }
 
   static String _unescape(String text) =>
-      text.replaceAllMapped(RegExp(r'\\([@#<\\!~%^?=$"\[])'), (m) => m[1]!);
+      text.replaceAllMapped(RegExp(r'\\([@#<\\!~%^?=$"\[/])'), (m) => m[1]!);
 
   static String _unquote(String text) {
     final t = text.trim();
