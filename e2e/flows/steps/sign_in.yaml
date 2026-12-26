@@ -7,9 +7,9 @@ appId: com.gokugunz.solducci
       SET: reset=1
 - launchApp:
     clearState: true
-- tapOn: eMail
+- tapOn: Email
 - inputText: spike@example.test
 - tapOn: Password
 - inputText: spike-only
-- tapOn: Login
+- tapOn: Accedi
 - assertVisible: Economia.*

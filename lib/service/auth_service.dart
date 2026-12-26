@@ -25,15 +25,56 @@ class AuthService {
     );
   }
 
-  Future<AuthResponse> signUpWithPassword(String email, String password) async {
-    return await _supabaseClient.auth.signUp(
+  /// Creates the account. Returns false when the address must still be confirmed
+  /// with the code sent by email.
+  ///
+  /// If the address already has an account Supabase answers in the same way, on
+  /// purpose, and sends nothing.
+  Future<bool> signUpWithPassword(String email, String password, {String? nickname}) async {
+    final response = await _supabaseClient.auth.signUp(
       email: email,
       password: password,
+      data: nickname == null ? null : {'nickname': nickname},
     );
+    return response.session != null;
+  }
+
+  /// Confirms the address and signs the user in.
+  Future<void> confirmSignUp(String email, String code) async {
+    await _supabaseClient.auth.verifyOTP(email: email, token: code, type: OtpType.signup);
+  }
+
+  Future<void> resendSignUpCode(String email) async {
+    await _supabaseClient.auth.resend(email: email, type: OtpType.signup);
   }
 
   Future<void> resetPasswordForEmail(String email) async {
     await _supabaseClient.auth.resetPasswordForEmail(email);
+  }
+
+  /// Signs the user in with the code of the recovery email. The code works once:
+  /// follow with [updatePassword].
+  Future<void> verifyRecoveryCode(String email, String code) async {
+    await _supabaseClient.auth.verifyOTP(email: email, token: code, type: OtpType.recovery);
+  }
+
+  /// Throws the `invalid_credentials` error when [password] is not the current one.
+  Future<void> checkCurrentPassword(String password) async {
+    final email = currentEmail;
+    if (email == null) throw AuthSessionMissingException();
+    await signInWithPassword(email, password);
+  }
+
+  /// Saves the new password, then signs out every other device. Returns false if
+  /// the password was saved but the other devices could not be signed out.
+  Future<bool> updatePassword(String password) async {
+    await _supabaseClient.auth.updateUser(UserAttributes(password: password));
+    try {
+      await _supabaseClient.auth.signOut(scope: SignOutScope.others);
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Signs the user out intentionally and clears local device alarms and sync
@@ -47,6 +88,8 @@ class AuthService {
     await (_onClearSyncConfig?.call() ?? const AlarmPlatform().clearSyncConfig());
     return await _supabaseClient.auth.signOut();
   }
+
+  String? get currentEmail => _supabaseClient.auth.currentUser?.email;
 
   String? get currentUserId => _supabaseClient.auth.currentUser?.id;
 }

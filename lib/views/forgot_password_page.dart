@@ -1,17 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solducci/service/auth_service.dart';
-import 'package:solducci/ui_elements/solducci_logo.dart';
+import 'package:solducci/widgets/auth/auth_form.dart';
 
 class ForgotPasswordPage extends StatefulWidget {
-  const ForgotPasswordPage({super.key});
+  final AuthService? authService;
+
+  const ForgotPasswordPage({super.key, this.authService});
 
   @override
   State<ForgotPasswordPage> createState() => _ForgotPasswordPageState();
 }
 
 class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
-  final _authService = AuthService();
+  late final _authService = widget.authService ?? AuthService();
+  final _formKey = GlobalKey<FormState>();
   final _emailController = TextEditingController();
   bool _isLoading = false;
 
@@ -21,101 +24,51 @@ class _ForgotPasswordPageState extends State<ForgotPasswordPage> {
     super.dispose();
   }
 
-  Future<void> resetPassword() async {
-    if (_isLoading) return;
-    
-    final email = _emailController.text.trim();
-    if (email.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("Inserisci un'email valida."),
-          backgroundColor: Colors.red,
-        ),
-      );
-      return;
-    }
+  /// `go`, not `push`: with the login page underneath, the router would leave
+  /// the reset page as soon as the code signs the user in.
+  void _openReset() => context.go('/reset_password', extra: _emailController.text.trim());
 
-    setState(() {
-      _isLoading = true;
-    });
-
+  Future<void> _sendCode() async {
+    if (_isLoading || !_formKey.currentState!.validate()) return;
+    setState(() => _isLoading = true);
     try {
-      await _authService.resetPasswordForEmail(email);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text("Email per il ripristino inviata (se l'account esiste)."),
-            backgroundColor: Colors.green,
-          ),
-        );
-        context.go('/login');
-      }
+      await _authService.resetPasswordForEmail(_emailController.text.trim());
+      if (mounted) _openReset();
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text("Errore durante il ripristino: ${e.toString()}"),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      if (mounted) showAuthError(context, e);
     } finally {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
-      }
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text("Ripristina Password")),
-      body: Form(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 400),
-            child: ListView(
-              padding: const EdgeInsets.symmetric(vertical: 15, horizontal: 20),
-              children: [
-                const SizedBox(height: 20),
-                const Center(child: SolducciLogo()),
-                const SizedBox(height: 40),
-                const Text(
-                  "Inserisci la tua email per ricevere un link di ripristino della password.",
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 16),
-                ),
-                const SizedBox(height: 40),
-                TextFormField(
-                  decoration: const InputDecoration(label: Text("eMail")),
-                  controller: _emailController,
-                  keyboardType: TextInputType.emailAddress,
-                ),
-                const SizedBox(height: 50),
-                ElevatedButton(
-                  onPressed: _isLoading ? null : resetPassword,
-                  child: _isLoading
-                      ? const SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Text("Invia link"),
-                ),
-                const SizedBox(height: 20),
-                TextButton(
-                  onPressed: () {
-                    context.go('/login');
-                  },
-                  child: const Text("Torna al Login"),
-                ),
-              ],
-            ),
-          ),
+    return AuthForm(
+      title: 'Password dimenticata',
+      formKey: _formKey,
+      onBack: () => context.go('/login'),
+      children: [
+        const Text(
+          'Inserisci la tua email: ti mandiamo un codice per scegliere una nuova password.',
+          textAlign: TextAlign.center,
+          style: TextStyle(fontSize: 16),
         ),
-      ),
+        const SizedBox(height: 24),
+        EmailField(controller: _emailController),
+        const SizedBox(height: 32),
+        SubmitButton(label: 'Invia codice', isLoading: _isLoading, onPressed: _sendCode),
+        const SizedBox(height: 12),
+        TextButton(
+          onPressed: () {
+            if (_formKey.currentState!.validate()) _openReset();
+          },
+          child: const Text('Ho già un codice'),
+        ),
+        TextButton(
+          onPressed: () => context.go('/login'),
+          child: const Text('Torna al login'),
+        ),
+      ],
     );
   }
 }

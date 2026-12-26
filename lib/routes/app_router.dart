@@ -5,7 +5,11 @@ import 'package:solducci/views/expense_list.dart';
 import 'package:solducci/views/splash_screen.dart';
 import 'package:solducci/views/login_page.dart';
 import 'package:solducci/views/signup_page.dart';
+import 'package:solducci/routes/auth_redirect.dart';
+import 'package:solducci/views/change_password_page.dart';
+import 'package:solducci/views/confirm_email_page.dart';
 import 'package:solducci/views/forgot_password_page.dart';
+import 'package:solducci/views/reset_password_page.dart';
 import 'package:solducci/views/profile_page.dart';
 import 'package:solducci/views/shell_with_nav.dart';
 import 'package:solducci/views/monthly_view.dart';
@@ -86,27 +90,10 @@ class AppRouter {
 
       final isAuthenticated =
           Supabase.instance.client.auth.currentSession != null;
-      final isGoingToLogin = state.matchedLocation == '/login';
-      final isGoingToSignup = state.matchedLocation == '/signup';
-      final isGoingToForgotPassword = state.matchedLocation == '/forgot_password';
-      final isGoingToSplash = state.matchedLocation == '/';
-
-      // If not authenticated and not going to auth pages, redirect to splash/login
-      if (!isAuthenticated &&
-          !isGoingToLogin &&
-          !isGoingToSignup &&
-          !isGoingToForgotPassword &&
-          !isGoingToSplash) {
-        return '/login';
-      }
-
-      // If authenticated and going to auth pages, redirect to home
-      if (isAuthenticated &&
-          (isGoingToLogin || isGoingToSignup || isGoingToForgotPassword || isGoingToSplash)) {
-        return '/home';
-      }
-
-      return null; // No redirect needed
+      return authRedirect(
+        isAuthenticated: isAuthenticated,
+        location: state.matchedLocation,
+      );
     },
     routes: [
       // Splash Screen (initial route)
@@ -116,6 +103,21 @@ class AppRouter {
       GoRoute(path: '/login', builder: (context, state) => const LoginPage()),
       GoRoute(path: '/signup', builder: (context, state) => const SignupPage()),
       GoRoute(path: '/forgot_password', builder: (context, state) => const ForgotPasswordPage()),
+      GoRoute(
+        path: '/confirm_email',
+        redirect: (context, state) => state.extra is ConfirmEmailArgs ? null : '/login',
+        builder: (context, state) =>
+            ConfirmEmailPage(args: state.extra! as ConfirmEmailArgs),
+      ),
+      GoRoute(
+        path: '/reset_password',
+        redirect: (context, state) => state.extra is String ? null : '/forgot_password',
+        builder: (context, state) => ResetPasswordPage(email: state.extra! as String),
+      ),
+      GoRoute(
+        path: '/change_password',
+        builder: (context, state) => const ChangePasswordPage(),
+      ),
 
       // Main App Shell with Bottom Navigation (single route with IndexedStack)
       GoRoute(path: '/home', builder: (context, state) => const ShellWithNav()),

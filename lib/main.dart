@@ -144,7 +144,9 @@ void main() async {
       if (session != null) {
         // User logged in or token refreshed
         await ContextManager().initialize();
-        if (data.event == AuthChangeEvent.signedIn) {
+        // passwordRecovery: signed in with the code of a password reset
+        if (data.event == AuthChangeEvent.signedIn ||
+            data.event == AuthChangeEvent.passwordRecovery) {
           unawaited(TimeManagementService().resyncAllRoutineAlarms());
         }
       } else {
@@ -301,7 +303,10 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
       return;
     }
     _signInSubscription = auth.onAuthStateChange.listen((data) {
-      if (data.event != AuthChangeEvent.signedIn) return;
+      if (data.event != AuthChangeEvent.signedIn &&
+          data.event != AuthChangeEvent.passwordRecovery) {
+        return;
+      }
       _signInSubscription?.cancel();
       // After the router has left the login page
       WidgetsBinding.instance.addPostFrameCallback((_) {

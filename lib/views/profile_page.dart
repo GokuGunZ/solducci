@@ -359,6 +359,21 @@ class _ProfilePageState extends State<ProfilePage> {
 
                   const SizedBox(height: 24),
 
+                  // Account Section
+                  _buildSectionTitle('Account'),
+                  const SizedBox(height: 8),
+
+                  _buildListTile(
+                    context: context,
+                    icon: Icons.lock_outline,
+                    title: 'Cambia password',
+                    subtitle: 'Scollega anche gli altri dispositivi',
+                    color: Colors.indigo,
+                    onTap: () => context.push('/change_password'),
+                  ),
+
+                  const SizedBox(height: 24),
+
                   // Settings Section
                   _buildSectionTitle('Impostazioni'),
                   const SizedBox(height: 8),
