@@ -130,6 +130,12 @@ class MainActivity: FlutterActivity() {
             } else if (call.method == "getInitialEntity") {
                 result.success(initialEntityId)
                 initialEntityId = null
+            } else if (call.method == "shareText") {
+                val send = Intent(Intent.ACTION_SEND)
+                    .setType("text/plain")
+                    .putExtra(Intent.EXTRA_TEXT, call.arguments as String)
+                startActivity(Intent.createChooser(send, null))
+                result.success(null)
             } else {
                 result.notImplemented()
             }

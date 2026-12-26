@@ -263,7 +263,7 @@ class GroupService {
   // ========================================
 
   /// Send invite to user by email
-  Future<GroupInvite?> sendInvite({
+  Future<GroupInvite> sendInvite({
     required String groupId,
     required String inviteeEmail,
   }) async {
@@ -291,22 +291,23 @@ class GroupService {
             .maybeSingle();
 
         if (existingMember != null) {
-          throw Exception('User is already a member of this group');
+          throw const AlreadyMemberException();
         }
       }
 
-      // Check if there's already a pending invite
+      // An invite still valid is given back, so that it can be shared again.
+      // An expired one stays for the invitee to dismiss, and a new one is made.
       final existingInvite = await _supabase
           .from('group_invites')
-          .select('id')
+          .select()
           .eq('group_id', groupId)
           .eq('invitee_email', inviteeEmail.toLowerCase())
           .eq('status', 'pending')
+          .gt('expires_at', DateTime.now().toUtc().toIso8601String())
+          .limit(1)
           .maybeSingle();
 
-      if (existingInvite != null) {
-        throw Exception('An invite is already pending for this email');
-      }
+      if (existingInvite != null) return GroupInvite.fromMap(existingInvite);
 
       // Create invite
       final response = await _supabase
@@ -367,13 +368,13 @@ class GroupService {
           p['id'] as String: p['nickname'] as String
       };
 
-      return invites.map((map) {
+      return GroupInvite.hideReplaced(invites.map((map) {
         return GroupInvite.fromMap({
           ...map,
           'group_name': groupNames[map['group_id']] ?? 'Unknown Group',
           'inviter_nickname': inviterNicknames[map['inviter_id']] ?? 'Unknown User',
         });
-      }).toList();
+      }));
     } catch (e) {
       return [];
     }
@@ -444,7 +445,9 @@ class GroupService {
           .eq('invitee_email', userEmail.toLowerCase())
           .eq('status', 'pending');
 
-      return (response as List).length;
+      return GroupInvite.hideReplaced(
+        (response as List).map((map) => GroupInvite.fromMap(map as Map<String, dynamic>)),
+      ).length;
     } catch (e) {
       return 0;
     }
