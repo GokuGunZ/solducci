@@ -9,7 +9,10 @@ class ConfirmEmailArgs {
   /// True when no code was sent just now, e.g. coming from the login page.
   final bool sendNow;
 
-  const ConfirmEmailArgs(this.email, {this.sendNow = false});
+  /// The password chosen on the sign-up page, null coming from the login page.
+  final String? password;
+
+  const ConfirmEmailArgs(this.email, {this.sendNow = false, this.password});
 }
 
 /// Confirms a new account with the code received by email.
@@ -39,7 +42,11 @@ class _ConfirmEmailPageState extends State<ConfirmEmailPage> {
     if (_isLoading || !_formKey.currentState!.validate()) return;
     setState(() => _isLoading = true);
     try {
-      await _authService.confirmSignUp(widget.args.email, _codeController.text);
+      await _authService.confirmSignUp(
+        widget.args.email,
+        _codeController.text,
+        password: widget.args.password,
+      );
       if (mounted) context.go('/home');
     } catch (e) {
       if (mounted) showAuthError(context, e);

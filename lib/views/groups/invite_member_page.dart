@@ -259,7 +259,11 @@ class InviteReady extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final message = inviteMessage(groupName: groupName, email: invite.inviteeEmail);
+    final message = inviteMessage(
+      groupName: groupName,
+      email: invite.inviteeEmail,
+      expiresAt: invite.expiresAt,
+    );
 
     Future<void> share() async {
       final shared = await shareText(message);

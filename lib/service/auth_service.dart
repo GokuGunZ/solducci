@@ -40,8 +40,21 @@ class AuthService {
   }
 
   /// Confirms the address and signs the user in.
-  Future<void> confirmSignUp(String email, String code) async {
+  ///
+  /// Supabase keeps the password of the first sign-up when an address never
+  /// confirmed signs up again, whoever made it. [password], the one just chosen,
+  /// is therefore saved now that the address is proven.
+  Future<void> confirmSignUp(String email, String code, {String? password}) async {
     await _supabaseClient.auth.verifyOTP(email: email, token: code, type: OtpType.signup);
+    if (password == null) return;
+    try {
+      await updatePassword(password);
+    } on AuthException catch (e) {
+      if (e.code == 'same_password') return;
+      // Do not leave open an account that may have someone else's password.
+      await signOut();
+      throw const PasswordNotSavedException();
+    }
   }
 
   Future<void> resendSignUpCode(String email) async {
@@ -114,4 +127,9 @@ class AuthService {
   String? get currentEmail => _supabaseClient.auth.currentUser?.email;
 
   String? get currentUserId => _supabaseClient.auth.currentUser?.id;
+}
+
+/// The address is confirmed, but the account may not have the password just chosen.
+class PasswordNotSavedException implements Exception {
+  const PasswordNotSavedException();
 }

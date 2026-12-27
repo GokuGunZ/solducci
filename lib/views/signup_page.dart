@@ -45,7 +45,8 @@ class _SignupPageState extends State<SignupPage> {
       if (signedIn) {
         context.go('/home');
       } else {
-        context.go('/confirm_email', extra: ConfirmEmailArgs(email));
+        context.go('/confirm_email', 
+            extra: ConfirmEmailArgs(email, password: _passwordController.text));
       }
     } catch (e) {
       if (mounted) showAuthError(context, e);

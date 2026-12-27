@@ -7,6 +7,7 @@ await migrateUntil(TARGET);
 
 const ANNA = id(1), BOB = id(2), CARL = id(3), EVE = id(4);
 const HOME = id(100), SOLO = id(101), BOBS = id(102);
+const LEFT = id(103), FULL = id(104);
 const PERSONAL = id(200), SHARED = id(201);
 for (const [u, m] of [[ANNA, 'anna'], [BOB, 'bob'], [CARL, 'carl'], [EVE, 'eve']]) {
   await db.query(`INSERT INTO auth.users (id, email, email_confirmed_at, encrypted_password, raw_user_meta_data)
@@ -16,18 +17,28 @@ await db.exec(`
   INSERT INTO auth.sessions (user_id) VALUES ('${ANNA}'), ('${BOB}');
   INSERT INTO auth.identities (user_id) VALUES ('${ANNA}'), ('${BOB}');
   INSERT INTO groups (id, name, created_by) VALUES
-    ('${HOME}', 'Casa', '${ANNA}'), ('${SOLO}', 'Solo', '${ANNA}'), ('${BOBS}', 'Bob', '${BOB}');
+    ('${HOME}', 'Casa', '${ANNA}'), ('${SOLO}', 'Solo', '${ANNA}'), ('${BOBS}', 'Bob', '${BOB}'),
+    ('${LEFT}', 'Left', '${CARL}'), ('${FULL}', 'Full', '${ANNA}');
   INSERT INTO group_members (group_id, user_id, role, joined_at) VALUES
     ('${HOME}', '${ANNA}', 'admin', now() - interval '9 days'),
     ('${HOME}', '${CARL}', 'member', now() - interval '1 day'),
     ('${HOME}', '${BOB}', 'member', now() - interval '5 days'),
     ('${SOLO}', '${ANNA}', 'admin', now()),
-    ('${BOBS}', '${BOB}', 'admin', now()), ('${BOBS}', '${ANNA}', 'member', now());
+    ('${BOBS}', '${BOB}', 'admin', now()), ('${BOBS}', '${ANNA}', 'member', now()),
+    ('${LEFT}', '${ANNA}', 'member', now()), ('${FULL}', '${ANNA}', 'admin', now()),
+    ('${FULL}', '${CARL}', 'member', now());
   INSERT INTO group_invites (group_id, inviter_id, invitee_email) VALUES
     ('${HOME}', '${ANNA}', 'new@x.it'), ('${BOBS}', '${BOB}', 'Anna@x.it'), ('${BOBS}', '${BOB}', 'eve@x.it');
   INSERT INTO expenses (id, user_id, amount, description, group_id, paid_by) VALUES
     (1001, '${ANNA}', 10, 'personal', NULL, NULL), (1002, '${ANNA}', 30, 'shared', '${HOME}', '${ANNA}'),
-    (1003, '${BOB}', 20, 'bob personal', NULL, NULL), (1004, '${ANNA}', 5, 'alone', '${SOLO}', '${ANNA}');
+    (1003, '${BOB}', 20, 'bob personal', NULL, NULL), (1004, '${ANNA}', 5, 'alone', '${SOLO}', '${ANNA}'),
+    (1005, '${ANNA}', 30, 'written for bob', '${HOME}', '${BOB}'),
+    (1006, '${CARL}', 8, 'carl was here', '${FULL}', '${CARL}'), (1007, '${ANNA}', 9, 'anna alone', '${FULL}', '${ANNA}');
+  DELETE FROM group_members WHERE group_id = '${FULL}' AND user_id = '${CARL}';
+  UPDATE groups SET image_url = 'https://x/avatars/avatars/home.png' WHERE id = '${HOME}';
+  INSERT INTO storage.objects (id, bucket_id, name, owner_id) VALUES
+    ('${id(500)}', 'avatars', 'avatars/old.png', '${ANNA}'), ('${id(501)}', 'avatars', 'avatars/home.png', '${ANNA}'),
+    ('${id(502)}', 'avatars', 'avatars/bob.png', '${BOB}');
   INSERT INTO expense_splits (expense_id, user_id, amount) VALUES
     (1002, '${ANNA}', 10), (1002, '${BOB}', 10), (1002, '${CARL}', 10);
   INSERT INTO documents (id, user_id, group_id, title, document_type) VALUES
@@ -64,11 +75,14 @@ for (const [name, jwt] of [
 ]) {
   r = await remove(ANNA, { jwt }); check(name, /recent_sign_in_required/.test(r.error), r);
 }
-check('nothing was touched', (await count(`expenses WHERE user_id = '${ANNA}'`)) === 3);
+check('nothing was touched', (await count(`expenses WHERE user_id = '${ANNA}'`)) === 5);
 
 console.log('\n# Deletion: done');
 r = await remove(ANNA, { jwt: fresh, keep: true });
-check('accepted', !r.error, r);
+check('accepted, and only pictures no longer shown are to remove', JSON.stringify(r.rows?.[0]) === '{"delete_my_account":["avatars/old.png"]}', r);
+check('group of someone else left empty is gone', (await count(`groups WHERE id = '${LEFT}'`)) === 0);
+check('someone who left keeps their expense, ours goes',
+  (await one(`SELECT string_agg(id::text, ',') FROM expenses WHERE group_id = '${FULL}'`)) === '1006');
 check('shared expense and all its shares stay', (await count('expense_splits WHERE expense_id = 1002')) === 3);
 check('payer still known', (await one('SELECT paid_by FROM expenses WHERE id = 1002')) === ANNA);
 check('personal expense gone', (await count('expenses WHERE id = 1001')) === 0);
@@ -94,6 +108,12 @@ check('others see "Utente eliminato"', r.rows?.[0]?.nickname === 'Utente elimina
 r = await as(BOB, `SELECT * FROM profiles WHERE id = '${EVE}'`); check('strangers stay hidden', r.n === 0, r);
 r = await as(null, 'SELECT * FROM profiles'); check('anonymous still sees no profile', r.n === 0, r);
 r = await as(BOB, `UPDATE groups SET name = 'Casa 2' WHERE id = '${HOME}'`); check('the heir can manage the group', r.n === 1, r);
+r = await as(BOB, 'UPDATE expenses SET amount = 33 WHERE id = 1005'); check('the payer can correct what the account wrote', r.n === 1, r);
+r = await as(BOB, `SELECT name FROM tags WHERE id = '${id(401)}'`); check('the label on a shared task stays readable', r.n === 1, r);
+r = await as(EVE, `SELECT name FROM tags WHERE id = '${id(401)}'`); check('strangers do not read it', r.n === 0, r);
+r = await as(ANNA, `UPDATE profiles SET nickname = 'Anna' WHERE id = '${ANNA}'`); check('another device cannot put the name back', r.n === 0, r);
+r = await as(EVE, `UPDATE profiles SET nickname = 'Eve 2' WHERE id = '${EVE}'`); check('others still edit their profile', r.n === 1, r);
+r = await as(CARL, 'SELECT * FROM expenses WHERE id = 1006'); check('Carl still sees the expense', r.n === 1, r);
 r = await as(BOB, 'SELECT * FROM expenses WHERE id = 1002'); check('members still see the shared expense', r.n === 1, r);
 r = await remove(ANNA, { jwt: fresh }); check('a second call does nothing', !r.error, r);
 await db.query(`INSERT INTO auth.users (id, email) VALUES ('${id(9)}', 'anna@x.it')`);

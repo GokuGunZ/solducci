@@ -1,7 +1,13 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart' as http_testing;
 import 'package:mocktail/mocktail.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:solducci/service/account_deletion_service.dart';
 import 'package:solducci/service/auth_service.dart';
 import 'package:solducci/views/change_email_page.dart';
@@ -65,6 +71,19 @@ void main() {
       expect(await service.confirmEmailChange(_new, '123456'), isFalse);
     });
 
+    test('sign-up saves the password just chosen, whoever signed up first', () async {
+      registerFallbackValue(UserAttributes());
+      when(() => auth.verifyOTP(
+          email: any(named: 'email'),
+          token: any(named: 'token'),
+          type: any(named: 'type'))).thenAnswer((_) async => AuthResponse());
+      when(() => auth.updateUser(any()))
+          .thenThrow(AuthApiException('x', code: 'same_password'));
+      await service.confirmSignUp(_new, '123456', password: 'Chosen123');
+      final sent = verify(() => auth.updateUser(captureAny())).captured.single as UserAttributes;
+      expect(sent.password, 'Chosen123');
+    });
+
     test('a wrong code or a network problem is an error', () async {
       for (final error in [
         AuthApiException('x', statusCode: '403', code: 'otp_expired'),
@@ -87,6 +106,9 @@ void main() {
     when(() => service.confirmEmailChange(_old, '222222')).thenAnswer((_) async => true);
 
     await _open(tester, ChangeEmailPage(authService: service));
+    await tester.enterText(_field('Nuova email'), 'OLD@example.com');
+    await _tap(tester, find.text('Invia i codici'));
+    expect(find.text('È già la tua email'), findsOneWidget);
     await tester.enterText(_field('Nuova email'), _new);
     await tester.enterText(_field('Password'), 'pw');
     await _tap(tester, find.text('Invia i codici'));
@@ -143,15 +165,81 @@ void main() {
       verify(() => service.leaveDevice()).called(1);
     });
 
-    test('finds the avatar file only in our bucket', () {
-      expect(
-        AccountDeletionService.avatarPath(
-            'https://x.supabase.co/storage/v1/object/public/avatars/avatars/1_a.png?t=1'),
-        'avatars/1_a.png',
-      );
-      for (final other in [null, 'data:image/png;base64,AA', 'https://example.com/a.png']) {
-        expect(AccountDeletionService.avatarPath(other), isNull);
+    test('every box of the app is wiped', () {
+      final names = <String>{};
+      for (final file in Directory('lib').listSync(recursive: true).whereType<File>()) {
+        if (!file.path.endsWith('.dart')) continue;
+        final code = file.readAsStringSync();
+        if (!code.contains('Hive') && !code.contains('PersistentCacheableService')) continue;
+        for (final m in RegExp(r"[bB]oxName\s*(?:=>|=)\s*'(\w+)'").allMatches(code)) {
+          names.add(m[1]!);
+        }
       }
+      expect(names, hasLength(8));
+      expect(AccountDeletionService.boxNames, containsAll(names));
+    });
+
+    group('whose answer is lost', () {
+      late _MockAuthService auth;
+      late AccountDeletionService deletion;
+      late bool deletedOnServer;
+      late int passwordChecks;
+
+      setUp(() {
+        SharedPreferences.setMockInitialValues({});
+        auth = _MockAuthService();
+        deletedOnServer = false;
+        passwordChecks = 0;
+        when(() => auth.checkCurrentPassword(any())).thenAnswer((_) async => passwordChecks++);
+        when(() => auth.signOut()).thenAnswer((_) async {});
+        final goTrue = _MockAuth();
+        const user = User(
+            id: 'u', appMetadata: {}, userMetadata: {}, aud: '', createdAt: '2026-01-01');
+        when(() => goTrue.currentUser).thenReturn(user);
+        when(() => goTrue.currentSession)
+            .thenReturn(Session(accessToken: 'a.b.c', tokenType: 'bearer', user: user));
+        final rest = SupabaseClient(
+          'http://localhost',
+          'key',
+          accessToken: () async => 'token',
+          httpClient: http_testing.MockClient((request) async {
+            if (request.url.path.endsWith('delete_my_account')) throw Exception('offline');
+            return http.Response(
+              jsonEncode([{'deleted_at': deletedOnServer ? '2026-12-27' : null}]),
+              200,
+              request: request,
+              headers: {'content-type': 'application/json'},
+            );
+          }),
+        );
+        final client = _MockClient();
+        when(() => client.auth).thenReturn(goTrue);
+        when(() => client.from(any())).thenAnswer((i) => rest.from(i.positionalArguments[0] as String));
+        when(() => client.rpc<dynamic>(any())).thenAnswer((i) => rest.rpc<dynamic>(i.positionalArguments[0] as String));
+        deletion = AccountDeletionService(authService: auth, client: client);
+      });
+
+      Future<bool> pending() async =>
+          (await SharedPreferences.getInstance()).getBool('account_deletion_pending') ?? false;
+
+      test('counts as done if the server did it, and is remembered', () async {
+        deletedOnServer = true;
+        await deletion.deleteAccount('pw');
+        expect(await pending(), isTrue);
+        await deletion.deleteAccount('pw');
+        expect(passwordChecks, 1, reason: 'the password no longer exists');
+      });
+
+      test('is an error if nothing happened, and is forgotten', () async {
+        await expectLater(deletion.deleteAccount('pw'), throwsA(anything));
+        expect(await pending(), isFalse);
+      });
+
+      test('startup leaves the device alone without a pending deletion', () async {
+        deletedOnServer = true;
+        await deletion.finishInterrupted();
+        verifyNever(() => auth.signOut());
+      });
     });
   });
 }

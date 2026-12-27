@@ -8,6 +8,7 @@ import 'package:solducci/features/time_management/services/alarm_platform.dart';
 import 'package:solducci/features/time_management/services/routine_alarm_scheduler.dart';
 import 'package:solducci/features/time_management/views/alarm_ringing_screen.dart';
 import 'package:solducci/routes/app_router.dart';
+import 'package:solducci/service/account_deletion_service.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/task_service.dart';
 import 'package:solducci/service/time_management_service.dart';
@@ -116,6 +117,8 @@ void main() async {
     await sessionHost.initializeSession(
       () => Supabase.initialize(url: config.url, anonKey: config.anonKey),
     );
+    // Before anything reads what a deleted account left on this device
+    await AccountDeletionService().finishInterrupted();
     sessionHost.watchAuth();
     unawaited(sessionHost.resumePendingCaptures());
 

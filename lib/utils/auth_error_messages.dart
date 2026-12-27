@@ -1,3 +1,4 @@
+import 'package:solducci/service/auth_service.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -36,6 +37,9 @@ String authErrorMessage(Object error) {
     final known = _messages[error.code];
     if (known != null) return known;
     if (error.statusCode == '429') return _messages['over_request_rate_limit']!;
+  }
+  if (error is PasswordNotSavedException) {
+    return 'Email confermata, ma password non salvata: usa "Password dimenticata".';
   }
   if (error is PostgrestException) {
     if (error.message.contains('recent_sign_in_required')) {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solducci/service/auth_service.dart';
+import 'package:solducci/utils/auth_rules.dart';
 import 'package:solducci/widgets/auth/auth_form.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -103,7 +104,14 @@ class _ChangeEmailPageState extends State<ChangeEmailPage> {
                 style: const TextStyle(fontSize: 16),
               ),
               const SizedBox(height: 24),
-              EmailField(controller: _emailController, label: 'Nuova email'),
+              EmailField(
+                controller: _emailController,
+                label: 'Nuova email',
+                validator: (value) =>
+                    value?.trim().toLowerCase() == _authService.currentEmail?.toLowerCase()
+                        ? 'È già la tua email'
+                        : validateEmail(value),
+              ),
               const SizedBox(height: 20),
               PasswordField(controller: _passwordController),
               const SizedBox(height: 32),

@@ -305,7 +305,7 @@ class _ExpenseDetailViewState extends State<ExpenseDetailView> {
         return m.nickname ?? m.email?.split('@').first ?? 'Utente';
       }
     }
-    return 'Utente';
+    return _splitUserNames[payerId] ?? 'Utente';
   }
 
   String _getUserName(String userId) {

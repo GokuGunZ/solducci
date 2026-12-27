@@ -407,12 +407,18 @@ class GroupServiceCached extends PersistentCacheableService<ExpenseGroup, String
 
     // An invite still valid is given back, so that it can be shared again.
     // An expired one stays for the invitee to dismiss, and a new one is made.
+    // So does one from someone who left the group, which cannot be accepted.
+    final members = await _supabase
+        .from('group_members')
+        .select('user_id')
+        .eq('group_id', groupId);
     final existingInvite = await _supabase
         .from('group_invites')
         .select()
         .eq('group_id', groupId)
         .eq('invitee_email', inviteeEmail.toLowerCase())
         .eq('status', 'pending')
+        .inFilter('inviter_id', [for (final m in members) m['user_id'] as String])
         .gt('expires_at', DateTime.now().toUtc().toIso8601String())
         .limit(1)
         .maybeSingle();
@@ -514,7 +520,10 @@ class GroupServiceCached extends PersistentCacheableService<ExpenseGroup, String
           'invitee_id': userId,
           'responded_at': DateTime.now().toIso8601String(),
         })
-        .eq('id', inviteId);
+        // Also the older invites to the same group, which would show up again
+        .eq('group_id', invite['group_id'] as String)
+        .eq('invitee_email', _supabase.auth.currentUser!.email!.toLowerCase())
+        .eq('status', 'pending');
 
     _invitesCache.remove(inviteId);
 

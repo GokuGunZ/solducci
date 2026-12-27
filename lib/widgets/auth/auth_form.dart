@@ -69,7 +69,14 @@ class EmailField extends StatelessWidget {
   final TextEditingController controller;
   final String label;
 
-  const EmailField({super.key, required this.controller, this.label = 'Email'});
+  final FormFieldValidator<String> validator;
+
+  const EmailField({
+    super.key,
+    required this.controller,
+    this.label = 'Email',
+    this.validator = validateEmail,
+  });
 
   @override
   Widget build(BuildContext context) => TextFormField(
@@ -79,7 +86,7 @@ class EmailField extends StatelessWidget {
         autofillHints: const [AutofillHints.email],
         autocorrect: false,
         textInputAction: TextInputAction.next,
-        validator: validateEmail,
+        validator: validator,
       );
 }
 

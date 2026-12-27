@@ -73,7 +73,7 @@ void main() {
   testWidgets('sign-up leads to the code, and the code leads home', (tester) async {
     when(() => service.signUpWithPassword(_email, _password, nickname: 'Anna'))
         .thenAnswer((_) async => false);
-    when(() => service.confirmSignUp(_email, '123456'))
+    when(() => service.confirmSignUp(_email, '123456', password: _password))
         .thenAnswer((_) async => signedIn.value = true);
     await open(tester, '/signup');
 

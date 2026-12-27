@@ -74,7 +74,7 @@ class _DeleteAccountPageState extends State<DeleteAccountPage> {
         const SizedBox(height: 4),
         const Text(
           'Email, nickname e foto; spese, conti, note, liste, routine e sveglie personali; '
-          'i gruppi in cui sei rimasto solo tu.',
+          'i gruppi usati ormai solo da te.',
         ),
         const SizedBox(height: 16),
         const Text('Resta nei gruppi', style: TextStyle(fontWeight: FontWeight.bold)),
