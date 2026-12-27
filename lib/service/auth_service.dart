@@ -77,6 +77,28 @@ class AuthService {
     }
   }
 
+  /// Sends a code to the current address and one to [newEmail].
+  Future<void> requestEmailChange(String newEmail) async {
+    await _supabaseClient.auth.updateUser(UserAttributes(email: newEmail));
+  }
+
+  /// Confirms one of the two addresses of an email change, with its own code.
+  /// Returns true once the change is complete, false if the other code is missing.
+  Future<bool> confirmEmailChange(String email, String code) async {
+    try {
+      await _supabaseClient.auth
+          .verifyOTP(email: email, token: code, type: OtpType.emailChange);
+      return true;
+    } on AuthException catch (e) {
+      // After the first code Supabase answers without a session, and the SDK turns
+      // that into this bare exception. Real refusals are subclasses with a code.
+      if (e.runtimeType == AuthException && e.code == null && e.statusCode == null) {
+        return false;
+      }
+      rethrow;
+    }
+  }
+
   /// Signs the user out intentionally and clears local device alarms and sync
   /// credentials. A passive session drop must not clear alarms (handled in
   /// `main.dart`).

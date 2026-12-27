@@ -136,6 +136,12 @@ class MainActivity: FlutterActivity() {
                     .putExtra(Intent.EXTRA_TEXT, call.arguments as String)
                 startActivity(Intent.createChooser(send, null))
                 result.success(null)
+            } else if (call.method == "restartApp") {
+                startActivity(
+                    Intent(this, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                )
+                Runtime.getRuntime().exit(0)
             } else {
                 result.notImplemented()
             }

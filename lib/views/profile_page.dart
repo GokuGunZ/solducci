@@ -365,11 +365,32 @@ class _ProfilePageState extends State<ProfilePage> {
 
                   _buildListTile(
                     context: context,
+                    icon: Icons.alternate_email,
+                    title: 'Cambia email',
+                    subtitle: 'Serve un codice da entrambi gli indirizzi',
+                    color: Colors.teal,
+                    onTap: () async {
+                      await context.push('/change_email');
+                      if (mounted) _loadProfileData();
+                    },
+                  ),
+
+                  _buildListTile(
+                    context: context,
                     icon: Icons.lock_outline,
                     title: 'Cambia password',
                     subtitle: 'Scollega anche gli altri dispositivi',
                     color: Colors.indigo,
                     onTap: () => context.push('/change_password'),
+                  ),
+
+                  _buildListTile(
+                    context: context,
+                    icon: Icons.delete_forever_outlined,
+                    title: 'Elimina account',
+                    subtitle: 'Cancella i tuoi dati personali',
+                    color: Colors.red,
+                    onTap: () => context.push('/delete_account'),
                   ),
 
                   const SizedBox(height: 24),

@@ -19,7 +19,7 @@ const _messages = {
   'over_request_rate_limit': 'Troppi tentativi. Riprova tra qualche minuto.',
   'signup_disabled': 'Le registrazioni sono chiuse in questo momento.',
   'user_banned': 'Questo account non è più attivo.',
-  'reauthentication_needed': "Per sicurezza, esci e accedi di nuovo prima di riprovare.",
+  'reauthentication_needed': 'Per sicurezza, usa un codice via email per cambiare la password.',
   'session_not_found': 'Sessione scaduta: accedi di nuovo.',
 };
 
@@ -36,6 +36,13 @@ String authErrorMessage(Object error) {
     final known = _messages[error.code];
     if (known != null) return known;
     if (error.statusCode == '429') return _messages['over_request_rate_limit']!;
+  }
+  if (error is PostgrestException) {
+    if (error.message.contains('recent_sign_in_required')) {
+      return 'È passato troppo tempo: inserisci di nuovo la password.';
+    }
+    // The app is newer than the database
+    if (error.code == 'PGRST202') return 'Funzione non ancora disponibile. Riprova più avanti.';
   }
   return 'Qualcosa è andato storto. Riprova tra poco.';
 }

@@ -6,7 +6,9 @@ import 'package:solducci/views/splash_screen.dart';
 import 'package:solducci/views/login_page.dart';
 import 'package:solducci/views/signup_page.dart';
 import 'package:solducci/routes/auth_redirect.dart';
+import 'package:solducci/views/change_email_page.dart';
 import 'package:solducci/views/change_password_page.dart';
+import 'package:solducci/views/delete_account_page.dart';
 import 'package:solducci/views/confirm_email_page.dart';
 import 'package:solducci/views/forgot_password_page.dart';
 import 'package:solducci/views/reset_password_page.dart';
@@ -117,6 +119,14 @@ class AppRouter {
       GoRoute(
         path: '/change_password',
         builder: (context, state) => const ChangePasswordPage(),
+      ),
+      GoRoute(
+        path: '/change_email',
+        builder: (context, state) => const ChangeEmailPage(),
+      ),
+      GoRoute(
+        path: '/delete_account',
+        builder: (context, state) => const DeleteAccountPage(),
       ),
 
       // Main App Shell with Bottom Navigation (single route with IndexedStack)
