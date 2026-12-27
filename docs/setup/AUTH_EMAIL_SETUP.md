@@ -62,10 +62,27 @@ dell'app. Quando tutti hanno aggiornato, togli quel paragrafo.
 ## 7. Prova
 Con un indirizzo **che non è nel team Supabase**:
 1. registrati, scrivi il codice, entra;
-2. esci, usa "Password dimenticata?", scegli una nuova password;
+2. cancella i dati dell'app dalle impostazioni di Android (l'app non ha un pulsante
+   per uscire), usa "Password dimenticata?" e scegli una nuova password;
 3. controlla che le email non finiscano nello spam.
 
 Se le email non arrivano: Supabase → Logs → Auth.
+
+## 8. Eliminazione account
+Funziona dopo la migrazione `20261227_account_management.sql`; prima, l'app risponde
+"Funzione non ancora disponibile". Se al database mancano i permessi necessari la
+migrazione si ferma senza cambiare nulla. Per saperlo prima, in Supabase → SQL Editor
+(sola lettura, devono essere tutti `true`):
+
+```sql
+SELECT has_table_privilege('postgres', 'auth.users', 'UPDATE') AS users,
+       has_table_privilege('postgres', 'auth.identities', 'DELETE') AS identities,
+       has_table_privilege('postgres', 'auth.sessions', 'DELETE') AS sessions,
+       has_table_privilege('postgres', 'auth.mfa_factors', 'DELETE') AS mfa,
+       has_table_privilege('postgres', 'auth.one_time_tokens', 'DELETE') AS tokens;
+```
+
+Provala con un account creato apposta: non si può annullare.
 
 ## Limiti
 Gmail personale invia circa 500 email al giorno e non è pensato per un'app che cresce.
