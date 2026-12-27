@@ -70,6 +70,15 @@ class GroupInvite {
   /// Check if invite is expired
   bool get isExpired => DateTime.now().isAfter(expiresAt);
 
+  /// Leaves out the expired invites that were followed by a valid one to the same group.
+  static List<GroupInvite> hideReplaced(Iterable<GroupInvite> invites) {
+    final valid = {for (final invite in invites) if (!invite.isExpired) invite.groupId};
+    return [
+      for (final invite in invites)
+        if (!invite.isExpired || !valid.contains(invite.groupId)) invite,
+    ];
+  }
+
   /// Check if invite is pending
   bool get isPending => status == InviteStatus.pending && !isExpired;
 
@@ -117,6 +126,11 @@ class GroupInvite {
 
   @override
   int get hashCode => id.hashCode;
+}
+
+/// The person invited is in the group already.
+class AlreadyMemberException implements Exception {
+  const AlreadyMemberException();
 }
 
 /// Status of a group invitation

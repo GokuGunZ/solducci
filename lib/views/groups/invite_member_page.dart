@@ -1,7 +1,9 @@
 import 'package:solducci/widgets/solducci_app_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:solducci/models/group_invite.dart';
 import 'package:solducci/service/group_service.dart';
+import 'package:solducci/utils/share_text.dart';
 
 /// Page per invitare un nuovo membro al gruppo
 class InviteMemberPage extends StatefulWidget {
@@ -25,6 +27,9 @@ class _InviteMemberPageState extends State<InviteMemberPage> {
 
   bool _isLoading = false;
 
+  /// Set once the invite exists: from then on the page is about sharing it.
+  GroupInvite? _invite;
+
   @override
   void dispose() {
     _emailController.dispose();
@@ -39,31 +44,15 @@ class _InviteMemberPageState extends State<InviteMemberPage> {
     setState(() => _isLoading = true);
 
     try {
-      await _groupService.sendInvite(
+      final invite = await _groupService.sendInvite(
         groupId: widget.groupId,
         inviteeEmail: _emailController.text.trim().toLowerCase(),
       );
-
-      if (mounted) {
-        context.pop(true); // Return true to indicate success
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Invito inviato a ${_emailController.text.trim()}',
-            ),
-            backgroundColor: Colors.green,
-          ),
-        );
-      }
+      if (mounted) setState(() => _invite = invite);
+    } on AlreadyMemberException {
+      _showError('Questa persona fa già parte del gruppo.');
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Errore: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      _showError('Invito non creato. Controlla la connessione e riprova.');
     } finally {
       if (mounted) {
         setState(() => _isLoading = false);
@@ -71,8 +60,22 @@ class _InviteMemberPageState extends State<InviteMemberPage> {
     }
   }
 
+  void _showError(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(text), backgroundColor: Colors.red),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final invite = _invite;
+    if (invite != null) {
+      return Scaffold(
+        appBar: SolducciAppBar(title: const Text('Invito pronto'), elevation: 2),
+        body: InviteReady(invite: invite, groupName: widget.groupName),
+      );
+    }
     return Scaffold(
       appBar: SolducciAppBar(
         title: const Text('Invita Membro'),
@@ -195,11 +198,12 @@ class _InviteMemberPageState extends State<InviteMemberPage> {
                     ),
                     const SizedBox(height: 12),
                     const Text(
-                      '• L\'utente riceverà un invito via email\n'
+                      '• Dopo averlo creato, condividi tu l\'invito: l\'app non invia email\n'
+                      '• La persona lo trova in Profilo → Inviti Pendenti\n'
                       '• L\'invito scade dopo 7 giorni\n'
                       '• Può accettarlo o rifiutarlo\n'
                       '• Se accetta, entrerà nel gruppo come membro\n'
-                      '• Se l\'email non è registrata, può registrarsi',
+                      '• Se non ha un account, deve registrarsi con questa email',
                       style: TextStyle(fontSize: 14),
                     ),
                   ],
@@ -222,7 +226,7 @@ class _InviteMemberPageState extends State<InviteMemberPage> {
                       ),
                     )
                   : const Icon(Icons.send),
-              label: Text(_isLoading ? 'Invio in corso...' : 'Invia Invito'),
+              label: Text(_isLoading ? 'Creazione in corso...' : 'Crea invito'),
               style: FilledButton.styleFrom(
                 padding: const EdgeInsets.symmetric(vertical: 16),
                 backgroundColor: Colors.blue,
@@ -242,6 +246,62 @@ class _InviteMemberPageState extends State<InviteMemberPage> {
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Shown once the invite exists: the app sends no email, so the user shares it.
+class InviteReady extends StatelessWidget {
+  final GroupInvite invite;
+  final String groupName;
+
+  const InviteReady({super.key, required this.invite, required this.groupName});
+
+  @override
+  Widget build(BuildContext context) {
+    final message = inviteMessage(
+      groupName: groupName,
+      email: invite.inviteeEmail,
+      expiresAt: invite.expiresAt,
+    );
+
+    Future<void> share() async {
+      final shared = await shareText(message);
+      if (shared || !context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Invito copiato: incollalo dove vuoi.')),
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        const Icon(Icons.mark_email_read_outlined, size: 64, color: Colors.green),
+        const SizedBox(height: 16),
+        Text(
+          "Manca solo avvisare ${invite.inviteeEmail}: l'app non invia email.",
+          textAlign: TextAlign.center,
+          style: const TextStyle(fontSize: 16),
+        ),
+        const SizedBox(height: 16),
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: SelectableText(message),
+          ),
+        ),
+        const SizedBox(height: 24),
+        FilledButton.icon(
+          onPressed: share,
+          icon: const Icon(Icons.share),
+          label: const Text('Condividi invito'),
+        ),
+        const SizedBox(height: 12),
+        OutlinedButton(
+          onPressed: () => context.pop(true),
+          child: const Text('Fine'),
+        ),
+      ],
     );
   }
 }

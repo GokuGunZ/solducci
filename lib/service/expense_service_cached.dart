@@ -156,8 +156,11 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
         .single();
     final originalExpense = Expense.fromMap(originalData);
 
+    final steps = ExpenseSplitRules.updateSteps(originalExpense, item);
+    if (steps.contains(ExpenseUpdateStep.deleteSplits)) await _checkSharesCanChange(item.id);
+
     var splitsWritten = false;
-    for (final step in ExpenseSplitRules.updateSteps(originalExpense, item)) {
+    for (final step in steps) {
       switch (step) {
         case ExpenseUpdateStep.updateExpense:
           try {
@@ -612,6 +615,10 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
         memberIds: members.map((m) => m.userId).toList(),
       );
 
+      memberNames.addAll(
+        await _formerMemberNames(balances.keys.where((id) => !memberNames.containsKey(id))),
+      );
+
       // Build result map
       final result = <String, Map<String, dynamic>>{};
       for (final userId in balances.keys) {
@@ -756,6 +763,33 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
     }
   }
 
+  /// The share of a deleted account cannot be written again, and dropping it would
+  /// move that money onto the others.
+  Future<void> _checkSharesCanChange(int expenseId) async {
+    final rows = await _supabase
+        .from('expense_splits')
+        .select('profiles:user_id (*)')
+        .eq('expense_id', expenseId);
+    if (rows.any((row) => (row['profiles'] as Map?)?['deleted_at'] != null)) {
+      throw const DeletedAccountShareException();
+    }
+  }
+
+  /// Names of people with an open balance who are no longer in the group.
+  Future<Map<String, String>> _formerMemberNames(Iterable<String> userIds) async {
+    if (userIds.isEmpty) return {};
+    try {
+      final rows = await _supabase
+          .from('profiles')
+          .select('id, nickname')
+          .inFilter('id', userIds.toList());
+      return {for (final row in rows) row['id'] as String: row['nickname'] as String? ?? 'Utente'};
+    } catch (e) {
+      debugPrint('[ExpenseServiceCached] names of former members: $e');
+      return {};
+    }
+  }
+
   Future<void> _deleteSplitsQuietly(int expenseId) async {
     try {
       await _supabase.from('expense_splits').delete().eq('expense_id', expenseId);
@@ -803,4 +837,13 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
     _invalidateBalanceCache();
     _cacheInvalidationController.add(null);
   }
+}
+
+/// The expense has a share of a deleted account, so its amounts are final.
+class DeletedAccountShareException implements Exception {
+  const DeletedAccountShareException();
+
+  @override
+  String toString() =>
+      'una quota è di un account eliminato, quindi importo e quote non si possono più cambiare';
 }

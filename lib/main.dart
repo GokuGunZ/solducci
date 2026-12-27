@@ -8,6 +8,7 @@ import 'package:solducci/features/time_management/services/alarm_platform.dart';
 import 'package:solducci/features/time_management/services/routine_alarm_scheduler.dart';
 import 'package:solducci/features/time_management/views/alarm_ringing_screen.dart';
 import 'package:solducci/routes/app_router.dart';
+import 'package:solducci/service/account_deletion_service.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/task_service.dart';
 import 'package:solducci/service/time_management_service.dart';
@@ -116,6 +117,8 @@ void main() async {
     await sessionHost.initializeSession(
       () => Supabase.initialize(url: config.url, anonKey: config.anonKey),
     );
+    // Before anything reads what a deleted account left on this device
+    await AccountDeletionService().finishInterrupted();
     sessionHost.watchAuth();
     unawaited(sessionHost.resumePendingCaptures());
 
@@ -144,7 +147,9 @@ void main() async {
       if (session != null) {
         // User logged in or token refreshed
         await ContextManager().initialize();
-        if (data.event == AuthChangeEvent.signedIn) {
+        // passwordRecovery: signed in with the code of a password reset
+        if (data.event == AuthChangeEvent.signedIn ||
+            data.event == AuthChangeEvent.passwordRecovery) {
           unawaited(TimeManagementService().resyncAllRoutineAlarms());
         }
       } else {
@@ -301,7 +306,10 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
       return;
     }
     _signInSubscription = auth.onAuthStateChange.listen((data) {
-      if (data.event != AuthChangeEvent.signedIn) return;
+      if (data.event != AuthChangeEvent.signedIn &&
+          data.event != AuthChangeEvent.passwordRecovery) {
+        return;
+      }
       _signInSubscription?.cancel();
       // After the router has left the login page
       WidgetsBinding.instance.addPostFrameCallback((_) {

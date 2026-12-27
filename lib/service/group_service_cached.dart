@@ -375,7 +375,7 @@ class GroupServiceCached extends PersistentCacheableService<ExpenseGroup, String
   // GROUP INVITES
   // ====================================================================
 
-  Future<GroupInvite?> sendInvite({
+  Future<GroupInvite> sendInvite({
     required String groupId,
     required String inviteeEmail,
   }) async {
@@ -401,22 +401,29 @@ class GroupServiceCached extends PersistentCacheableService<ExpenseGroup, String
           .maybeSingle();
 
       if (existingMember != null) {
-        throw Exception('User is already a member of this group');
+        throw const AlreadyMemberException();
       }
     }
 
-    // Check for pending invite
+    // An invite still valid is given back, so that it can be shared again.
+    // An expired one stays for the invitee to dismiss, and a new one is made.
+    // So does one from someone who left the group, which cannot be accepted.
+    final members = await _supabase
+        .from('group_members')
+        .select('user_id')
+        .eq('group_id', groupId);
     final existingInvite = await _supabase
         .from('group_invites')
-        .select('id')
+        .select()
         .eq('group_id', groupId)
         .eq('invitee_email', inviteeEmail.toLowerCase())
         .eq('status', 'pending')
+        .inFilter('inviter_id', [for (final m in members) m['user_id'] as String])
+        .gt('expires_at', DateTime.now().toUtc().toIso8601String())
+        .limit(1)
         .maybeSingle();
 
-    if (existingInvite != null) {
-      throw Exception('An invite is already pending for this email');
-    }
+    if (existingInvite != null) return GroupInvite.fromMap(existingInvite);
 
     // Create invite
     final response = await _supabase
@@ -483,7 +490,7 @@ class GroupServiceCached extends PersistentCacheableService<ExpenseGroup, String
         return invite;
       }).toList();
 
-      return invitesList;
+      return GroupInvite.hideReplaced(invitesList);
     } catch (e) {
       return [];
     }
@@ -513,7 +520,10 @@ class GroupServiceCached extends PersistentCacheableService<ExpenseGroup, String
           'invitee_id': userId,
           'responded_at': DateTime.now().toIso8601String(),
         })
-        .eq('id', inviteId);
+        // Also the older invites to the same group, which would show up again
+        .eq('group_id', invite['group_id'] as String)
+        .eq('invitee_email', _supabase.auth.currentUser!.email!.toLowerCase())
+        .eq('status', 'pending');
 
     _invitesCache.remove(inviteId);
 
@@ -547,7 +557,9 @@ class GroupServiceCached extends PersistentCacheableService<ExpenseGroup, String
           .eq('invitee_email', userEmail.toLowerCase())
           .eq('status', 'pending');
 
-      return (response as List).length;
+      return GroupInvite.hideReplaced(
+        (response as List).map((map) => GroupInvite.fromMap(map as Map<String, dynamic>)),
+      ).length;
     } catch (e) {
       return 0;
     }

@@ -1,0 +1,8 @@
+<div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;color:#222">
+  <h2 style="color:#6a1b9a">Benvenuto in Solducci</h2>
+  <p>Scrivi questo codice nell'app per confermare la tua email:</p>
+  <p style="font-size:32px;font-weight:bold;letter-spacing:6px;margin:24px 0">{{ .Token }}</p>
+  <!-- Remove this paragraph once users have an app version that asks for the code -->
+  <p>La tua app non ti chiede un codice? <a href="{{ .ConfirmationURL }}">Conferma da qui</a>, poi torna nell'app e accedi.</p>
+  <p style="color:#666;font-size:13px">Il codice scade tra poco e vale una sola volta. Non comunicarlo a nessuno. Se non ti sei registrato tu, ignora questa email.</p>
+</div>

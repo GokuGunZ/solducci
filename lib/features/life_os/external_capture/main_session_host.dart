@@ -53,7 +53,8 @@ class MainSessionHost {
     return _auth().onAuthStateChange.listen((data) async {
       if (data.event == AuthChangeEvent.signedOut) {
         await _bridge.signedOut();
-      } else if (data.event == AuthChangeEvent.signedIn) {
+      } else if (data.event == AuthChangeEvent.signedIn ||
+          data.event == AuthChangeEvent.passwordRecovery) {
         await resumePendingCaptures();
       }
     }, onError: (_) {});

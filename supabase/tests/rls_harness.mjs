@@ -20,9 +20,19 @@ await db.exec(`
   CREATE SCHEMA auth; CREATE SCHEMA storage;
   GRANT USAGE ON SCHEMA auth TO anon, authenticated;
   CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, email_confirmed_at timestamptz,
-    raw_user_meta_data jsonb DEFAULT '{}');
+    raw_user_meta_data jsonb DEFAULT '{}', raw_app_meta_data jsonb DEFAULT '{}',
+    encrypted_password text, phone text UNIQUE, email_change text, phone_change text,
+    confirmation_token text, recovery_token text, email_change_token_current text,
+    email_change_token_new text, phone_change_token text, deleted_at timestamptz);
+  CREATE UNIQUE INDEX ON auth.users (email);
+  CREATE TABLE auth.sessions (id serial PRIMARY KEY, user_id uuid REFERENCES auth.users ON DELETE CASCADE);
+  CREATE TABLE auth.identities (LIKE auth.sessions INCLUDING ALL);
+  CREATE TABLE auth.mfa_factors (LIKE auth.sessions INCLUDING ALL);
+  CREATE TABLE auth.one_time_tokens (LIKE auth.sessions INCLUDING ALL);
   CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS
     $$ SELECT nullif(current_setting('request.uid', true), '')::uuid $$;
+  CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS
+    $$ SELECT nullif(current_setting('request.jwt', true), '')::jsonb $$;
   CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE AS $$ SELECT current_user::text $$;
   CREATE TABLE storage.buckets (id text PRIMARY KEY, name text, public boolean,
     file_size_limit bigint, allowed_mime_types text[]);
@@ -65,10 +75,11 @@ export async function migrateUntil(target) {
 export const migration = (name) => readFileSync(join(dir, name), 'utf8');
 
 // Runs as a client would, then undoes everything unless keep is set.
-export async function as(uid, sql, { keep = false, role = uid ? 'authenticated' : 'anon' } = {}) {
+export async function as(uid, sql, { keep = false, role = uid ? 'authenticated' : 'anon', jwt = null } = {}) {
   await db.exec('BEGIN');
   try {
     await db.query(`SELECT set_config('request.uid', $1, true)`, [uid ?? '']);
+    await db.query(`SELECT set_config('request.jwt', $1, true)`, [jwt ? JSON.stringify(jwt) : '']);
     await db.exec(`SET LOCAL ROLE ${role}`);
     const r = await db.query(sql);
     await db.exec(keep ? 'COMMIT' : 'ROLLBACK');
