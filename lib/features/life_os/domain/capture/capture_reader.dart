@@ -578,6 +578,31 @@ class CaptureReader {
     return out.join('\n');
   }
 
+  /// The symbols of a search, wherever they are on [line]. Unlike in a
+  /// header, a name never takes the rest of the line. `! ~ % ^` with an
+  /// unknown value stay text.
+  static List<CaptureToken> searchTokens(String line) => [
+        for (final t in _scan(line, 0, _headerSymbols))
+          if (_isKnown(t))
+            CaptureToken(
+              symbol: t.symbol,
+              value: t.symbol == '@' ? _modifierOf(t).$2 : t.value,
+              modifier: t.symbol == '@' ? _modifierOf(t).$1 : LinkModifier.none,
+              tag: t.symbol == '#' ? _tag(t, CaptureScope.header) : null,
+              quoted: t.quoted,
+              start: t.start,
+              end: t.end,
+            ),
+      ];
+
+  static bool _isKnown(_Token token) => switch (token.symbol) {
+        '!' => natures.containsKey(TagResolver.normalize(token.value)),
+        '~' => TagResolver.modeAliases.containsKey(TagResolver.normalize(token.value)),
+        '%' => _progress(token.value) != null,
+        '^' => CaptureDates.isDate(token.value),
+        _ => true,
+      };
+
   /// The tokens of a header line, or null when [line] is not one: it must
   /// start with a symbol and every `! ~ % ^` on it must be a known value.
   static List<_Token>? _headerLine(String line, int lineOffset) {
@@ -585,17 +610,7 @@ class CaptureReader {
     final start = lineOffset + line.length - trimmed.length;
     final tokens = _headerTokens(line, lineOffset);
     if (tokens.isEmpty || tokens.first.start != start) return null;
-    for (final token in tokens) {
-      final valid = switch (token.symbol) {
-        '!' => natures.containsKey(TagResolver.normalize(token.value)),
-        '~' => TagResolver.modeAliases.containsKey(TagResolver.normalize(token.value)),
-        '%' => _progress(token.value) != null,
-        '^' => CaptureDates.isDate(token.value),
-        _ => true,
-      };
-      if (!valid) return null;
-    }
-    return tokens;
+    return tokens.every(_isKnown) ? tokens : null;
   }
 
   static int? _progress(String value) {
@@ -796,6 +811,9 @@ class CaptureReader {
     return result;
   }
 
+  /// [text] with `\#`, `\?`... as the characters they stand for.
+  static String unescape(String text) => _unescape(text);
+
   static String _unescape(String text) =>
       text.replaceAllMapped(RegExp(r'\\([@#<\\!~%^?=$"\[/])'), (m) => m[1]!);
 
@@ -829,6 +847,29 @@ class CaptureReader {
   }
 
   static bool _isSpace(String c) => c == ' ' || c == '\t';
+}
+
+/// One symbol of a search, with its value.
+class CaptureToken {
+  final String symbol;
+  final String value;
+  final LinkModifier modifier;
+
+  /// The tag of a `#`; null for the other symbols.
+  final CaptureTag? tag;
+  final bool quoted;
+  final int start;
+  final int end;
+
+  const CaptureToken({
+    required this.symbol,
+    required this.value,
+    this.modifier = LinkModifier.none,
+    this.tag,
+    this.quoted = false,
+    required this.start,
+    required this.end,
+  });
 }
 
 class _Token {

@@ -33,6 +33,20 @@ class CaptureSymbols {
     CaptureSymbol('^', 'Data: ^domani, ^ven, ^+3g, ^2027-01'),
   ];
 
+  /// The same symbols in a search, where they filter.
+  static const search = [
+    CaptureSymbol('@', 'Dentro a: @Solducci. @~ collegati, @! bloccati da'),
+    CaptureSymbol('<', 'Membri di una collezione: <Moduli'),
+    CaptureSymbol('#', 'Stato, proprietà o etichetta: #InCorso, #Priorità:Alta'),
+    CaptureSymbol('!', 'Natura: !idea, !progetto'),
+    CaptureSymbol('~', 'Postura: ~esplorazione, ~esecuzione'),
+    CaptureSymbol('?', 'Domande aperte'),
+    CaptureSymbol('=', 'Decisioni'),
+    CaptureSymbol('[ ]', 'Task da fare; [x] quelli fatti'),
+    CaptureSymbol('"', 'Fonti; "due parole" cerca il testo esatto'),
+    CaptureSymbol('^', 'Scadenza entro: ^ven, ^2027-01'),
+  ];
+
   /// [value] with [symbol] written: at the cursor (after a space when needed)
   /// or, for line symbols, at the start of the cursor's line.
   static TextEditingValue insert(TextEditingValue value, CaptureSymbol symbol) {
@@ -120,7 +134,9 @@ class CaptureSymbols {
 class CaptureSymbolBar extends StatelessWidget {
   final ValueChanged<CaptureSymbol> onInsert;
 
-  const CaptureSymbolBar({super.key, required this.onInsert});
+  final List<CaptureSymbol> symbols;
+
+  const CaptureSymbolBar({super.key, required this.onInsert, this.symbols = CaptureSymbols.all});
 
   @override
   Widget build(BuildContext context) {
@@ -130,7 +146,7 @@ class CaptureSymbolBar extends StatelessWidget {
       child: ListView(
         scrollDirection: Axis.horizontal,
         children: [
-          for (final s in CaptureSymbols.all)
+          for (final s in symbols)
             Padding(
               padding: const EdgeInsets.only(right: 6),
               child: Tooltip(

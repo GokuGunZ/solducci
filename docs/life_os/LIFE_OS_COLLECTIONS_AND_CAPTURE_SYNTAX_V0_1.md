@@ -307,3 +307,4 @@ Idee approvate come direzione ma rimandate:
 - Domande 4 e 5: schema e tipo di collezione vivono nei metadati della collezione.
 - Casa unica: garantita dal codice (`CollectionService`), nessun vincolo nel database per ora.
 - Domanda 7 (provvisoria, fase 3): dizionario degli alias di `#` fisso nel codice (`TagResolver`), con la sola scala Priorità (Bassa, Media, Alta, Importante, Urgente); le etichette libere finiscono nella proprietà `labels` ("Etichette").
+- Ricerca (fase 8): `@X` cerca dentro X a ogni profondità, `@~X` e `@!X` tra i collegati e i bloccati da X; `?`, `=`, `[ ]`, `[x]`, `"` mostrano gli elementi e non le entità; `%40` vale "almeno 40"; `^data` vale "entro"; i nomi si completano mentre scrivi (titolo esatto, poi inizio, poi contenuto) e un nome ambiguo li comprende tutti.

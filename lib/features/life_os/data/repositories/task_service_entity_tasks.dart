@@ -1,6 +1,7 @@
 import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/models/task.dart';
 import 'package:solducci/service/task_service.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// [EntityTaskGateway] over the task module: an entity's tasks are the tasks
 /// of its document (`tasks.document_id` = entity id).
@@ -13,6 +14,34 @@ class TaskServiceEntityTasks implements EntityTaskGateway {
   Future<List<EntityTaskItem>> tasksFor(String entityId) async {
     final roots = await _tasks.fetchTasksForDocument(entityId);
     return [for (final t in roots) _item(t)];
+  }
+
+  /// Read straight from the table: the task module has no query over many
+  /// documents. In chunks, to keep the request short, and in pages, because
+  /// the server cuts long answers.
+  @override
+  Future<Map<String, List<EntityTaskItem>>> tasksForAll(List<String> entityIds) async {
+    const idsPerRequest = 100;
+    const pageSize = 500;
+    final out = <String, List<EntityTaskItem>>{};
+    for (var i = 0; i < entityIds.length; i += idsPerRequest) {
+      final ids = entityIds.skip(i).take(idsPerRequest).toList();
+      for (var from = 0;; from += pageSize) {
+        final rows = await Supabase.instance.client
+            .from('tasks')
+            .select()
+            .inFilter('document_id', ids)
+            .order('position')
+            .order('id')
+            .range(from, from + pageSize - 1);
+        for (final row in rows) {
+          final task = Task.fromMap(row);
+          out.putIfAbsent(task.documentId, () => []).add(_item(task));
+        }
+        if (rows.length < pageSize) break;
+      }
+    }
+    return out;
   }
 
   @override
