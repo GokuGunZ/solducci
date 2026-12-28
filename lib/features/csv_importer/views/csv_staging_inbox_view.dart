@@ -754,7 +754,19 @@ class _CsvStagingInboxViewState extends State<CsvStagingInboxView> {
     );
 
     if (shouldAlign == true) {
-      await CsvImportCommitter().alignExistingExpense(tx);
+      try {
+        await CsvImportCommitter().alignExistingExpense(tx);
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Spesa non allineata: $e'),
+              backgroundColor: Colors.redAccent,
+            ),
+          );
+        }
+        return;
+      }
       setState(() {
         tx.duplicateStatus = DuplicateStatus.exactMatch;
         tx.isSelected = false;

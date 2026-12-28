@@ -482,9 +482,21 @@ class _ExpenseFormWidgetState extends State<_ExpenseFormWidget> {
                           ? splitData
                           : null,
                     );
-                    await widget.expenseForm._expenseService.updateExpense(
-                      updatedExpense,
-                    );
+                    try {
+                      await widget.expenseForm._expenseService.updateExpense(
+                        updatedExpense,
+                      );
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text('Errore salvataggio: $e'),
+                            backgroundColor: Colors.red,
+                          ),
+                        );
+                      }
+                      return;
+                    }
                   } else {
                     // Create new expense
                     final newExpense = Expense(
