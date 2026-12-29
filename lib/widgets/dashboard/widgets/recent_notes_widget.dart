@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solducci/models/dashboard_config.dart';
 import 'package:solducci/models/document.dart';
+import 'package:solducci/models/space_items.dart';
+import 'package:solducci/features/space/note_text.dart';
 import 'package:solducci/features/space/services/space_service.dart';
 import 'package:solducci/features/space/services/note_folder_service.dart';
 import 'package:solducci/service/document_service.dart';
@@ -30,13 +32,25 @@ class _RecentNotesWidgetState extends State<RecentNotesWidget> {
   List<NoteDocument> _notes = [];
   List<String> _customFolderNames = [];
   NoteFolder _selectedFolder = NoteFolder.all;
-  Map<String, String> _previews = {};
+  Map<String, List<NoteItem>> _noteItems = {};
+  StreamSubscription? _noteAddedSubscription;
   bool _isLoading = true;
   bool _isFoldersSidebarOpen = true;
   ExpenseContext? _lastContext;
 
   final TextEditingController _quickTitleController = TextEditingController();
   final FocusNode _quickTitleFocusNode = FocusNode();
+
+  @override
+  void initState() {
+    super.initState();
+    _noteAddedSubscription = _spaceService.noteAdded.listen((_) => _reloadItems());
+  }
+
+  Future<void> _reloadItems() async {
+    final items = await _spaceService.getNoteItems(_notes.map((d) => d.id).toList());
+    if (mounted && items.isNotEmpty) setState(() => _noteItems = items);
+  }
 
   @override
   void didChangeDependencies() {
@@ -51,6 +65,7 @@ class _RecentNotesWidgetState extends State<RecentNotesWidget> {
   @override
   void dispose() {
     _docSubscription?.cancel();
+    _noteAddedSubscription?.cancel();
     _quickTitleController.dispose();
     _quickTitleFocusNode.dispose();
     super.dispose();
@@ -80,12 +95,12 @@ class _RecentNotesWidgetState extends State<RecentNotesWidget> {
       if (!mounted) return;
 
       final noteDocs = docs.whereType<NoteDocument>().toList();
-      final previews = await _spaceService.getNotePreviews(noteDocs.map((d) => d.id).toList());
+      final items = await _spaceService.getNoteItems(noteDocs.map((d) => d.id).toList());
 
       if (mounted) {
         setState(() {
           _notes = noteDocs;
-          _previews = previews;
+          _noteItems = items;
           _isLoading = false;
         });
       }
@@ -1040,7 +1055,7 @@ class _RecentNotesWidgetState extends State<RecentNotesWidget> {
   }
 
   Widget _buildNoteListItem(NoteDocument doc) {
-    final preview = _previews[doc.id] ?? '';
+    final preview = noteText(_noteItems[doc.id] ?? const []);
 
     return GestureDetector(
       onTap: () => context.push('/space/notes/${doc.id}'),

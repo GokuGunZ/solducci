@@ -139,7 +139,7 @@ class _QuickScratchpadWidgetState extends State<QuickScratchpadWidget> {
 
         final createdDoc = await _documentService.createDocument(newDoc);
         savedDocId = createdDoc.id;
-        await _spaceService.saveNoteContent(createdDoc.id, text);
+        await _spaceService.saveNoteText(createdDoc.id, const [], text);
       }
 
       _textController.clear();

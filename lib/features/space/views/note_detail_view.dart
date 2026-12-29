@@ -2,7 +2,7 @@ import 'package:solducci/widgets/solducci_app_bar.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:solducci/models/document.dart';
-import 'package:solducci/models/space_items.dart';
+import 'package:solducci/features/space/note_draft.dart';
 import 'package:solducci/features/space/services/space_service.dart';
 import 'package:solducci/service/document_service.dart';
 
@@ -27,7 +27,7 @@ class _NoteDetailViewState extends State<NoteDetailView> {
   final _spaceService = SpaceService();
   
   NoteDocument? _document;
-  List<NoteItem> _items = [];
+  late NoteDraft _draft;
   bool _isLoading = true;
   StreamSubscription? _itemsSubscription;
 
@@ -53,14 +53,14 @@ class _NoteDetailViewState extends State<NoteDetailView> {
     if (oldWidget.documentId != widget.documentId) {
       if (_debounceTimer?.isActive ?? false) {
         _debounceTimer!.cancel();
-        _saveContent(_contentController.text);
+        _saveContent(_draft);
       }
       _itemsSubscription?.cancel();
       _contentController.text = '';
       setState(() {
         _isLoading = true;
+        _isSaving = false;
         _document = null;
-        _items = [];
       });
       _loadDocument();
       _subscribeToItems();
@@ -89,49 +89,28 @@ class _NoteDetailViewState extends State<NoteDetailView> {
   }
 
   void _subscribeToItems() {
-    _itemsSubscription = _spaceService.watchNotes(widget.documentId).listen((items) {
-      if (mounted) {
-        setState(() {
-          _items = items;
-          if (items.isNotEmpty && _contentController.text.isEmpty) {
-            _contentController.text = items.first.content;
-          }
-        });
-      }
+    late final NoteDraft draft;
+    draft = NoteDraft(widget.documentId, onReceived: () {
+      if (!mounted || draft != _draft) return;
+      setState(() {
+        _contentController.value = _contentController.value.copyWith(text: draft.text);
+      });
     });
+    _draft = draft;
+    _itemsSubscription = _spaceService.watchNotes(widget.documentId).listen(draft.receive);
   }
 
   void _onContentChanged(String value) {
-    if (_debounceTimer?.isActive ?? false) _debounceTimer!.cancel();
+    _draft.text = value;
+    _debounceTimer?.cancel();
     setState(() => _isSaving = true);
-    _debounceTimer = Timer(const Duration(milliseconds: 800), () {
-      _saveContent(value);
-    });
+    final draft = _draft;
+    _debounceTimer = Timer(const Duration(milliseconds: 800), () => _saveContent(draft));
   }
 
-  Future<void> _saveContent(String value) async {
-    if (_items.isEmpty) {
-      final newItem = NoteItem(
-        id: '',
-        documentId: widget.documentId,
-        content: value,
-        position: 0,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
-      );
-      await _spaceService.createNoteItem(newItem);
-    } else {
-      final updatedItem = NoteItem(
-        id: _items.first.id,
-        documentId: widget.documentId,
-        content: value,
-        position: _items.first.position,
-        createdAt: _items.first.createdAt,
-        updatedAt: DateTime.now(),
-      );
-      await _spaceService.updateNoteItem(updatedItem);
-    }
-    if (mounted) {
+  Future<void> _saveContent(NoteDraft draft) async {
+    await draft.save();
+    if (mounted && draft == _draft) {
       setState(() => _isSaving = false);
     }
   }
@@ -307,7 +286,7 @@ class _NoteDetailViewState extends State<NoteDetailView> {
 
         if (_debounceTimer?.isActive ?? false) {
           _debounceTimer!.cancel();
-          await _saveContent(_contentController.text);
+          await _saveContent(_draft);
         }
 
         if (context.mounted) {

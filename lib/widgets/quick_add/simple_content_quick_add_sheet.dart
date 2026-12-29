@@ -69,15 +69,7 @@ class _SimpleContentQuickAddFormState extends State<SimpleContentQuickAddForm> {
         );
         await SpaceService().createAsteriskItem(newItem);
       } else if (widget.type == 'note') {
-        final newItem = NoteItem(
-          id: '',
-          documentId: widget.selectedFolderId!,
-          content: content,
-          position: 0,
-          createdAt: DateTime.now(),
-          updatedAt: DateTime.now(),
-        );
-        await SpaceService().createNoteItem(newItem);
+        await SpaceService().addNoteText(widget.selectedFolderId!, content);
       }
       
       if (mounted) {
