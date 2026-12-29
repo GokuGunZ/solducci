@@ -71,6 +71,21 @@ class FakeRelationRepository extends Fake implements EntityRelationRepository {
         server.relations.add(relation);
         return relation;
       });
+
+  @override
+  Future<List<EntityRelation>> getRelationsForSources(List<String> sourceIds) async =>
+      server.relations.where((r) => sourceIds.contains(r.sourceId)).toList();
+
+  @override
+  Future<EntityRelation> updateRelation(EntityRelation relation) =>
+      server.write('relink', relation.targetId, () {
+        final index = server.relations.indexWhere((r) => r.id == relation.id);
+        return server.relations[index] = relation;
+      });
+
+  @override
+  Future<void> deleteRelation(String id) => server.write(
+      'unlink', id, () => server.relations.removeWhere((r) => r.id == id));
 }
 
 LifeEntity entity(String id, {String? title, String? groupId}) => LifeEntity(

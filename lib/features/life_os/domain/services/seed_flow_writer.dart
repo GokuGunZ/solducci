@@ -3,6 +3,8 @@ import 'package:solducci/core/logging/app_logger.dart';
 import 'package:solducci/features/life_os/data/mappers/life_entity_mapper.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/services/flow_tree.dart';
+import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
 import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
 import 'package:uuid/uuid.dart';
 
@@ -20,6 +22,7 @@ import 'package:uuid/uuid.dart';
 /// over as JSON before each one is sent, and [SeedFlowWriter.restore] resumes them.
 class SeedFlowWriter extends ChangeNotifier {
   final LifeEntityRepository _entityRepository;
+  final EntityRelationRepository? _relationRepository;
   final SeedCaptureService _service;
   final LifeEntity _root;
   final Map<String, LifeEntity> _stored = {};
@@ -41,6 +44,7 @@ class SeedFlowWriter extends ChangeNotifier {
     this.onPersist,
   })  : _root = root,
         _entityRepository = entityRepository,
+        _relationRepository = relationRepository,
         _service = SeedCaptureService(
           entityRepository: entityRepository,
           relationRepository: relationRepository,
@@ -93,6 +97,18 @@ class SeedFlowWriter extends ChangeNotifier {
     List<SeedMention> mentions = const [],
   }) {
     _add(_AddChild(child, parentId, orderIndex, mentions));
+  }
+
+  /// Moves [childId] from [fromParentId] to [parentId] (the same one to only
+  /// change its place). [siblings] are the children of [parentId] after the
+  /// move, in order. What [childId] contains follows it untouched.
+  void moveChild(
+    String childId, {
+    required String fromParentId,
+    required String parentId,
+    required List<String> siblings,
+  }) {
+    _add(_MoveChild(childId, fromParentId, parentId, siblings));
   }
 
   void updateTitle(String entityId, String title) => _add(_UpdateTitle(entityId, title));
@@ -191,6 +207,8 @@ class SeedFlowWriter extends ChangeNotifier {
     switch (write) {
       case _AddChild():
         await _storeChild(write, verifyFirst);
+      case _MoveChild():
+        await _storeMove(write, verifyFirst);
       case _UpdateTitle():
         final entity = await _current(write.entityId);
         if (entity == null) return; // deleted since: nothing to rename
@@ -246,6 +264,80 @@ class SeedFlowWriter extends ChangeNotifier {
       _stored[parent.id] = extended;
     }
   }
+
+  /// Safe to repeat: it looks at the stored links and writes what is missing.
+  /// The new link comes before the old one is removed, so that an interruption
+  /// never leaves the thought without a parent.
+  ///
+  /// With [verifyFirst] time may have passed: when the thought was moved
+  /// elsewhere meanwhile, or the move would now close a loop, what is stored wins.
+  Future<void> _storeMove(_MoveChild write, bool verifyFirst) async {
+    final child = await _current(write.entityId);
+    final parent = await _current(write.parentId);
+    if (child == null || parent == null) return; // deleted since: nothing to move
+
+    final relations = _relationRepository;
+    if (relations != null) {
+      bool isPartOf(EntityRelation r, String parentId) =>
+          r.relationType == RelationType.partOf &&
+          r.targetType == TargetType.entity &&
+          r.targetId == parentId;
+
+      final links = await relations.getRelationsForSource(child.id);
+      if (!links.any((r) => isPartOf(r, parent.id))) {
+        if (verifyFirst) {
+          if (!links.any((r) => isPartOf(r, write.fromParentId))) return;
+          final loop = await ProjectHierarchyService(
+            entityRepository: _entityRepository,
+            relationRepository: relations,
+          ).wouldCreateCycle(childId: child.id, parentId: parent.id);
+          if (loop) return;
+        }
+        await relations.createRelation(EntityRelation(
+          id: const Uuid().v4(),
+          userId: child.userId ?? '',
+          sourceId: child.id,
+          targetType: TargetType.entity,
+          targetId: parent.id,
+          relationType: RelationType.partOf,
+          metadata: {
+            'chain_root_id': _root.id,
+            'order_index': write.siblings.indexOf(child.id) + 1,
+          },
+          createdAt: DateTime.now(),
+        ));
+      }
+      if (write.fromParentId != write.parentId) {
+        for (final old in links.where((r) => isPartOf(r, write.fromParentId))) {
+          await relations.deleteRelation(old.id);
+        }
+      }
+      for (final link in await relations.getRelationsForSources(write.siblings)) {
+        final order = write.siblings.indexOf(link.sourceId) + 1;
+        if (!isPartOf(link, parent.id) || link.metadata['order_index'] == order) continue;
+        await relations.updateRelation(
+          link.copyWith(metadata: {...link.metadata, 'order_index': order}),
+        );
+      }
+    }
+
+    final oldParent = write.fromParentId == write.parentId
+        ? parent
+        : await _current(write.fromParentId);
+    final block = parent.childBlock(child.id) ??
+        oldParent?.childBlock(child.id) ??
+        _service.withChildBlock(parent, child).childBlock(child.id)!;
+    final placed = parent.withChildBlockPlaced(block, write.siblings);
+    if (!listEquals(placed.blocks, parent.blocks)) {
+      await _entityRepository.updateEntity(placed);
+      _stored[parent.id] = placed;
+    }
+    if (oldParent == null || oldParent.id == parent.id) return;
+    final left = oldParent.withoutChildBlock(child.id);
+    if (identical(left, oldParent)) return;
+    await _entityRepository.updateEntity(left);
+    _stored[oldParent.id] = left;
+  }
 }
 
 sealed class _Write {
@@ -266,6 +358,12 @@ sealed class _Write {
             json['order'] as int,
             _mentionsFromJson(json['mentions']),
           ),
+        'move' => _MoveChild(
+            json['entity_id'] as String,
+            json['from_parent_id'] as String,
+            json['parent_id'] as String,
+            (json['siblings'] as List).cast<String>(),
+          ),
         'title' => _UpdateTitle(json['entity_id'] as String, json['title'] as String),
         'links' => _LinkMentions(json['entity_id'] as String, _mentionsFromJson(json['mentions'])),
         _ => throw FormatException('Unknown write ${json['type']}'),
@@ -281,7 +379,10 @@ class _AddChild extends _Write {
 
   @override
   bool blocks(_Write later) =>
-      later.entityId == entityId || (later is _AddChild && later.parentId == entityId);
+      later.entityId == entityId || (later is _AddChild && later.parentId == entityId) ||
+      // Also as a sibling: the order given by the move counts it as there
+      (later is _MoveChild &&
+          (later.parentId == entityId || later.siblings.contains(entityId)));
 
   @override
   Map<String, dynamic> toJson() => {
@@ -290,6 +391,27 @@ class _AddChild extends _Write {
         'parent_id': parentId,
         'order': orderIndex,
         'mentions': mentions.map(CaptureDraft.mentionToJson).toList(),
+      };
+}
+
+class _MoveChild extends _Write {
+  final String fromParentId;
+  final String parentId;
+  final List<String> siblings;
+  _MoveChild(super.entityId, this.fromParentId, this.parentId, this.siblings);
+
+  /// Moves build on each other: "B out of A, then A into B" is a loop unless
+  /// the first one is stored.
+  @override
+  bool blocks(_Write later) => later is _MoveChild;
+
+  @override
+  Map<String, dynamic> toJson() => {
+        'type': 'move',
+        'entity_id': entityId,
+        'from_parent_id': fromParentId,
+        'parent_id': parentId,
+        'siblings': siblings,
       };
 }
 
