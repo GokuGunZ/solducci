@@ -117,8 +117,8 @@ class _WidgetGallerySheetState extends State<WidgetGallerySheet> {
       category: WidgetCategory.finance,
       icon: Icons.bolt_rounded,
       color: Color(0xFFEF4444),
-      defaultSize: BentoWidgetSize(2, 4),
-      allowedSizes: [BentoWidgetSize(2, 4), BentoWidgetSize(3, 4), BentoWidgetSize(2, 2)],
+      defaultSize: BentoWidgetSize(2, 5),
+      allowedSizes: [BentoWidgetSize(2, 5), BentoWidgetSize(3, 5), BentoWidgetSize(2, 2)],
       keywords: ['spesa', 'uscita', 'pagamento', 'registra', 'compra'],
     ),
     const WidgetMetadata(
@@ -451,6 +451,8 @@ class _WidgetGallerySheetState extends State<WidgetGallerySheet> {
   }
 
   String _formatSize(BentoWidgetSize size) {
+    if (size.crossAxisCellCount == 2 && size.mainAxisCellCount == 5) return '2x5 (Alto)';
+    if (size.crossAxisCellCount == 3 && size.mainAxisCellCount == 5) return '3x5 (Alto Ampio)';
     if (size.crossAxisCellCount == 2 && size.mainAxisCellCount == 4) return '2x4 (Lista Densa)';
     if (size.crossAxisCellCount == 2 && size.mainAxisCellCount == 3) return '2x3 (Medio)';
     if (size.crossAxisCellCount == 2 && size.mainAxisCellCount == 2) return '2x2 (Compatto)';
