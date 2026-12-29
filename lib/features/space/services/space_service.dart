@@ -189,19 +189,20 @@ class SpaceService {
       tagIds,
     );
 
-    if (diff.toRemove.isNotEmpty) {
-      await _supabase
-          .from('resource_item_tags')
-          .delete()
-          .eq('resource_item_id', item.id)
-          .inFilter('tag_id', diff.toRemove);
-    }
+    // Added first: if a tag is refused, the item keeps the ones it had.
     if (diff.toAdd.isNotEmpty) {
       final tagInserts = diff.toAdd.map((tagId) => {
         'resource_item_id': item.id,
         'tag_id': tagId,
       }).toList();
       await _supabase.from('resource_item_tags').insert(tagInserts);
+    }
+    if (diff.toRemove.isNotEmpty) {
+      await _supabase
+          .from('resource_item_tags')
+          .delete()
+          .eq('resource_item_id', item.id)
+          .inFilter('tag_id', diff.toRemove);
     }
   }
 

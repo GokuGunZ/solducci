@@ -144,7 +144,7 @@ class _TaskFormState extends State<TaskForm> {
 
   Future<void> _loadAvailableTags() async {
     try {
-      final tags = await _tagService.getRootTags();
+      final tags = await _tagService.getTagsForDocument(widget.document.id);
       if (mounted) {
         setState(() {
           _availableTags = tags;
@@ -875,7 +875,7 @@ class _TaskFormState extends State<TaskForm> {
   Future<void> _showCreateTagDialog() async {
     final result = await showDialog<bool>(
       context: context,
-      builder: (context) => const TagFormDialog(tag: null),
+      builder: (context) => TagFormDialog(groupId: widget.document.groupId),
     );
 
     // Reload tags if a new tag was created

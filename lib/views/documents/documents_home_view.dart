@@ -43,6 +43,7 @@ class _DocumentsHomeViewState extends State<DocumentsHomeView> {
 
   TodoDocument? _currentDocument;
   List<Tag> _tags = [];
+  String? _tagsDocumentId;
   bool _isLoadingTags = true;
   late CategoryScrollBarController<Task, Tag> _categoryController;
   final ValueNotifier<bool> _showAllTaskPropertiesNotifier =
@@ -63,7 +64,6 @@ class _DocumentsHomeViewState extends State<DocumentsHomeView> {
   void initState() {
     super.initState();
     _initializeController();
-    _loadTags();
     if (widget.documentId != null) {
       _loadSpecificDocument();
     }
@@ -90,7 +90,11 @@ class _DocumentsHomeViewState extends State<DocumentsHomeView> {
     );
   }
 
+  /// The tags shown are those of the list on screen, also when a view mixes contexts.
   Future<void> _loadTags() async {
+    final document = _currentDocument;
+    if (document == null) return;
+    _tagsDocumentId = document.id;
     setState(() => _isLoadingTags = true);
 
     _tagsSubscription?.cancel();
@@ -99,7 +103,10 @@ class _DocumentsHomeViewState extends State<DocumentsHomeView> {
     final completer = Completer<void>();
     bool isFirstEmission = true;
 
-    _tagsSubscription = _tagService.stream.listen(
+    _tagsSubscription = _tagService
+        .stream(ExpenseContext.owning(document.groupId))
+        .asyncMap((tags) => _tagService.withTagsInUse(tags, document.id))
+        .listen(
       (tags) {
         if (mounted) {
           setState(() {
@@ -146,7 +153,7 @@ class _DocumentsHomeViewState extends State<DocumentsHomeView> {
       barrierColor: Colors.black54,
       transitionDuration: const Duration(milliseconds: 300),
       pageBuilder: (context, animation, secondaryAnimation) {
-        return const TagFormDialog(tag: null);
+        return TagFormDialog(groupId: _currentDocument?.groupId);
       },
       transitionBuilder: (context, animation, secondaryAnimation, child) {
         return FadeTransition(
@@ -297,6 +304,12 @@ class _DocumentsHomeViewState extends State<DocumentsHomeView> {
             } else {
               _currentDocument = documents.first;
             }
+          }
+
+          if (_tagsDocumentId != _currentDocument!.id) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && _tagsDocumentId != _currentDocument?.id) _loadTags();
+            });
           }
 
           // Loading tags

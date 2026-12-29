@@ -525,6 +525,7 @@ class _TaskCreationRowState extends State<TaskCreationRow> {
     await showQuickEditBottomSheet(
       context: context,
       child: QuickTagPicker(
+        documentId: widget.document.id,
         taskId: null, // No task ID yet since we're creating
         currentTags: _selectedTags,
         onSelected: (newTags) {

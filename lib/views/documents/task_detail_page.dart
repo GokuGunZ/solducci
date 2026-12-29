@@ -412,6 +412,7 @@ class _TaskDetailPageState extends State<TaskDetailPage> {
     await showQuickEditBottomSheet(
       context: context,
       child: QuickTagPicker(
+        documentId: widget.task.documentId,
         taskId: widget.task.id,
         currentTags: _tags,
         onSelected: (newTags) async {

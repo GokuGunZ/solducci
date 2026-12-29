@@ -11,12 +11,14 @@ import 'package:solducci/core/widgets/safe_tooltip.dart';
 /// Supports tap-to-edit with tag picker bottom sheet.
 class TaskTagsRow extends StatefulWidget {
   final String taskId;
+  final String documentId;
   final List<Tag>? preloadedTags;
   final bool compact; // Compact mode for trailing (no label, smaller)
 
   const TaskTagsRow({
     super.key,
     required this.taskId,
+    required this.documentId,
     this.preloadedTags,
     this.compact = false,
   });
@@ -66,6 +68,7 @@ class _TaskTagsRowState extends State<TaskTagsRow> {
     await showQuickEditBottomSheet(
       context: context,
       child: QuickTagPicker(
+        documentId: widget.documentId,
         taskId: widget.taskId,
         currentTags: _tags,
         onSelected: (newTags) async {

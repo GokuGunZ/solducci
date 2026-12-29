@@ -63,23 +63,8 @@ class _PantryAlertWidgetState extends State<PantryAlertWidget> {
 
     try {
       final contextDocs = await _documentService.getDocumentsForContext(ctx, 'dispensa');
-      List<Document> userDocs = [];
-      try {
-        userDocs = await _documentService.getDocumentsByType('dispensa').first.timeout(
-          const Duration(milliseconds: 1500),
-          onTimeout: () => [],
-        );
-      } catch (_) {}
 
-      final Map<String, Document> uniqueMap = {};
-      for (final doc in contextDocs) {
-        uniqueMap[doc.id] = doc;
-      }
-      for (final doc in userDocs) {
-        uniqueMap[doc.id] = doc;
-      }
-
-      var allDocs = uniqueMap.values.toList();
+      var allDocs = contextDocs;
       if (selectedSourceIds.isNotEmpty) {
         allDocs = allDocs
             .where((d) => selectedSourceIds.contains('doc_${d.id}') || selectedSourceIds.contains(d.id))

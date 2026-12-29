@@ -571,6 +571,18 @@ class ExpenseContext {
         view = null,
         includePersonalForGroup = false;
 
+  /// The context something belongs to: a group, or personal when [groupId] is null.
+  factory ExpenseContext.owning(String? groupId) =>
+      groupId == null ? ExpenseContext.personal() : ExpenseContext.fromGroupId(groupId);
+
+  /// Whether what belongs to [groupId] (null = personal) is part of this context.
+  /// Same rule as the queries in `filterByContext`.
+  bool covers(String? groupId) {
+    if (isPersonal) return groupId == null;
+    if (groupId == null) return isView && includesPersonal;
+    return groupIds.contains(groupId);
+  }
+
   /// Check if context is a group (single group, not a view)
   bool get isGroup => !isPersonal && !isView;
 

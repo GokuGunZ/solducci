@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:solducci/models/tag.dart';
+import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/tag_service.dart';
 import 'package:solducci/theme/todo_theme.dart';
 
@@ -34,7 +35,7 @@ class _TagSelectorState extends State<TagSelector> {
   Future<void> _loadTags() async {
     try {
       // Get flat list of all tags
-      final tags = await _tagService.flatStream.first;
+      final tags = await _tagService.flatStream(ContextManager().currentContext).first;
       if (mounted) {
         setState(() {
           _allTags = tags;
