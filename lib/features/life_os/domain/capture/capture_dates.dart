@@ -93,6 +93,43 @@ class CaptureDates {
     return null;
   }
 
+  /// The day [raw] stands for when it is about something that has happened: a
+  /// weekday is the last one, never today, and `15/01` the last one too.
+  static DateTime? parsePast(String raw, DateTime now) {
+    final text = _fold(raw.trim().toLowerCase());
+    final today = DateTime(now.year, now.month, now.day);
+    switch (text) {
+      case 'oggi':
+        return today;
+      case 'ieri':
+        return _addDays(today, -1);
+      case 'altroieri' || 'l\'altroieri' || 'l’altroieri':
+        return _addDays(today, -2);
+    }
+
+    final weekday = _weekdays[text];
+    if (weekday != null) {
+      final delta = (today.weekday - weekday) % 7;
+      return _addDays(today, delta == 0 ? -7 : -delta);
+    }
+
+    final isoDay = _isoDay.firstMatch(text);
+    if (isoDay != null) {
+      return _valid(int.parse(isoDay[1]!), int.parse(isoDay[2]!), int.parse(isoDay[3]!));
+    }
+
+    final dayMonth = _dayMonth.firstMatch(text);
+    if (dayMonth == null) return null;
+    final day = int.parse(dayMonth[1]!);
+    final month = int.parse(dayMonth[2]!);
+    final year = dayMonth[3];
+    if (year != null) return _valid(int.parse(year), month, day);
+    final thisYear = _valid(today.year, month, day);
+    return thisYear == null || thisYear.isAfter(today)
+        ? _valid(today.year - 1, month, day)
+        : thisYear;
+  }
+
   /// `2027-01-15`, the way dates are stored in properties.
   static String format(DateTime date) =>
       '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-'

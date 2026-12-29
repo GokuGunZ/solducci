@@ -53,6 +53,25 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
   // Manual refresh trigger for streams
   final _cacheInvalidationController = StreamController<void>.broadcast();
 
+  /// Some expenses were written, or taken away, without passing from here. When
+  /// it ends the cache has them, for who works out the wallets from it.
+  Future<void> refreshAfterOutsideChanges() async {
+    _splitsCache.clear();
+    _invalidateBalanceCache();
+    // Empty also when it cannot be read: what is known is kept
+    final all = await fetchAll();
+    if (all.isNotEmpty) {
+      final ids = {for (final expense in all) expense.id};
+      final oldest = all.last.date;
+      invalidateMany([
+        for (final expense in getCached())
+          if (!ids.contains(expense.id) && !expense.date.isBefore(oldest)) expense.id,
+      ]);
+      putManyInCache(all);
+    }
+    refresh();
+  }
+
   /// Manually trigger a refresh across all expense streams
   void refresh() {
     _cacheInvalidationController.add(null);

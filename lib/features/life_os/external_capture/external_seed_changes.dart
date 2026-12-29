@@ -7,6 +7,9 @@ import 'package:flutter/widgets.dart';
 class ExternalSeedChanges extends ChangeNotifier with WidgetsBindingObserver {
   static final instance = ExternalSeedChanges._();
 
+  /// The same for expenses, whose balances and wallets must be worked out again.
+  static final expenses = ExternalSeedChanges._();
+
   bool _observing = false;
   bool _pending = false;
 

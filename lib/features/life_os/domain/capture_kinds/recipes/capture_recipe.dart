@@ -1,16 +1,18 @@
 import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/entity_draft.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/recipes/expense_recipe.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/note_recipe.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/resource_recipe.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/text_readers/amount_reader.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/text_readers/product_reader.dart';
 
 /// What each kind makes of a text.
 abstract final class CaptureRecipe {
   /// The content of each row, still without id and list. Empty when there is
-  /// nothing to store.
+  /// nothing to store. An expense needs more than its text: [ExpenseRecipe.build].
   static List<Map<String, dynamic>> read(String text, EntityDraft entity) {
     switch (entity.kind) {
-      case CaptureKind.seed:
+      case CaptureKind.seed || CaptureKind.expense:
         return const [];
       case CaptureKind.resource:
         return ResourceRecipe.read(text, entity.links);
@@ -37,6 +39,20 @@ abstract final class CaptureRecipe {
     }
   }
 
+  /// What is missing before it can be stored, to say it; null when nothing is.
+  static String? problem(String text, EntityDraft entity) {
+    if (entity.kind == CaptureKind.expense) {
+      return ExpenseRecipe.read(text, entity.ignored, entity.expense, DateTime.now()).problem;
+    }
+    if (read(text, entity).isNotEmpty) return null;
+    return switch (entity.kind) {
+      CaptureKind.product => 'Scrivi almeno un prodotto.',
+      CaptureKind.note => 'Scrivi il testo della nota.',
+      CaptureKind.asterisk => 'Scrivi di cosa si tratta.',
+      _ => 'Incolla un link o scrivi un titolo.',
+    };
+  }
+
   /// What was stored and where, in one line.
   static String describe(EntityCapturePlan plan) {
     final row = plan.rows.first;
@@ -49,6 +65,8 @@ abstract final class CaptureRecipe {
       CaptureKind.asterisk =>
         NoteRecipe.shorten((row['content'] as String).replaceAll(RegExp(r'\s+'), ' '), 40),
       CaptureKind.note => plan.list.title,
+      CaptureKind.expense =>
+        '${row['description']} ${AmountReader.format((row['amount'] as num).toDouble())}',
       _ => row['title'] as String,
     };
     return '$what in ${plan.kind.hasFolder ? plan.folder ?? 'Note' : plan.list.title}';

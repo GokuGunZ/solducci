@@ -13,9 +13,22 @@ class FakeRest {
     'shopping_list_items': [],
     'asterisk_items': [],
     'note_items': [],
+    'expenses': [],
+    'expense_splits': [],
+    'wallets': [],
+    'group_members': [],
+    'profiles': [],
   };
+
+  /// Before its migration the server does not know `expenses.capture_id`.
+  bool knowsCaptureId = true;
+  int _lastExpense = 0;
   final requests = <String>[];
   bool offline = false;
+  bool refuseSplits = false;
+
+  /// Tables that cannot be reached, while the others can.
+  final unreachable = <String>{};
 
   /// How many of the next inserts into this table are stored without an answer.
   final loseAnswers = <String, int>{};
@@ -25,6 +38,24 @@ class FakeRest {
 
   List<Map<String, dynamic>> get documents => tables['documents']!;
   List<Map<String, dynamic>> get resources => tables['resource_items']!;
+  List<Map<String, dynamic>> get expenses => tables['expenses']!;
+  List<Map<String, dynamic>> get splits => tables['expense_splits']!;
+
+  void addWallet(String id, String name, {String? group}) => tables['wallets']!.add({
+        'id': id,
+        'name': name,
+        'is_default': true,
+        'is_archived': false,
+        'user_id': group == null ? 'user-1' : null,
+        'group_id': group,
+      });
+
+  void addMembers(String group, Map<String, String> names) {
+    for (final MapEntry(key: id, value: name) in names.entries) {
+      tables['group_members']!.add({'group_id': group, 'user_id': id});
+      tables['profiles']!.add({'id': id, 'nickname': name, 'email': null});
+    }
+  }
 
   void addList(
     String id,
@@ -55,8 +86,22 @@ class FakeRest {
     await before?.call(request);
     final table = request.url.pathSegments.last;
     requests.add('${request.method} $table');
-    if (offline) throw http.ClientException('offline');
+    if (offline || unreachable.contains(table)) throw http.ClientException('offline');
     final rows = tables[table]!;
+    if (table == 'expenses' && !knowsCaptureId) {
+      final column = request.method == 'POST'
+          ? request.body.contains('capture_id')
+          : '${request.url}'.contains('capture_id');
+      if (column) {
+        return _reply(
+            request,
+            {
+              'code': request.method == 'POST' ? 'PGRST204' : '42703',
+              'message': "Could not find the 'capture_id' column of 'expenses'",
+            },
+            400);
+      }
+    }
     switch (request.method) {
       case 'POST':
         final body = jsonDecode(request.body);
@@ -67,10 +112,21 @@ class FakeRest {
               ...Map<String, dynamic>.from(row as Map),
             },
         ];
-        if (added.any((a) => rows.any((r) => r['id'] == a['id']))) {
+        if (table == 'expenses') {
+          if (added.any((a) => rows.any((r) => r['capture_id'] == a['capture_id']))) {
+            return _reply(request, {'code': '23505', 'message': 'duplicate key'}, 409);
+          }
+          for (final row in added) {
+            row['id'] = ++_lastExpense;
+          }
+        } else if (table == 'expense_splits') {
+          if (refuseSplits || added.any((a) => !expenses.any((e) => e['id'] == a['expense_id']))) {
+            return _reply(request, {'code': '42501', 'message': 'row-level security'}, 403);
+          }
+        } else if (added.any((a) => rows.any((r) => r['id'] == a['id']))) {
           return _reply(request, {'code': '23505', 'message': 'duplicate key'}, 409);
         }
-        if (table != 'documents' &&
+        if (added.first.containsKey('document_id') &&
             added.any((a) => !documents.any((d) => d['id'] == a['document_id']))) {
           return _reply(request, {'code': '42501', 'message': 'row-level security'}, 403);
         }
@@ -79,7 +135,7 @@ class FakeRest {
           loseAnswers[table] = loseAnswers[table]! - 1;
           throw http.ClientException('answer lost');
         }
-        return _reply(request, null, 201);
+        return _reply(request, added, 201);
       case 'PATCH':
         for (final row in rows.where((r) => _matches(r, request.url))) {
           row.addAll(jsonDecode(request.body) as Map<String, dynamic>);
@@ -87,9 +143,12 @@ class FakeRest {
         return _reply(request, null, 204);
       case 'DELETE':
         rows.removeWhere((r) => _matches(r, request.url));
+        if (table == 'expenses') {
+          splits.removeWhere((s) => !expenses.any((e) => e['id'] == s['expense_id']));
+        }
         if (table == 'documents') {
           for (final MapEntry(key: name, value: items) in tables.entries) {
-            if (name == 'documents') continue;
+            if (!name.endsWith('_items')) continue;
             items.removeWhere((i) => !documents.any((d) => d['id'] == i['document_id']));
           }
         }

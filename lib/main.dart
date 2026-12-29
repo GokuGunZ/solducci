@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:solducci/features/life_os/external_capture/external_seed_changes.dart';
 import 'package:solducci/features/time_management/services/alarm_platform.dart';
 import 'package:solducci/features/time_management/services/routine_alarm_scheduler.dart';
 import 'package:solducci/features/time_management/views/alarm_ringing_screen.dart';
@@ -25,6 +26,7 @@ import 'package:solducci/service/group_service_cached.dart';
 import 'package:solducci/service/profile_service_cached.dart';
 import 'package:solducci/service/investment_portfolio_service.dart';
 import 'package:solducci/service/investment_asset_service.dart';
+import 'package:solducci/service/wallet_service.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -122,6 +124,12 @@ void main() async {
     // Before anything reads what a deleted account left on this device
     await AccountDeletionService().finishInterrupted();
     sessionHost.watchAuth();
+    ExternalSeedChanges.expenses.addListener(() async {
+      await ExpenseServiceCached().refreshAfterOutsideChanges();
+      final wallets = WalletService();
+      // Their amounts are worked out from the expenses. Not shown yet: nothing to do
+      if (wallets.currentWallets.isNotEmpty) await wallets.fetchWallets(forceRefresh: true);
+    });
     unawaited(sessionHost.resumePendingCaptures());
 
     // Initialize caching framework
@@ -367,6 +375,7 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
         openList: (kind, id) => switch (kind) {
           CaptureKind.resource => AppRouter.router.push('/space/resources/$id'),
           CaptureKind.note => AppRouter.router.push('/space/notes/detail/$id'),
+          CaptureKind.expense => AppRouter.router.push('/expense/$id'),
           _ => null,
         },
         child: child ?? const SizedBox.shrink(),

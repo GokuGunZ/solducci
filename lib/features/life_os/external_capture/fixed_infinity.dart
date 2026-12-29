@@ -51,6 +51,9 @@ class AppCaptureBridge extends CaptureBridge {
   /// The app is in front: the screens showing seeds reload at once.
   @override
   Future<void> seedsChanged() async => ExternalSeedChanges.instance.report();
+
+  @override
+  Future<void> expensesChanged() async => ExternalSeedChanges.expenses.report();
 }
 
 /// Inside the app the user is whoever the app's own auth says.

@@ -1,3 +1,4 @@
+import 'package:solducci/features/life_os/data/capture_kinds/expense_capture_gateway.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/entity_draft.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -13,6 +14,8 @@ class CaptureListGone implements Exception {
 class EntityCaptureGateway {
   final SupabaseClient _client;
   const EntityCaptureGateway(this._client);
+
+  ExpenseCaptureGateway get expenses => ExpenseCaptureGateway(_client);
 
   /// The lists of [kind] in one destination, the last touched first.
   Future<List<CaptureList>> lists(
@@ -60,8 +63,10 @@ class EntityCaptureGateway {
         : all.eq('group_id', groupId);
   }
 
-  /// Whether all of [plan] is on the server: its rows are written together.
+  /// Whether all of [plan] is on the server: its rows are written together. Of
+  /// an expense that had arrived without its shares, it writes them.
   Future<bool> isStored(EntityCapturePlan plan) async {
+    if (plan.kind == CaptureKind.expense) return expenses.finish(plan);
     final rows =
         await _client.from(plan.kind.list!.itemTable).select('id').inFilter('id', plan.ids);
     return rows.length == plan.rows.length;
@@ -69,6 +74,7 @@ class EntityCaptureGateway {
 
   /// Writes [plan]. With [isRetry] an earlier attempt may have created the list.
   Future<void> store(EntityCapturePlan plan, {bool isRetry = false}) async {
+    if (plan.kind == CaptureKind.expense) return expenses.store(plan);
     final about = {
       'title': plan.list.title,
       if (plan.folder != null) 'metadata': {'folder': plan.folder},
@@ -104,6 +110,7 @@ class EntityCaptureGateway {
   /// Takes back exactly what [plan] created, and its new list if nobody has put
   /// anything else in it.
   Future<void> undo(EntityCapturePlan plan) async {
+    if (plan.kind == CaptureKind.expense) return expenses.undo(plan);
     final table = plan.kind.list!.itemTable;
     if (plan.createsList) {
       final items = await _client.from(table).select('id').eq('document_id', plan.list.id!);

@@ -5,13 +5,16 @@ import 'package:flutter/services.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/entity_draft.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/capture_recipe.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/recipes/expense_recipe.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/note_recipe.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/text_readers/amount_reader.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/text_readers/link_reader.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/text_readers/product_reader.dart';
 import 'package:solducci/features/life_os/external_capture/capture_controller.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/capture_chip.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/capture_list_sheet.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/capture_receipt_strip.dart';
+import 'package:solducci/features/life_os/presentation/capture_kinds/expense_chips.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/quantity_stepper.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/reading_text_controller.dart';
 import 'package:solducci/theme/app_theme.dart';
@@ -20,7 +23,8 @@ import 'package:solducci/theme/app_theme.dart';
 /// for each thing that can be said about it. Stays ready for the next one.
 ///
 /// Links leave the text for their chip. The quantities of the products stay
-/// where they are written, underlined, and their chips only show them.
+/// where they are written, underlined, and their chips only show them. So do
+/// the amount and the day of an expense.
 class EntityCaptureBar extends StatefulWidget {
   final CaptureController controller;
   final FocusNode focusNode;
@@ -55,11 +59,20 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
 
   CaptureController get _controller => widget.controller;
   CaptureKind get _kind => _controller.kind;
-  bool get _isEmpty => CaptureRecipe.read(
+
+  /// What is missing before it can be sent.
+  String? get _missing => CaptureRecipe.problem(
         _text.text,
-        EntityDraft(kind: _kind, links: _links, ignored: _ignored),
-      ).isEmpty;
+        EntityDraft(
+          kind: _kind,
+          links: _links,
+          ignored: _ignored,
+          expense: _controller.entity.expense,
+        ),
+      );
   List<ProductMatch> get _products => ProductReader.read(_text.text, _ignored);
+  ExpenseReading get _expense =>
+      ExpenseRecipe.read(_text.text, _ignored, _controller.entity.expense, DateTime.now());
 
   @override
   void initState() {
@@ -67,12 +80,18 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
     _previous = _controller.draft.text;
     _text = ReadingTextController(
       color: _kind.color,
-      read: () => [
-        if (_kind == CaptureKind.product)
-          for (final product in _products)
-            if (product.hasQuantity)
-              TextRange(start: product.quantityStart, end: product.quantityEnd),
-      ],
+      read: () => switch (_kind) {
+        CaptureKind.product => [
+            for (final product in _products)
+              if (product.hasQuantity)
+                TextRange(start: product.quantityStart, end: product.quantityEnd),
+          ],
+        CaptureKind.expense => [
+            for (final amount in _expense.amounts) TextRange(start: amount.start, end: amount.end),
+            if (_expense.date case final date?) TextRange(start: date.start, end: date.end),
+          ],
+        _ => const [],
+      },
     )
       ..value = TextEditingValue(
         text: _previous,
@@ -237,11 +256,41 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
     _report();
   }
 
-  /// "It is part of the name": the text stays, and is no longer read.
-  void _ignoreAmount(ProductMatch product) {
+  /// "It is ordinary text": it stays there, and is no longer read.
+  void _ignore(String raw) {
     if (_controller.isStoring) return;
-    setState(() => _ignored = [..._ignored, product.raw]);
+    setState(() {
+      _ignored = [..._ignored, raw];
+      _problem = null;
+    });
     _report();
+  }
+
+  /// Among several numbers this is the amount: the others are ordinary text.
+  void _pickAmount(AmountMatch amount) {
+    if (_controller.isStoring) return;
+    HapticFeedback.selectionClick();
+    setState(() {
+      _ignored = [
+        ..._ignored,
+        for (final other in _expense.amounts)
+          if (other.raw != amount.raw) other.raw,
+      ];
+      _problem = null;
+    });
+    _report();
+  }
+
+  /// A day chosen by hand takes the place of the one written, if any.
+  void _pickDay(DateTime? day) {
+    if (_controller.isStoring) return;
+    final written = _expense.date;
+    if (day != null && written != null) {
+      final text = LinkReader.cut(_text.text, written.start, written.end);
+      _set(text, text.length);
+      _report();
+    }
+    _controller.chooseForExpense(_controller.entity.expense.copyWith(day: () => day));
   }
 
   Future<void> _chooseList() async {
@@ -254,13 +303,8 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
   Future<void> _submit() async {
     if (_controller.isStoring) return;
     _takeLinks(all: true);
-    if (_isEmpty) {
-      setState(() => _problem = switch (_kind) {
-            CaptureKind.product => 'Scrivi almeno un prodotto.',
-            CaptureKind.note => 'Scrivi il testo della nota.',
-            CaptureKind.asterisk => 'Scrivi di cosa si tratta.',
-            _ => 'Incolla un link o scrivi un titolo.',
-          });
+    if (_missing case final missing?) {
+      setState(() => _problem = missing);
       return;
     }
     HapticFeedback.mediumImpact();
@@ -330,6 +374,18 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
 
   Widget _buildChips() {
     final color = _kind.color;
+    if (_kind == CaptureKind.expense) {
+      final reading = _expense;
+      return ExpenseChips(
+        controller: _controller,
+        reading: reading,
+        amountNeeded: _problem != null,
+        onAmount: _pickAmount,
+        onIgnore: _ignore,
+        onDay: _pickDay,
+        onBack: widget.focusNode.requestFocus,
+      );
+    }
     final products = _kind == CaptureKind.product ? _products : const <ProductMatch>[];
     if (_editing case final i? when i < products.length) {
       final product = products[i];
@@ -367,8 +423,9 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
               icon: Icons.link_off_rounded,
               label: 'Nessun link',
               description: 'Link, vuoto. Tocca per incollare',
-              state:
-                  _problem != null && _isEmpty ? CaptureChipState.needed : CaptureChipState.empty,
+              state: _problem != null && _missing != null
+                  ? CaptureChipState.needed
+                  : CaptureChipState.empty,
               color: color,
               onTap: _paste,
             ),
@@ -404,7 +461,7 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
       state: product.hasQuantity ? CaptureChipState.filled : CaptureChipState.preset,
       color: _kind.color,
       onTap: () => setState(() => _editing = index),
-      onRemove: product.hasQuantity ? () => _ignoreAmount(product) : null,
+      onRemove: product.hasQuantity ? () => _ignore(product.raw) : null,
       removeTooltip: 'Il numero fa parte del nome: ${product.raw}',
     );
   }
@@ -444,6 +501,7 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
 
   String get _hint => switch (_kind) {
         CaptureKind.product => 'latte, 2 uova, 500 g farina',
+        CaptureKind.expense => '12,50 pizza',
         CaptureKind.note => 'Titolo, poi a capo il testo',
         CaptureKind.asterisk => 'Di cosa bisogna parlare?',
         _ => _links.isEmpty ? 'Incolla un link o scrivi un titolo' : 'Titolo',
@@ -499,7 +557,7 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
             )
           else
             Opacity(
-              opacity: _isEmpty ? 0.4 : 1,
+              opacity: _missing != null ? 0.4 : 1,
               child: IconButton(
                 key: const Key('entity_send'),
                 onPressed: _submit,

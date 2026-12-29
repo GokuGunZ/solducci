@@ -43,6 +43,7 @@ class CaptureDraft extends Equatable {
           kind: entity.kind,
           links: entity.links,
           ignored: entity.ignored,
+          expense: entity.expense.elsewhere,
           plan: entity.plan,
         ),
       );
@@ -66,6 +67,7 @@ class CaptureDraft extends Equatable {
           kind: kind,
           links: kind == CaptureKind.resource ? entity.links : const [],
           chosen: entity.chosen,
+          expense: entity.expense,
         ),
       );
 

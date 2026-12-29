@@ -8,6 +8,7 @@ import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart
 import 'package:solducci/features/life_os/external_capture/capture_app.dart';
 import 'package:solducci/features/life_os/external_capture/capture_bridge.dart';
 import 'package:solducci/features/life_os/external_capture/capture_controller.dart';
+import 'package:solducci/features/life_os/external_capture/capture_destinations.dart';
 import 'package:solducci/features/life_os/external_capture/capture_modes.dart';
 import 'package:solducci/features/life_os/external_capture/capture_session.dart';
 import 'package:solducci/features/life_os/external_capture/capture_store.dart';
@@ -52,7 +53,8 @@ void main() {
   CaptureController newController([AppCaptureBridge? bridge]) => CaptureController(
         session: _User(),
         store: bridge == null ? CaptureStore() : CaptureStore.app(),
-        destinationRepository: FakeDestinations(),
+        destinationRepository:
+            FakeDestinations([const CaptureDestination(groupId: 'g1', name: 'Casa')]),
         entityRepository: server.entityRepository,
         relationRepository: server.relationRepository,
         gateway: EntityCaptureGateway(rest.client),
@@ -360,6 +362,109 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await tester.pumpAndSettle();
     expect(rest.tables['asterisk_items'], hasLength(1));
+  });
+
+  group('expense', () {
+    Finder keyed(String key) => find.byKey(Key(key));
+    String labelOf(WidgetTester tester, String key) => tester
+        .widget<CaptureChip>(find.ancestor(
+            of: find.descendant(of: keyed(key), matching: find.byType(Text)),
+            matching: find.byType(CaptureChip)))
+        .label;
+
+    Future<void> tapShown(WidgetTester tester, Finder finder) async {
+      await tester.ensureVisible(finder);
+      await tester.pumpAndSettle();
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    setUp(() {
+      rest
+        ..addWallet('w1', 'Conto')
+        ..addWallet('wg', 'Cassa', group: 'g1')
+        ..addMembers('g1', {'user-1': 'Ale', 'u2': 'Bea', 'u3': 'Carlo'});
+    });
+
+    testWidgets('typed, shown in the chips, sent; the text never moves', (tester) async {
+      await openOn(tester, CaptureKind.expense);
+      expect(labelOf(tester, 'amount_chip_empty'), 'Importo');
+      await type(tester, '12,50 pizza ieri');
+      expect(text(tester), '12,50 pizza ieri');
+      expect(chip('12,50 €'), findsOneWidget);
+      expect(labelOf(tester, 'day_chip'), 'Ieri');
+      expect(labelOf(tester, 'category_chip'), 'Altro');
+      expect(labelOf(tester, 'wallet_chip'), 'Conto');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
+      expect(rest.expenses.single['description'], 'pizza');
+      expect(find.text('pizza 12,50 € in Personale'), findsOneWidget);
+      expect(text(tester), isEmpty);
+    });
+
+    testWidgets('between two numbers it asks, and waits', (tester) async {
+      await openOn(tester, CaptureKind.expense);
+      await type(tester, 'iphone 15 800');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
+      expect(rest.expenses, isEmpty);
+      expect(find.textContaining('Quale di questi'), findsOneWidget);
+
+      await tester.tap(chip('800 €?'));
+      await tester.pumpAndSettle();
+      expect(chip('800 €'), findsOneWidget);
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
+      final row = rest.expenses.single;
+      expect((row['description'], row['amount']), ('iphone 15', 800));
+    });
+
+    testWidgets('category, day and wallet are chosen with the keyboard open', (tester) async {
+      await openOn(tester, CaptureKind.expense);
+      await type(tester, '12 pizza ieri');
+      await tapShown(tester, keyed('category_chip'));
+      expect(chip('Investimento'), findsNothing);
+      await tapShown(tester, chip('Ristorante'));
+      expect(labelOf(tester, 'category_chip'), 'Ristorante');
+
+      await tapShown(tester, keyed('day_chip'));
+      await tapShown(tester, chip('Oggi'));
+      expect(labelOf(tester, 'day_chip'), 'Oggi');
+      expect(text(tester).trim(), '12 pizza');
+
+      await tapShown(tester, keyed('wallet_chip'));
+      await tapShown(tester, chip('Nessuno'));
+      expect(labelOf(tester, 'wallet_chip'), 'Nessun portafoglio');
+      expect(tester.testTextInput.isVisible, isTrue);
+
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
+      final row = rest.expenses.single;
+      expect((row['type'], row.containsKey('wallet_id')), ('ristorante', false));
+    });
+
+    testWidgets('in a group: the share is shown, and the sheet changes who pays', (tester) async {
+      final controller = await openOn(tester, CaptureKind.expense);
+      await type(tester, '10 cena');
+      await controller.moveTo('g1');
+      await tester.pumpAndSettle();
+      expect(labelOf(tester, 'split_chip'), startsWith('Io · in 3 · 3,3'));
+
+      await tapShown(tester, keyed('split_chip'));
+      expect(find.text('Chi ha pagato'), findsOneWidget);
+      await tapShown(tester, find.byKey(const ValueKey('sharer_u3')));
+      await tapShown(tester, find.widgetWithText(ChoiceChip, 'Bea'));
+      await tapShown(tester, find.text('Fatto'));
+      expect(labelOf(tester, 'split_chip'), 'Bea · in 2 · 5 €');
+      expect(keyed('wallet_chip'), findsNothing);
+
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
+      expect(rest.expenses.single['paid_by'], 'u2');
+      expect({for (final s in rest.splits) s['user_id']: s['amount']}, {'user-1': 5.0, 'u2': 5.0});
+    });
   });
 
   for (final kind in CaptureKind.values.skip(1)) {

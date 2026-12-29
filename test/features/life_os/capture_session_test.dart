@@ -163,6 +163,22 @@ void main() {
       final answer = await native.send('getSession', true) as Map;
       expect(answer['token'], auth.currentSession!.accessToken);
       expect(server.refreshes, 1);
+
+      // What was captured outside is told to who shows it, and only to them
+      var seeds = 0, expenses = 0;
+      void countSeeds() => seeds++;
+      void countExpenses() => expenses++;
+      ExternalSeedChanges.instance.addListener(countSeeds);
+      ExternalSeedChanges.expenses.addListener(countExpenses);
+      addTearDown(() {
+        ExternalSeedChanges.instance.removeListener(countSeeds);
+        ExternalSeedChanges.expenses.removeListener(countExpenses);
+      });
+      TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await native.send('seedsChanged', 'expenses');
+      expect((seeds, expenses), (0, 1));
+      await native.send('seedsChanged', null);
+      expect((seeds, expenses), (1, 1));
     });
   });
 

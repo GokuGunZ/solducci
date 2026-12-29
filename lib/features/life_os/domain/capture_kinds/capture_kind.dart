@@ -15,6 +15,12 @@ enum CaptureKind {
       newTitle: 'Spesa',
     ),
   ),
+  expense(
+    label: 'Spesa',
+    icon: Icons.payments_outlined,
+    color: Color(0xFF6366F1),
+    canOpen: true,
+  ),
   note(
     label: 'Nota',
     icon: Icons.note_add_rounded,

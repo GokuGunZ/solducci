@@ -5,9 +5,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:solducci/features/life_os/data/capture_kinds/entity_capture_gateway.dart';
+import 'package:solducci/features/life_os/data/capture_kinds/expense_capture_gateway.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/entity_draft.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/expense_choices.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/capture_recipe.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/recipes/expense_recipe.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/note_recipe.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
@@ -20,6 +23,7 @@ import 'package:solducci/features/life_os/external_capture/capture_store.dart';
 import 'package:solducci/features/life_os/external_capture/capture_week.dart';
 import 'package:solducci/features/life_os/presentation/widgets/seed_capture_flow.dart';
 import 'package:solducci/features/space/services/note_folder_service.dart';
+import 'package:solducci/models/expense_form.dart';
 import 'package:uuid/uuid.dart';
 
 enum CapturePhase {
@@ -101,6 +105,9 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
 
   /// What is still to buy in the chosen shopping list, to say what is there already.
   Set<String> _toBuy = const {};
+
+  /// What an expense needs to know of this destination; null while it is read.
+  ExpenseSurroundings? surroundings;
 
   bool isStoring = false;
   String? entityFailure;
@@ -300,7 +307,9 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
         ? 'Collegamenti rimossi: appartengono a "$destinationName".'
         : draft.entity.list != null && kind != CaptureKind.seed
             ? 'La ${kind.hasFolder ? 'cartella' : 'lista'} scelta appartiene a "$destinationName": controlla quella nuova.'
-            : null;
+            : kind == CaptureKind.expense && entity.expense != entity.expense.elsewhere
+                ? 'Portafoglio e divisione appartengono a "$destinationName": controlla quelli nuovi.'
+                : null;
     _restartBar(draft.movedTo(newGroupId));
     unawaited(_loadEntities());
     reloadLists();
@@ -495,7 +504,15 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
   void Function(EntityCapturePlan plan)? get openStored => _bridge.canOpenList
       ? (plan) async {
           await _flushDraft();
-          await _bridge.openList(plan.kind, plan.list.id!);
+          var id = plan.list.id!;
+          if (plan.kind == CaptureKind.expense) {
+            try {
+              id = '${(await gateway!.expenses.idOf(plan))!}';
+            } catch (_) {
+              return _tell('Non riesco ad aprirla: serve la connessione.');
+            }
+          }
+          await _bridge.openList(plan.kind, id);
         }
       : null;
 
@@ -504,6 +521,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
   ///
   /// For notes it is a folder, and without one a note goes outside all of them.
   CaptureList? get captureList {
+    if (kind.list == null) return null;
     if (entity.list != null) return entity.list;
     final last = _store.lastList(kind, groupId);
     if (kind.hasFolder) {
@@ -581,6 +599,14 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     await _flushDraft();
   }
 
+  Future<void> chooseForExpense(ExpenseChoices choices) async {
+    if (isStoring) return;
+    draft = draft.copyWith(entity: entity.copyWith(expense: choices));
+    entityFailure = null;
+    notifyListeners();
+    await _flushDraft();
+  }
+
   /// A folder from its name; a slash puts one inside another, as in the notes.
   CaptureList _folder(String name) {
     final path = [
@@ -641,10 +667,18 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     final user = userId;
     lists = const [];
     _toBuy = const {};
-    if (gateway == null || user == null || wanted.list == null) return;
+    surroundings = null;
+    if (gateway == null || user == null || wanted == CaptureKind.seed) return;
     listsStatus = LoadStatus.loading;
     notifyListeners();
     bool current() => wanted == kind && group == groupId && user == userId;
+    if (wanted == CaptureKind.expense) {
+      final read = await gateway!.expenses.surroundings(userId: user, groupId: group);
+      if (!current()) return;
+      surroundings = read;
+      listsStatus = LoadStatus.ready;
+      return notifyListeners();
+    }
     try {
       final loaded = wanted.hasFolder
           ? await _loadFolders(user, group)
@@ -678,6 +712,16 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
       entityFailure = 'Quella lista non esiste più. Controlla quella nuova e invia di nuovo.';
       reloadLists();
       return false;
+    } on ExpenseCaptureUnavailable {
+      draft = draft.copyWith(entity: entity.copyWith(plan: () => null));
+      entityFailure = 'La Spesa da qui non è ancora attiva. Il testo è al sicuro qui.';
+      return false;
+    } on ExpenseSharesRefused {
+      draft = draft.copyWith(entity: entity.copyWith(plan: () => null));
+      entityFailure = 'Non salvata: le quote non sono state accettate. '
+          'Controlla chi partecipa e invia di nuovo.';
+      reloadLists();
+      return false;
     } catch (_) {
       entityFailure = failureMessage;
       return false;
@@ -692,46 +736,61 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
 
   Future<bool> _storeEntity(int bar) async {
     final user = userId!;
-    if (captureList == null) await _loadingLists;
-    final list = captureList;
-    if (list == null) {
-      entityFailure = 'Non riesco a leggere le liste: serve la connessione. Il testo è al sicuro qui.';
-      return false;
-    }
-
     final earlier = entity.plan;
-    var plan = _planFor(list, user, earlier);
-    if (earlier != null) {
-      if (_sameContent(plan, earlier)) {
-        plan = earlier;
-      } else if (await gateway!.isStored(earlier)) {
-        // Changed after an attempt that had arrived: what is written now is another thing
-        draft = draft.copyWith(entity: entity.copyWith(plan: () => null));
-        receipt = CaptureReceipt(earlier, 'La versione precedente è già salvata');
-        return false;
-      }
-    }
+    final plan = kind == CaptureKind.expense
+        ? await _planExpense(user, earlier)
+        : await _planInList(user, earlier);
+    if (plan == null) return false;
 
-    // On disk before anything is sent: the next attempt writes the same rows
-    draft = draft.copyWith(entity: entity.copyWith(plan: () => plan));
-    await _flushDraft();
-    if (plan.groupId != null && !await _isStillMember(plan.groupId!)) {
-      if (groupId == plan.groupId) entityFailure = failureMessage;
+    final arrived = earlier != null && await gateway!.isStored(earlier);
+    if (arrived && !_sameContent(plan, earlier)) {
+      // Changed after an attempt that had arrived: what is written now is another thing
+      draft = draft.copyWith(entity: entity.copyWith(plan: () => null));
+      receipt = CaptureReceipt(earlier, 'La versione precedente è già salvata');
+      _reportStored(earlier);
       return false;
     }
+    if (arrived) return _stored(earlier, user, bar);
 
-    if (earlier == null || !await gateway!.isStored(plan)) {
-      await gateway!.store(plan, isRetry: earlier != null);
+    // An expense not there yet is written as the chips say now, not as they said
+    final sent =
+        earlier != null && !plan.isExpense && _sameContent(plan, earlier) ? earlier : plan;
+    // On disk before anything is sent: the next attempt writes the same rows
+    draft = draft.copyWith(entity: entity.copyWith(plan: () => sent));
+    await _flushDraft();
+    if (sent.groupId != null && !await _isStillMember(sent.groupId!)) {
+      if (groupId == sent.groupId) entityFailure = failureMessage;
+      return false;
     }
+    await gateway!.store(sent, isRetry: earlier != null);
+    return _stored(sent, user, bar);
+  }
+
+  void _reportStored(EntityCapturePlan plan) {
+    if (plan.isExpense) unawaited(_bridge.expensesChanged());
+  }
+
+  /// [plan] is on the server: the bar is free for the next one.
+  Future<bool> _stored(EntityCapturePlan plan, String user, int bar) async {
+    _reportStored(plan);
     if (user != userId) return false;
     final folder = plan.folder;
-    final place = !plan.kind.hasFolder
-        ? plan.list
-        : folder == null
-            ? CaptureList.noFolder
-            : CaptureList(id: folder, title: folder);
+    final place = plan.isExpense
+        ? null
+        : !plan.kind.hasFolder
+            ? plan.list
+            : folder == null
+                ? CaptureList.noFolder
+                : CaptureList(id: folder, title: folder);
     if (kind == plan.kind && groupId == plan.groupId) {
-      if (place != CaptureList.noFolder && !lists.any((l) => l.id == place.id)) {
+      if (plan.isExpense) {
+        final row = plan.rows.single;
+        surroundings = surroundings?.remembering(
+          row['description'] as String,
+          Tipologia.values.byName(row['type'] as String),
+        );
+      }
+      if (place != null && place != CaptureList.noFolder && !lists.any((l) => l.id == place.id)) {
         lists = [place, ...lists];
       }
     }
@@ -744,6 +803,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
       if (bar != barId && phase == CapturePhase.ready) _restartBar(draft);
     }
     receipt = CaptureReceipt(plan, CaptureRecipe.describe(plan));
+    if (place == null) return true;
     try {
       await _store.saveLastList(plan.kind, plan.groupId, place);
     } catch (e) {
@@ -751,6 +811,59 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     }
     unawaited(_loadToBuy());
     return true;
+  }
+
+  Future<EntityCapturePlan?> _planInList(String user, EntityCapturePlan? earlier) async {
+    if (captureList == null) await _loadingLists;
+    final list = captureList;
+    if (list != null) return _planFor(list, user, earlier);
+    entityFailure = 'Non riesco a leggere le liste: serve la connessione. Il testo è al sicuro qui.';
+    return null;
+  }
+
+  Future<EntityCapturePlan?> _planExpense(String user, EntityCapturePlan? earlier) async {
+    if (surroundings == null) await _loadingLists;
+    final around = surroundings;
+    if (around == null || around.members == null) {
+      entityFailure = 'Membri non disponibili: senza non posso dividere la spesa. '
+          'Il testo è al sicuro qui.';
+      reloadLists();
+      return null;
+    }
+    final now = DateTime.now();
+    final choices = entity.expense;
+    final reading = ExpenseRecipe.read(draft.text, entity.ignored, choices, now);
+    final problem = reading.problem ??
+        (groupId != null && ExpenseRecipe.sharers(choices, around.members!).isEmpty
+            ? 'Scegli chi partecipa alla spesa.'
+            : null);
+    if (problem != null) {
+      entityFailure = problem;
+      return null;
+    }
+    final built = ExpenseRecipe.build(
+      reading: reading,
+      choices: choices,
+      around: around,
+      userId: user,
+      groupId: groupId,
+      now: now,
+    );
+    // Until it has arrived it is still the same expense, even if changed: with
+    // the same id the server cannot take both
+    final id = earlier != null && earlier.isExpense ? earlier.ids.single : const Uuid().v4();
+    return EntityCapturePlan(
+      kind: kind,
+      userId: user,
+      groupId: groupId,
+      list: CaptureList(id: '', title: destinationName),
+      createsList: false,
+      rows: [
+        {'id': id, ...built.row},
+      ],
+      splits: built.splits,
+      source: jsonEncode([draft.text, entity.ignored, choices.toJson()]),
+    );
   }
 
   EntityCapturePlan _planFor(CaptureList list, String user, EntityCapturePlan? earlier) {
@@ -787,6 +900,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
   }
 
   static bool _sameContent(EntityCapturePlan a, EntityCapturePlan b) {
+    if (a.isExpense) return b.isExpense && a.groupId == b.groupId && a.source == b.source;
     String content(EntityCapturePlan plan) =>
         jsonEncode([for (final row in plan.rows) {...row}..remove('id')]);
     return a.kind == b.kind &&
@@ -814,6 +928,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     CaptureReceipt? after;
     try {
       await gateway!.undo(plan);
+      _reportStored(plan);
     } catch (_) {
       after = CaptureReceipt(plan, 'Non annullato: ${undone.message}', undoFailed: true);
     }
