@@ -169,6 +169,8 @@ BEGIN
         SELECT 1 FROM public.incomes WHERE group_id = g.id AND user_id <> me
       ) THEN
         DELETE FROM public.documents WHERE group_id = g.id;
+        DELETE FROM public.tags WHERE group_id = g.id;
+        DELETE FROM public.canvas_nodes WHERE group_id = g.id;
         DELETE FROM public.incomes WHERE group_id = g.id AND user_id = me;
         DELETE FROM public.expenses
           WHERE group_id = g.id AND user_id::TEXT = me::TEXT AND coalesce(paid_by, me) = me;
