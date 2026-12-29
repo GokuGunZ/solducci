@@ -343,7 +343,7 @@ class _RadialUserSelectorState extends State<RadialUserSelector> {
         children: [
           Text(widget.label, style: const TextStyle(color: Colors.white38, fontSize: 10, fontWeight: FontWeight.bold)),
           const SizedBox(height: 4),
-          _buildAvatarCluster(13.0),
+          _buildAvatarCluster(14),
         ],
       ),
     );

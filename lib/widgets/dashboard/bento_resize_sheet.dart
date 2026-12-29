@@ -204,6 +204,7 @@ class BentoResizeSheet extends StatelessWidget {
     if (size.crossAxisCellCount == 2 && size.mainAxisCellCount == 3) return 'Medio';
     if (size.crossAxisCellCount == 3 && size.mainAxisCellCount == 2) return 'Panoramico';
     if (size.crossAxisCellCount == 2 && size.mainAxisCellCount == 4) return 'Lista Densa';
+    if (size.crossAxisCellCount == 2 && size.mainAxisCellCount == 5) return 'Alto';
     if (size.crossAxisCellCount >= 3 && size.mainAxisCellCount >= 3) return 'Grande';
     return '${size.crossAxisCellCount}x${size.mainAxisCellCount}';
   }
