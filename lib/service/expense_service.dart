@@ -4,6 +4,7 @@ import 'package:solducci/models/split_type.dart';
 import 'package:solducci/models/group.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/group_service.dart';
+import 'package:solducci/service/expense_access.dart';
 import 'package:solducci/service/expense_split_rules.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:async/async.dart';
@@ -176,15 +177,17 @@ class ExpenseService {
         .single();
     final originalExpense = Expense.fromMap(originalData);
 
+    final steps = ExpenseSplitRules.updateSteps(originalExpense, updatedExpense);
+    if (steps.contains(ExpenseUpdateStep.deleteSplits)) {
+      await ExpenseAccess.checkCanEdit(_supabase, originalExpense);
+    }
+
     var splitsWritten = false;
-    for (final step in ExpenseSplitRules.updateSteps(originalExpense, updatedExpense)) {
+    for (final step in steps) {
       switch (step) {
         case ExpenseUpdateStep.updateExpense:
           try {
-            await _supabase
-                .from('expenses')
-                .update(updatedExpense.toMap())
-                .eq('id', updatedExpense.id);
+            await ExpenseAccess.update(_supabase, updatedExpense);
           } catch (_) {
             // The new shares must not outlive the old row: without rows the
             // balances are worked out from the expense as it still is.
@@ -217,14 +220,7 @@ class ExpenseService {
 
   // Delete
   Future deleteExpense(Expense expense) async {
-    try {
-      await _supabase
-          .from('expenses')
-          .delete()
-          .eq('id', expense.id);
-    } catch (e) {
-      rethrow;
-    }
+    await ExpenseAccess.delete(_supabase, expense.id);
   }
 
   // Get expenses for a specific group (utility method)
