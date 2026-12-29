@@ -1,0 +1,62 @@
+# Prova sul telefono: collezioni, MetaEntità, cattura e ricerca
+
+App: **Solducci Test** (APK della CI da `test`), Motorola razr 50 ultra.
+Durata indicativa: 20 minuti. Segna solo ciò che non va, con uno screenshot.
+
+## Prima di iniziare
+- [ ] La migrazione `20261228_entity_relations_member_of.sql` è applicata. Senza, saltare i passi segnati **(M)**: catalogare fallisce.
+- [ ] Il database è lo stesso dell'app normale. Usare solo un progetto nuovo, **Prova collezioni**, e alla fine cancellarlo.
+- [ ] Durante la prova **non modificare queste entità dall'app normale** (1.08): trasformerebbe le collezioni in semi e perderebbe tipo, stato e risposta di domande e decisioni.
+
+## 1. Quello che c'era prima (3 min)
+- [ ] Il Centro LifeOS si apre, con i semi recenti e i preferiti di sempre.
+- [ ] Un progetto esistente mostra gli stessi pensieri e collegamenti.
+- [ ] Un pensiero semplice si cattura come prima.
+- [ ] Nel flusso di cattura, trascinare un pensiero sotto un altro lo sposta.
+- [ ] Modificando un pensiero, `@` propone le entità; anche `@~` e `@!`.
+
+## 2. Cattura con i simboli (5 min)
+Creare il progetto **Prova collezioni**, poi catturare:
+
+    @"Prova collezioni" !idea ~esplorazione #Alta ^ven
+    Ricerca veloce
+    ? Serve un indice?
+    = Si parte dal titolo
+    [ ] Scrivere il parser
+      [ ] Coprire i casi limite
+    "https://example.com
+
+- [ ] La barra dei simboli sta sopra la tastiera e non copre il testo (**telefono aperto e chiuso**).
+- [ ] L'anteprima dice cosa verrà creato prima di salvare.
+- [ ] È nata un'idea "Ricerca veloce" dentro Prova collezioni, con postura, priorità e scadenza.
+- [ ] Domanda, decisione, fonte e task non sono finiti nel testo semplice; "Coprire i casi limite" è un sotto-task.
+
+## 3. MetaEntità (3 min)
+- [ ] In "Ricerca veloce" ci sono i contatori; un tocco apre le Domande.
+- [ ] Rispondere alla domanda: risulta risolta e la risposta resta dopo aver riaperto la pagina.
+- [ ] In Prova collezioni, "Anche figli e collezioni" mostra la stessa domanda.
+
+## 4. Collezioni (5 min) (M)
+- [ ] Nell'esploratore, "Nuova collezione": **Moduli prova**.
+- [ ] Da "Ricerca veloce", aggiungerla a Moduli prova; il collegamento resta dopo "Ricarica".
+- [ ] Catturare `<"Moduli prova" #InCorso` e, a capo, `Modulo uno`: finisce nella collezione.
+- [ ] Nello schema della collezione aggiungere un campo; "Modulo uno" lo mostra tra quelli da completare.
+- [ ] Vista "Radici" e vista "In linea": si vedono entrambe, con il percorso giusto.
+- [ ] Togliere un membro dalla collezione non cancella l'entità.
+
+## 5. Ricerca (4 min)
+Nell'esploratore:
+- [ ] `parser` trova come prima.
+- [ ] `<"Moduli prova" #InCorso` trova Modulo uno. (M)
+- [ ] `@"Prova collezioni"` trova ciò che contiene.
+- [ ] `@"Prova collezioni" ?` trova la domanda, se riaperta.
+- [ ] `[ ]` mostra i task, anche "Coprire i casi limite". **Punto più a rischio**: legge il database in un modo provato finora solo con dati finti. Guardare anche quanto ci mette.
+- [ ] `@Inesistente` dice che il nome non esiste.
+
+## Alla fine
+- [ ] Cancellare Prova collezioni, Moduli prova, Ricerca veloce e Modulo uno.
+
+## Non sono errori
+- La bolla sopra le altre app salva i task come testo.
+- Un nome sconosciuto non crea nulla; tra due nomi uguali la cattura non sceglie.
+- La ricerca dentro la cartella di un progetto cerca solo testo.
