@@ -7,9 +7,11 @@ import 'package:solducci/features/life_os/domain/capture_kinds/entity_draft.dart
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/capture_recipe.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/expense_recipe.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/note_recipe.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/task_choices.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/text_readers/amount_reader.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/text_readers/link_reader.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/text_readers/product_reader.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/text_readers/task_reader.dart';
 import 'package:solducci/features/life_os/external_capture/capture_controller.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/capture_chip.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/capture_list_sheet.dart';
@@ -17,6 +19,8 @@ import 'package:solducci/features/life_os/presentation/capture_kinds/capture_rec
 import 'package:solducci/features/life_os/presentation/capture_kinds/expense_chips.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/quantity_stepper.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/reading_text_controller.dart';
+import 'package:solducci/features/life_os/presentation/capture_kinds/task_chain.dart';
+import 'package:solducci/features/life_os/presentation/capture_kinds/task_chips.dart';
 import 'package:solducci/theme/app_theme.dart';
 
 /// The capture bar for everything but seeds: a text, and right above it a chip
@@ -32,11 +36,15 @@ class EntityCaptureBar extends StatefulWidget {
   /// Puts chips and messages under the field, where there is no room above it.
   final bool below;
 
+  /// Closes a chain of tasks.
+  final VoidCallback? onDone;
+
   const EntityCaptureBar({
     super.key,
     required this.controller,
     required this.focusNode,
     this.below = false,
+    this.onDone,
   });
 
   @override
@@ -71,6 +79,7 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
         ),
       );
   List<ProductMatch> get _products => ProductReader.read(_text.text, _ignored);
+  List<TaskLine> get _tasks => TaskReader.read(_text.text, DateTime.now(), _ignored);
   ExpenseReading get _expense =>
       ExpenseRecipe.read(_text.text, _ignored, _controller.entity.expense, DateTime.now());
 
@@ -89,6 +98,10 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
         CaptureKind.expense => [
             for (final amount in _expense.amounts) TextRange(start: amount.start, end: amount.end),
             if (_expense.date case final date?) TextRange(start: date.start, end: date.end),
+          ],
+        CaptureKind.task => [
+            for (final task in _tasks)
+              if (task.due case final due?) TextRange(start: due.start, end: due.end),
           ],
         _ => const [],
       },
@@ -293,6 +306,21 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
     _controller.chooseForExpense(_controller.entity.expense.copyWith(day: () => day));
   }
 
+  /// As above, for the deadline of a task.
+  void _pickDue(DateTime? day) {
+    if (_controller.isStoring) return;
+    final written = [
+      for (final task in _tasks)
+        if (task.due case final due?) due,
+    ];
+    if (written.length == 1) {
+      final text = LinkReader.cut(_text.text, written.single.start, written.single.end);
+      _set(text, text.length);
+      _report();
+    }
+    _controller.chooseForTask(_controller.entity.task.copyWith(due: () => day));
+  }
+
   Future<void> _chooseList() async {
     if (_controller.isStoring) return;
     final list = await CaptureListSheet.show(context, _controller);
@@ -333,6 +361,14 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
         final parts = [
           if (receipt != null) CaptureReceiptStrip(controller: _controller, receipt: receipt),
           if (problem != null) _buildProblem(problem, canRetry: _problem == null),
+          if (_kind == CaptureKind.task && _controller.tasks.isNotEmpty)
+            TaskChain(
+              controller: _controller,
+              onBack: widget.focusNode.requestFocus,
+              onDone: widget.onDone,
+            ),
+          if (_controller.entity.task.parent case final parent? when _kind == CaptureKind.task)
+            _buildInside(parent),
           _buildChips(),
           _buildField(),
         ];
@@ -372,8 +408,34 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
     );
   }
 
+  /// Where the next tasks go, until it is taken away.
+  Widget _buildInside(TaskParent parent) => Align(
+        alignment: Alignment.centerLeft,
+        child: CaptureChip(
+          key: const Key('task_parent_chip'),
+          icon: Icons.subdirectory_arrow_right_rounded,
+          label: 'Dentro: ${parent.title}',
+          description: 'Le prossime vanno dentro ${parent.title}',
+          state: CaptureChipState.filled,
+          color: _kind.color,
+          onRemove: () =>
+              _controller.chooseForTask(_controller.entity.task.copyWith(parent: () => null)),
+          removeTooltip: 'Aggiungi fuori da ${parent.title}',
+        ),
+      );
+
   Widget _buildChips() {
     final color = _kind.color;
+    if (_kind == CaptureKind.task) {
+      return TaskChips(
+        controller: _controller,
+        lines: _tasks,
+        listChip: _buildListChip(color, _controller.entity.list != null),
+        onDue: _pickDue,
+        onIgnore: _ignore,
+        onBack: widget.focusNode.requestFocus,
+      );
+    }
     if (_kind == CaptureKind.expense) {
       final reading = _expense;
       return ExpenseChips(
@@ -500,6 +562,11 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
   bool get _writesLines => _kind == CaptureKind.note;
 
   String get _hint => switch (_kind) {
+        CaptureKind.task => _controller.entity.task.parent != null
+            ? 'Sottotask'
+            : _controller.tasks.isEmpty
+                ? 'Chiamare Marco domani'
+                : 'Prossima task',
         CaptureKind.product => 'latte, 2 uova, 500 g farina',
         CaptureKind.expense => '12,50 pizza',
         CaptureKind.note => 'Titolo, poi a capo il testo',

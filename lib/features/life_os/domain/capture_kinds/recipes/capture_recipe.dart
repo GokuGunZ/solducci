@@ -5,9 +5,14 @@ import 'package:solducci/features/life_os/domain/capture_kinds/recipes/note_reci
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/resource_recipe.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/text_readers/amount_reader.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/text_readers/product_reader.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/text_readers/task_reader.dart';
 
 /// What each kind makes of a text.
 abstract final class CaptureRecipe {
+  /// In a task read together with the one it is inside of: the place of that
+  /// one among the rows, until they have an id.
+  static const parentRow = 'parent_row';
+
   /// The content of each row, still without id and list. Empty when there is
   /// nothing to store. An expense needs more than its text: [ExpenseRecipe.build].
   static List<Map<String, dynamic>> read(String text, EntityDraft entity) {
@@ -16,6 +21,20 @@ abstract final class CaptureRecipe {
         return const [];
       case CaptureKind.resource:
         return ResourceRecipe.read(text, entity.links);
+      case CaptureKind.task:
+        final task = entity.task;
+        return [
+          for (final (i, line) in TaskReader.read(text, DateTime.now(), entity.ignored).indexed)
+            {
+              'title': line.title,
+              'status': 'pending',
+              'priority': task.priority?.value,
+              'due_date': (line.due?.day ?? task.due)?.toIso8601String(),
+              'parent_task_id': line.parent == null ? task.parent?.id : null,
+              if (line.parent != null) parentRow: line.parent,
+              'position': i,
+            },
+        ];
       case CaptureKind.product:
         return [
           for (final (i, product) in ProductReader.read(text, entity.ignored).indexed)
@@ -46,6 +65,7 @@ abstract final class CaptureRecipe {
     }
     if (read(text, entity).isNotEmpty) return null;
     return switch (entity.kind) {
+      CaptureKind.task => 'Scrivi cosa c\'è da fare.',
       CaptureKind.product => 'Scrivi almeno un prodotto.',
       CaptureKind.note => 'Scrivi il testo della nota.',
       CaptureKind.asterisk => 'Scrivi di cosa si tratta.',

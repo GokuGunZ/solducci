@@ -133,6 +133,199 @@ void main() {
   String text(WidgetTester tester) => tester.widget<TextField>(field).controller!.text;
   Finder chip(String label) => find.widgetWithText(CaptureChip, label);
 
+  final title = find.byKey(const Key('capture_title'));
+  final wheel = find.byKey(const Key('capture_mode_wheel'));
+
+  testWidgets('a tap on the label shows only the kinds, with the text and the keyboard',
+      (tester) async {
+    final controller = await open(tester);
+    tester.testTextInput.updateEditingValue(const TextEditingValue(text: 'Chiamare Marco'));
+    await tester.pumpAndSettle();
+    await tester.tap(title);
+    await tester.pumpAndSettle();
+    expect(grid, findsOneWidget);
+    expect(wheel, findsNothing);
+    expect(tester.testTextInput.isVisible, isTrue);
+    expect(native.calls, isNot(contains('openApp')));
+
+    await tester.tap(title);
+    await tester.pumpAndSettle();
+    expect(grid, findsNothing);
+
+    await tester.tap(title);
+    await tester.pumpAndSettle();
+    await tester.tap(kindInGrid(CaptureKind.task));
+    await tester.pumpAndSettle();
+    expect(controller.kind, CaptureKind.task);
+    expect(text(tester), 'Chiamare Marco');
+    expect(grid, findsNothing);
+  });
+
+  testWidgets('beside the label there is still a way to the app', (tester) async {
+    await open(tester);
+    await tester.tap(find.byKey(const Key('open_app_link')));
+    await tester.pumpAndSettle();
+    expect(native.calls, contains('openApp'));
+  });
+
+  testWidgets('the label held shows the wheel, and turned it changes mode', (tester) async {
+    await open(tester);
+    await hold(tester, title);
+    expect(wheel, findsOneWidget);
+    await tester.tap(bubble);
+    await tester.pumpAndSettle();
+    expect(wheel, findsNothing);
+
+    final gesture = await tester.startGesture(tester.getCenter(title));
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+    await gesture.moveBy(const Offset(0, -60));
+    await tester.pump(const Duration(milliseconds: 300));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(title.hitTestable(), findsNothing, reason: 'another mode');
+  });
+
+  testWidgets('the label of a kind does the same', (tester) async {
+    await openOn(tester, CaptureKind.task);
+    final pill = find.descendant(
+      of: find.byKey(const Key('capture_kind_pill')),
+      matching: find.text('Task'),
+    );
+    await tester.tap(pill);
+    await tester.pumpAndSettle();
+    expect(grid, findsOneWidget);
+    expect(wheel, findsNothing);
+    await tester.tap(kindInGrid(CaptureKind.task));
+    await tester.pumpAndSettle();
+    await hold(tester, pill);
+    expect(wheel, findsOneWidget);
+  });
+
+  testWidgets('fixed in a narrow screen the header still fits', (tester) async {
+    await open(tester, size: const Size(320, 600));
+    await tester.tap(title);
+    await tester.pumpAndSettle();
+    expect(grid, findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  group('tasks', () {
+    final send = find.byKey(const Key('entity_send'));
+    Finder card(String title) =>
+        find.descendant(of: find.byKey(const Key('task_chain')), matching: find.text(title));
+    Finder inside(CaptureController c, String title) =>
+        find.byKey(ValueKey('add_inside_${c.tasks.firstWhere((t) => t.title == title).id}'));
+
+    Future<void> add(WidgetTester tester, String text) async {
+      await paste(tester, text);
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('one after the other, and inside the one chosen', (tester) async {
+      rest.addList('t1', 'Casa', type: 'todo');
+      final c = await openOn(tester, CaptureKind.task, y: 600);
+      await add(tester, 'Trasloco');
+      expect(card('Trasloco'), findsOneWidget);
+      expect(find.text('1 salvata in Casa'), findsOneWidget);
+      expect(text(tester), isEmpty);
+      expect(tester.testTextInput.isVisible, isTrue);
+
+      await tester.tap(inside(c, 'Trasloco'));
+      await tester.pumpAndSettle();
+      expect(chip('Dentro: Trasloco'), findsOneWidget);
+      await add(tester, 'Scatole');
+      await add(tester, 'Furgone');
+      await tester.tap(find.byTooltip('Aggiungi fuori da Trasloco'));
+      await tester.pumpAndSettle();
+      await add(tester, 'Banca');
+
+      final id = rest.tasks.first['id'];
+      expect([for (final t in rest.tasks) (t['title'], t['parent_task_id'])],
+          [('Trasloco', null), ('Scatole', id), ('Furgone', id), ('Banca', null)]);
+      expect(tester.getTopLeft(card('Scatole')).dx,
+          greaterThan(tester.getTopLeft(card('Trasloco')).dx));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the card just written is in sight, with many of them and a keyboard',
+        (tester) async {
+      await openOn(tester, CaptureKind.task, y: 600);
+      tester.view.viewInsets = const FakeViewPadding(bottom: 600);
+      await tester.pumpAndSettle();
+      for (var i = 1; i <= 8; i++) {
+        await add(tester, 'Cosa $i');
+      }
+      expect(card('Cosa 8').hitTestable(), findsOneWidget);
+      expect(field.hitTestable(), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a pasted list says how many it is, and the day goes to its chip', (tester) async {
+      await openOn(tester, CaptureKind.task, y: 600);
+      await paste(tester, 'Spesa\n- latte\n- uova');
+      expect(chip('3 task, 2 dentro altre'), findsOneWidget);
+      await paste(tester, 'Chiamare Marco domani');
+      expect(chip('Domani'), findsOneWidget);
+      await tester.tap(find.byTooltip('Fa parte del testo: domani'));
+      await tester.pumpAndSettle();
+      expect(chip('Scadenza'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 400)); // the draft is kept
+    });
+
+    testWidgets('day and priority are chosen in the row, with the keyboard open', (tester) async {
+      await openOn(tester, CaptureKind.task, y: 600);
+      await paste(tester, 'Bolletta');
+      await tester.tap(chip('Scadenza'));
+      await tester.pumpAndSettle();
+      await tester.tap(chip('Domani'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(chip('Priorità'));
+      await tester.tap(chip('Priorità'));
+      await tester.pumpAndSettle();
+      await tester.tap(chip('Alta'));
+      await tester.pumpAndSettle();
+      expect(tester.testTextInput.isVisible, isTrue);
+      await tester.tap(send);
+      await tester.pumpAndSettle();
+      expect(rest.tasks.single['priority'], 'high');
+      expect(rest.tasks.single['due_date'], isNotNull);
+      expect(find.text('Domani · Priorità alta'), findsOneWidget);
+      expect(chip('Scadenza'), findsOneWidget, reason: 'the next one starts clean');
+    });
+
+    testWidgets('a card can be renamed and deleted, asking when others go with it', (tester) async {
+      await openOn(tester, CaptureKind.task, y: 600);
+      await add(tester, 'Spesa\n- latte');
+      await tester.tap(find.byTooltip('Modifica latte'));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('task_title_field')), 'latte intero');
+      await tester.tap(find.byTooltip('Salva il titolo'));
+      await tester.pumpAndSettle();
+      expect(rest.tasks.last['title'], 'latte intero');
+
+      await tester.tap(find.byTooltip('Elimina Spesa'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Annulla'));
+      await tester.pumpAndSettle();
+      expect(rest.tasks, hasLength(2));
+      await tester.tap(find.byTooltip('Elimina Spesa'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Elimina'));
+      await tester.pumpAndSettle();
+      expect(rest.tasks, isEmpty);
+      expect(find.byKey(const Key('task_chain')), findsNothing);
+    });
+
+    testWidgets('"Fatto" closes', (tester) async {
+      await openOn(tester, CaptureKind.task, y: 600);
+      await add(tester, 'Banca');
+      await tester.tap(find.byKey(const Key('task_chain_done')));
+      await tester.pumpAndSettle();
+      expect(native.calls, contains('close'));
+    });
+  });
+
   testWidgets('held, the grid is there on Cattura, can be tapped, and goes with the wheel',
       (tester) async {
     await open(tester);

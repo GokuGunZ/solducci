@@ -1,6 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/expense_choices.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/task_choices.dart';
 
 /// A list to put things in. Without an [id] it does not exist yet, and is
 /// created together with what goes in it.
@@ -31,7 +32,6 @@ class EntityCapturePlan extends Equatable {
   /// Null means personal.
   final String? groupId;
 
-  ///
   /// An expense lives in no list: this only names where it went.
   final CaptureList list;
 
@@ -111,6 +111,7 @@ class EntityDraft extends Equatable {
   /// back finds them again.
   final Map<CaptureKind, CaptureList> chosen;
   final ExpenseChoices expense;
+  final TaskChoices task;
 
   /// What was sent without knowing whether it arrived.
   final EntityCapturePlan? plan;
@@ -121,6 +122,7 @@ class EntityDraft extends Equatable {
     this.ignored = const [],
     this.chosen = const {},
     this.expense = const ExpenseChoices(),
+    this.task = const TaskChoices(),
     this.plan,
   });
 
@@ -132,6 +134,7 @@ class EntityDraft extends Equatable {
     List<String>? ignored,
     CaptureList? Function()? list,
     ExpenseChoices? expense,
+    TaskChoices? task,
     EntityCapturePlan? Function()? plan,
   }) =>
       EntityDraft(
@@ -146,6 +149,7 @@ class EntityDraft extends Equatable {
                 if (list() case final chosenNow?) kind: chosenNow,
               },
         expense: expense ?? this.expense,
+        task: task ?? this.task,
         plan: plan == null ? this.plan : plan(),
       );
 
@@ -155,6 +159,7 @@ class EntityDraft extends Equatable {
         'ignored': ignored,
         'lists': chosen.map((kind, list) => MapEntry(kind.name, list.toJson())),
         if (expense != const ExpenseChoices()) 'expense': expense.toJson(),
+        if (task != const TaskChoices()) 'task': task.toJson(),
         'plan': plan?.toJson(),
       };
 
@@ -162,6 +167,7 @@ class EntityDraft extends Equatable {
     final lists = json['lists'] as Map<String, dynamic>;
     final plan = json['plan'] as Map<String, dynamic>?;
     final expense = json['expense'] as Map<String, dynamic>?;
+    final task = json['task'] as Map<String, dynamic>?;
     return EntityDraft(
       kind: CaptureKind.parse(json['kind']),
       links: List<String>.from(json['links'] as List),
@@ -171,10 +177,11 @@ class EntityDraft extends Equatable {
           CaptureKind.parse(key): CaptureList.fromJson(value as Map<String, dynamic>),
       },
       expense: expense == null ? const ExpenseChoices() : ExpenseChoices.fromJson(expense),
+      task: task == null ? const TaskChoices() : TaskChoices.fromJson(task),
       plan: plan == null ? null : EntityCapturePlan.fromJson(plan),
     );
   }
 
   @override
-  List<Object?> get props => [kind, links, ignored, chosen, expense, plan];
+  List<Object?> get props => [kind, links, ignored, chosen, expense, task, plan];
 }

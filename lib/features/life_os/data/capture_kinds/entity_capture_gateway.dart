@@ -8,6 +8,11 @@ class CaptureListGone implements Exception {
   const CaptureListGone();
 }
 
+/// The task something was meant to go inside is no longer there.
+class CaptureParentGone implements Exception {
+  const CaptureParentGone();
+}
+
 /// Reads and writes what the capture bar creates besides seeds. Everything goes
 /// through the client it is given: the bubble has its own, and never the app's
 /// active context. Errors are thrown.
@@ -103,8 +108,22 @@ class EntityCaptureGateway {
       // An earlier attempt arrived in the meantime
       if (e.code == '23505' && await isStored(plan)) return;
       if (!await _listExists(plan)) throw const CaptureListGone();
+      if (plan.kind == CaptureKind.task && e.code == '23503') throw const CaptureParentGone();
       rethrow;
     }
+  }
+
+  Future<void> renameTask(String id, String title) async {
+    final rows = await _client
+        .from('tasks')
+        .update({
+          'title': title,
+          'updated_at': DateTime.now().toIso8601String(),
+        })
+        .eq('id', id)
+        .select('id');
+    // An update that is not allowed changes nothing, without an error
+    if (rows.isEmpty) throw StateError('Not renamed');
   }
 
   /// Takes back exactly what [plan] created, and its new list if nobody has put

@@ -5,6 +5,13 @@ import 'package:flutter/material.dart';
 /// always.
 enum CaptureKind {
   seed(label: 'Seme', icon: Icons.eco_outlined, color: Color(0xFF8B5CF6)),
+  task(
+    label: 'Task',
+    icon: Icons.task_alt_rounded,
+    color: Color(0xFF06B6D4),
+    list: CaptureListType(documentType: 'todo', itemTable: 'tasks', newTitle: 'Task'),
+    canOpen: true,
+  ),
   product(
     label: 'Prodotto',
     icon: Icons.shopping_cart_outlined,

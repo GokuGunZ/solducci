@@ -229,7 +229,10 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
     if (_picking || _closing) return;
     HapticFeedback.mediumImpact();
     FocusManager.instance.primaryFocus?.unfocus();
-    setState(() => _picking = true);
+    setState(() {
+      _picking = true;
+      _choosingKind = false;
+    });
     _pick.forward();
   }
 
@@ -477,6 +480,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
             controller: _controller,
             focusNode: _focusNodes[_controller.kind]!,
             below: below,
+            onDone: _close,
           ),
           notice: widget.notice,
         ),
@@ -505,6 +509,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
       onTextSyncedBack: (_) {},
       onOpenEntity: _controller.openEntity,
       onOpenApp: widget.opensApp ? _controller.openApp : null,
+      title: _controller.hasKinds ? _buildSeedTitle() : null,
       onStored: () {
         _storedBar = _controller.barId;
         _flow.forward();
@@ -513,92 +518,156 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
       destination: widget.destination,
       notice: widget.notice,
       stageBuilder: (context, {required header, required bar, notice}) =>
-          stage(header: header, bar: bar, notice: notice),
+          stage(header: _withKinds(header), bar: bar, notice: notice),
     );
   }
+
+  /// Tapped it shows the kinds; held and turned, the wheel, as the icon does.
+  Widget _buildKindLabel({
+    Key? key,
+    required String label,
+    required String description,
+    required Color color,
+    IconData? icon,
+  }) {
+    void toggle() => setState(() => _choosingKind = !_choosingKind);
+    return Semantics(
+      button: true,
+      expanded: _choosingKind,
+      label: description,
+      hint: 'Tieni premuto per scegliere la modalità',
+      excludeSemantics: true,
+      onTap: toggle,
+      onLongPress: _startPicking,
+      child: GestureDetector(
+        key: key,
+        behavior: HitTestBehavior.opaque,
+        onTap: toggle,
+        onLongPressStart: (_) {
+          _heldFrom = 0;
+          _turnedWhileHeld = false;
+          _startPicking();
+        },
+        onLongPressMoveUpdate: (details) => _heldMoved(details.offsetFromOrigin.dy),
+        onLongPressEnd: (_) => _heldEnded(),
+        child: Container(
+          constraints: const BoxConstraints(minHeight: 40),
+          padding: const EdgeInsets.only(left: 12, right: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (icon != null) ...[
+                Icon(icon, color: color, size: 16),
+                const SizedBox(width: 6),
+              ],
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
+              Icon(
+                _choosingKind ? Icons.arrow_drop_up_rounded : Icons.arrow_drop_down_rounded,
+                color: Colors.white70,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPill({Key? key, required Color color, required List<Widget> children}) => Material(
+        key: key,
+        color: Color.alphaBlend(color.withOpacity(0.18), const Color(0xFF18181B)),
+        borderRadius: BorderRadius.circular(20),
+        clipBehavior: Clip.antiAlias,
+        child: Row(mainAxisSize: MainAxisSize.min, children: children),
+      );
+
+  Widget _buildSeedTitle() => _buildPill(
+        color: CaptureMode.capture.color,
+        children: [
+          Flexible(
+            child: _buildKindLabel(
+              key: const Key('capture_title'),
+              label: 'Cattura LifeOS',
+              description: 'Cattura LifeOS. Tocca per scegliere cosa catturare.',
+              color: CaptureMode.capture.color,
+            ),
+          ),
+          if (widget.opensApp)
+            IconButton(
+              key: const Key('open_app_link'),
+              onPressed: _controller.openApp,
+              tooltip: 'Apri Life OS',
+              icon: const Icon(Icons.open_in_new_rounded, size: 15, color: Color(0xFFA78BFA)),
+              constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+              padding: EdgeInsets.zero,
+            ),
+        ],
+      );
+
+  Widget _withKinds(Widget header) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          header,
+          if (_choosingKind)
+            Padding(
+              padding: const EdgeInsets.only(top: 8),
+              child: Material(
+                key: const Key('capture_kinds'),
+                color: const Color(0xFF18181B),
+                borderRadius: BorderRadius.circular(20),
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: CaptureKindGrid(selected: _controller.kind, onSelected: _pickKind),
+                ),
+              ),
+            ),
+        ],
+      );
 
   /// What is being captured, to change it, and where it goes.
   Widget _buildKindHeader() {
     final kind = _controller.kind;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return _withKinds(Row(
       children: [
-        Row(
-          children: [
-            Flexible(
-              child: Material(
-                key: const Key('capture_kind_pill'),
-                color: Color.alphaBlend(kind.color.withOpacity(0.18), const Color(0xFF18181B)),
-                borderRadius: BorderRadius.circular(20),
-                clipBehavior: Clip.antiAlias,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Semantics(
-                        button: true,
-                        label: 'Stai catturando: ${kind.label}. Tocca per cambiare.',
-                        excludeSemantics: true,
-                        child: InkWell(
-                          onTap: () => setState(() => _choosingKind = !_choosingKind),
-                          child: Container(
-                            constraints: const BoxConstraints(minHeight: 40),
-                            padding: const EdgeInsets.only(left: 12),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(kind.icon, color: kind.color, size: 16),
-                                const SizedBox(width: 6),
-                                Flexible(
-                                  child: Text(
-                                    kind.label,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                                const Icon(Icons.arrow_drop_down_rounded, color: Colors.white70),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () => _pickKind(CaptureKind.seed),
-                      tooltip: 'Torna al seme',
-                      icon: const Icon(Icons.close_rounded, size: 16, color: Colors.white70),
-                      constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-                      padding: EdgeInsets.zero,
-                    ),
-                  ],
+        Flexible(
+          child: _buildPill(
+            key: const Key('capture_kind_pill'),
+            color: kind.color,
+            children: [
+              Flexible(
+                child: _buildKindLabel(
+                  label: kind.label,
+                  description: 'Stai catturando: ${kind.label}. Tocca per cambiare.',
+                  color: kind.color,
+                  icon: kind.icon,
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Align(alignment: Alignment.centerRight, child: widget.destination),
-            ),
-          ],
-        ),
-        if (_choosingKind)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Material(
-              color: const Color(0xFF18181B),
-              borderRadius: BorderRadius.circular(20),
-              child: Padding(
-                padding: const EdgeInsets.all(12),
-                child: CaptureKindGrid(selected: kind, onSelected: _pickKind),
+              IconButton(
+                onPressed: () => _pickKind(CaptureKind.seed),
+                tooltip: 'Torna al seme',
+                icon: const Icon(Icons.close_rounded, size: 16, color: Colors.white70),
+                constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                padding: EdgeInsets.zero,
               ),
-            ),
+            ],
           ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Align(alignment: Alignment.centerRight, child: widget.destination),
+        ),
       ],
-    );
+    ));
   }
 
   /// Header, notice and bar, the bar beside the icon and coming out of it.

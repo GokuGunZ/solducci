@@ -12,6 +12,7 @@ import 'package:solducci/features/life_os/domain/capture_kinds/expense_choices.d
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/capture_recipe.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/expense_recipe.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/note_recipe.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/task_choices.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
@@ -108,6 +109,15 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
 
   /// What an expense needs to know of this destination; null while it is read.
   ExpenseSurroundings? surroundings;
+
+  /// The tasks written since the bar was opened on this list.
+  List<CapturedTask> tasks = const [];
+
+  /// The list all of [tasks] are in.
+  CaptureList? tasksList;
+
+  /// Whether the first of [tasks] created [tasksList].
+  bool _tasksCreatedList = false;
 
   bool isStoring = false;
   String? entityFailure;
@@ -221,6 +231,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     opened = null;
     receipt = null;
     entityFailure = null;
+    tasks = const [];
     if (gateway == null && kind != CaptureKind.seed) draft = draft.as(CaptureKind.seed);
     barId++;
     phase = CapturePhase.ready;
@@ -279,6 +290,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     _windowFocused = false;
     phase = CapturePhase.hidden;
     entities = const [];
+    tasks = const [];
     notifyListeners();
     await _flushDraft();
     await _bridge.seedsChanged();
@@ -310,6 +322,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
             : kind == CaptureKind.expense && entity.expense != entity.expense.elsewhere
                 ? 'Portafoglio e divisione appartengono a "$destinationName": controlla quelli nuovi.'
                 : null;
+    tasks = const [];
     _restartBar(draft.movedTo(newGroupId));
     unawaited(_loadEntities());
     reloadLists();
@@ -523,6 +536,8 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
   CaptureList? get captureList {
     if (kind.list == null) return null;
     if (entity.list != null) return entity.list;
+    // The next of a chain goes with the others
+    if (kind == CaptureKind.task && tasks.isNotEmpty) return tasksList;
     final last = _store.lastList(kind, groupId);
     if (kind.hasFolder) {
       final gone = listsStatus == LoadStatus.ready && !lists.any((l) => l.id == last?.id);
@@ -565,6 +580,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     }
     entityFailure = null;
     receipt = null;
+    tasks = const [];
     _restartBar(draft.as(next));
     reloadLists();
     await _flushDraft();
@@ -592,6 +608,11 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
   Future<void> chooseList(CaptureList list) async {
     if (isStoring) return;
     if (kind.hasFolder && list.id == null) list = _folder(list.title);
+    if (kind == CaptureKind.task && list.id != captureList?.id) {
+      // Those written so far stay in theirs
+      tasks = const [];
+      draft = draft.copyWith(entity: entity.copyWith(task: entity.task.elsewhere));
+    }
     draft = draft.copyWith(entity: entity.copyWith(list: () => list));
     entityFailure = null;
     unawaited(_loadToBuy());
@@ -605,6 +626,126 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     entityFailure = null;
     notifyListeners();
     await _flushDraft();
+  }
+
+  // --- Tasks ----------------------------------------------------------------
+
+  Future<void> chooseForTask(TaskChoices choices) async {
+    if (isStoring) return;
+    draft = draft.copyWith(entity: entity.copyWith(task: choices));
+    entityFailure = null;
+    notifyListeners();
+    await _flushDraft();
+  }
+
+  /// [tasks] as a tree: each one followed by what is inside it, with how much
+  /// that is.
+  List<({CapturedTask task, int depth, int inside})> get taskRows {
+    final ids = {for (final task in tasks) task.id};
+    List<({CapturedTask task, int depth, int inside})> under(String? parent, int depth) => [
+          for (final task in tasks)
+            if ((ids.contains(task.parentId) ? task.parentId : null) == parent)
+              if (under(task.id, depth + 1) case final inside) ...[
+                (task: task, depth: depth, inside: inside.length),
+                ...inside,
+              ],
+        ];
+    return under(null, 0);
+  }
+
+  /// The task [id] and everything inside it.
+  List<CapturedTask> _subtree(String id) => [
+        for (final task in tasks)
+          if (task.id == id) task else if (task.parentId == id) ..._subtree(task.id),
+      ];
+
+  void _addTasks(EntityCapturePlan plan) {
+    if (kind != plan.kind || groupId != plan.groupId) return;
+    if (tasks.isEmpty || plan.list.id != tasksList?.id) {
+      tasks = const [];
+      tasksList = plan.list;
+      _tasksCreatedList = plan.createsList;
+    }
+    tasks = [...tasks, for (final row in plan.rows) CapturedTask.fromRow(row)];
+  }
+
+  void _forgetTasks(Set<String> ids) {
+    tasks = [
+      for (final task in tasks)
+        if (!ids.contains(task.id)) task,
+    ];
+    if (ids.contains(entity.task.parent?.id)) {
+      draft = draft.copyWith(entity: entity.copyWith(task: entity.task.copyWith(parent: () => null)));
+    }
+  }
+
+  /// Takes back [task], with what was written inside it.
+  Future<void> removeTask(CapturedTask task) => _changeTasks(() async {
+        final ids = {for (final gone in _subtree(task.id)) gone.id};
+        final user = userId!;
+        final list = tasksList!;
+        final all = ids.length == tasks.length;
+        await gateway!.undo(EntityCapturePlan(
+          kind: CaptureKind.task,
+          userId: user,
+          groupId: groupId,
+          list: list,
+          createsList: all && _tasksCreatedList,
+          rows: [
+            for (final id in ids) {'id': id},
+          ],
+        ));
+        if (user != userId) return;
+        _forgetTasks(ids);
+        if (all && _tasksCreatedList) reloadLists();
+      }, 'Non eliminata: serve la connessione.');
+
+  Future<void> renameTask(CapturedTask task, String title) async {
+    final name = title.trim();
+    if (name.isEmpty || name == task.title) return;
+    await _changeTasks(() async {
+      await gateway!.renameTask(task.id, name);
+      tasks = [for (final t in tasks) t.id == task.id ? t.renamed(name) : t];
+      final parent = entity.task.parent;
+      if (parent?.id == task.id) {
+        draft = draft.copyWith(
+          entity: entity.copyWith(
+            task: entity.task.copyWith(parent: () => TaskParent(id: task.id, title: name)),
+          ),
+        );
+      }
+    }, 'Titolo non cambiato: serve la connessione.');
+  }
+
+  /// One change at a time, never while something is being stored.
+  Future<void> _changeTasks(Future<void> Function() change, String failure) async {
+    if (isStoring) return;
+    isStoring = true;
+    notice = null;
+    _capturing++;
+    _updateBusy();
+    notifyListeners();
+    try {
+      await change();
+    } catch (_) {
+      notice = failure;
+    } finally {
+      isStoring = false;
+      _capturing--;
+      _updateBusy();
+      notifyListeners();
+      unawaited(_flushDraft());
+    }
+  }
+
+  /// Opens the list they were written in, where there is a way to.
+  VoidCallback? get openTasks {
+    final list = tasksList?.id;
+    if (!_bridge.canOpenList || list == null) return null;
+    return () async {
+      await _flushDraft();
+      await _bridge.openList(CaptureKind.task, list);
+    };
   }
 
   /// A folder from its name; a slash puts one inside another, as in the notes.
@@ -708,9 +849,18 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     try {
       return await _storeEntity(bar);
     } on CaptureListGone {
-      draft = draft.copyWith(entity: entity.copyWith(list: () => null, plan: () => null));
+      tasks = const [];
+      draft = draft.copyWith(
+        entity: entity.copyWith(list: () => null, plan: () => null, task: entity.task.elsewhere),
+      );
       entityFailure = 'Quella lista non esiste più. Controlla quella nuova e invia di nuovo.';
       reloadLists();
+      return false;
+    } on CaptureParentGone {
+      final gone = entity.task.parent;
+      if (gone != null) _forgetTasks({for (final task in _subtree(gone.id)) task.id, gone.id});
+      draft = draft.copyWith(entity: entity.copyWith(plan: () => null));
+      entityFailure = 'La task che la conteneva non esiste più. Inviando di nuovo andrà da sola.';
       return false;
     } on ExpenseCaptureUnavailable {
       draft = draft.copyWith(entity: entity.copyWith(plan: () => null));
@@ -746,7 +896,12 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     if (arrived && !_sameContent(plan, earlier)) {
       // Changed after an attempt that had arrived: what is written now is another thing
       draft = draft.copyWith(entity: entity.copyWith(plan: () => null));
-      receipt = CaptureReceipt(earlier, 'La versione precedente è già salvata');
+      if (earlier.kind == CaptureKind.task) {
+        _addTasks(earlier);
+        notice = 'La versione precedente è già salvata: è nell\'elenco.';
+      } else {
+        receipt = CaptureReceipt(earlier, 'La versione precedente è già salvata');
+      }
       _reportStored(earlier);
       return false;
     }
@@ -798,11 +953,15 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
       draft = CaptureDraft(
         groupId: groupId,
         // The next one goes to the same place
-        entity: EntityDraft(kind: kind),
+        entity: EntityDraft(kind: kind, task: TaskChoices(parent: entity.task.parent)),
       );
       if (bar != barId && phase == CapturePhase.ready) _restartBar(draft);
     }
-    receipt = CaptureReceipt(plan, CaptureRecipe.describe(plan));
+    if (plan.kind == CaptureKind.task) {
+      _addTasks(plan);
+    } else {
+      receipt = CaptureReceipt(plan, CaptureRecipe.describe(plan));
+    }
     if (place == null) return true;
     try {
       await _store.saveLastList(plan.kind, plan.groupId, place);
@@ -871,6 +1030,13 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     final rows = [
       for (final row in CaptureRecipe.read(draft.text, entity)) {'id': uuid.v4(), ...row},
     ];
+    for (final row in rows) {
+      if (row.remove(CaptureRecipe.parentRow) case final int parent) {
+        row['parent_task_id'] = rows[parent]['id'];
+      }
+      // After those written before
+      if (kind == CaptureKind.task) row['position'] = tasks.length + (row['position'] as int);
+    }
     // An earlier attempt may have created this very list, or this very note
     final samePlace = earlier != null && earlier.createsList && earlier.groupId == groupId;
     if (kind.hasFolder) {
@@ -901,8 +1067,18 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
 
   static bool _sameContent(EntityCapturePlan a, EntityCapturePlan b) {
     if (a.isExpense) return b.isExpense && a.groupId == b.groupId && a.source == b.source;
-    String content(EntityCapturePlan plan) =>
-        jsonEncode([for (final row in plan.rows) {...row}..remove('id')]);
+    String content(EntityCapturePlan plan) => jsonEncode([
+          for (final row in plan.rows)
+            {
+              ...row,
+              // Ids are new at each reading: a parent among the rows is told by its place
+              if (plan.ids.contains(row['parent_task_id']))
+                'parent_task_id': plan.ids.indexOf(row['parent_task_id'] as String),
+            }
+              ..remove('id')
+              // The order of the rows says it; for tasks it also counts those before
+              ..remove('position'),
+        ]);
     return a.kind == b.kind &&
         a.groupId == b.groupId &&
         a.list.id == b.list.id &&

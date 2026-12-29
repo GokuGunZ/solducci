@@ -79,6 +79,9 @@ class SeedCaptureFlow extends StatefulWidget {
   /// been written, to add under it what comes to mind.
   final LifeEntity? openedEntity;
 
+  /// Takes the place of the label "Cattura LifeOS".
+  final Widget? title;
+
   /// Outside the app: makes "(Life OS)" in the label open the app.
   final VoidCallback? onOpenApp;
 
@@ -108,6 +111,7 @@ class SeedCaptureFlow extends StatefulWidget {
     this.focusNode,
     this.openedEntity,
     this.onOpenApp,
+    this.title,
   });
 
   @override
@@ -311,7 +315,9 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        if (openApp == null)
+        if (widget.title case final title?)
+          Flexible(flex: 3, child: title)
+        else if (openApp == null)
           chip
         else
           // The whole label opens the app: the words alone are too small a target.
@@ -329,6 +335,7 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
         if (widget.destination != null) ...[
           const SizedBox(width: 8),
           Expanded(
+            flex: 2,
             child: Align(
               alignment: Alignment.centerLeft,
               child: widget.destination!,

@@ -13,6 +13,7 @@ class FakeRest {
     'shopping_list_items': [],
     'asterisk_items': [],
     'note_items': [],
+    'tasks': [],
     'expenses': [],
     'expense_splits': [],
     'wallets': [],
@@ -38,6 +39,7 @@ class FakeRest {
 
   List<Map<String, dynamic>> get documents => tables['documents']!;
   List<Map<String, dynamic>> get resources => tables['resource_items']!;
+  List<Map<String, dynamic>> get tasks => tables['tasks']!;
   List<Map<String, dynamic>> get expenses => tables['expenses']!;
   List<Map<String, dynamic>> get splits => tables['expense_splits']!;
 
@@ -130,6 +132,14 @@ class FakeRest {
             added.any((a) => !documents.any((d) => d['id'] == a['document_id']))) {
           return _reply(request, {'code': '42501', 'message': 'row-level security'}, 403);
         }
+        final parents = {
+          for (final row in [...rows, ...added]) row['id']
+        };
+        if (table == 'tasks' &&
+            added.any(
+                (a) => a['parent_task_id'] != null && !parents.contains(a['parent_task_id']))) {
+          return _reply(request, {'code': '23503', 'message': 'foreign key'}, 409);
+        }
         rows.addAll(added);
         if ((loseAnswers[table] ?? 0) > 0) {
           loseAnswers[table] = loseAnswers[table]! - 1;
@@ -137,10 +147,13 @@ class FakeRest {
         }
         return _reply(request, added, 201);
       case 'PATCH':
-        for (final row in rows.where((r) => _matches(r, request.url))) {
+        final changed = rows.where((r) => _matches(r, request.url)).toList();
+        for (final row in changed) {
           row.addAll(jsonDecode(request.body) as Map<String, dynamic>);
         }
-        return _reply(request, null, 204);
+        return request.url.queryParameters.containsKey('select')
+            ? _reply(request, changed, 200)
+            : _reply(request, null, 204);
       case 'DELETE':
         rows.removeWhere((r) => _matches(r, request.url));
         if (table == 'expenses') {
@@ -148,9 +161,15 @@ class FakeRest {
         }
         if (table == 'documents') {
           for (final MapEntry(key: name, value: items) in tables.entries) {
-            if (!name.endsWith('_items')) continue;
+            if (!name.endsWith('_items') && name != 'tasks') continue;
             items.removeWhere((i) => !documents.any((d) => d['id'] == i['document_id']));
           }
+        }
+        // What was inside a task goes with it
+        bool orphan(Map<String, dynamic> t) =>
+            t['parent_task_id'] != null && !tasks.any((p) => p['id'] == t['parent_task_id']);
+        while (tasks.any(orphan)) {
+          tasks.removeWhere(orphan);
         }
         return _reply(request, null, 204);
       default:
