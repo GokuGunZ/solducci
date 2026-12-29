@@ -60,7 +60,7 @@ class CaptureChannel(context: Context, messenger: BinaryMessenger, private val i
             "openApp" -> CaptureEngineHost.leaveTo(MainActivity.openIntent(context))
             "openEntity" ->
                 CaptureEngineHost.leaveTo(MainActivity.openIntent(context, call.arguments as? String))
-            "seedsChanged" -> SessionBroker.notifySeedsChanged()
+            "seedsChanged" -> SessionBroker.notifySeedsChanged(call.arguments as? String)
             else -> return result.notImplemented()
         }
         result.success(null)

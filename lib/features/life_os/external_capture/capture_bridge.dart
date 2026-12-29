@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 
 /// The floating bubble: what the user chose, and whether Android allows it.
 class BubbleState {
@@ -124,4 +125,9 @@ class CaptureBridge {
   Future<void> openApp() => _call<void>('openApp');
   Future<void> openEntity(String entityId) => _call<void>('openEntity', entityId);
   Future<void> seedsChanged() => _call<void>('seedsChanged');
+  Future<void> expensesChanged() => _call<void>('seedsChanged', 'expenses');
+
+  /// Whether [openList] leads anywhere: not yet from outside the app.
+  bool get canOpenList => false;
+  Future<void> openList(CaptureKind kind, String listId) async {}
 }

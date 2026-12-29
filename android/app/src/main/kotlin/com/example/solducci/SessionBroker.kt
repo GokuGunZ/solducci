@@ -72,8 +72,9 @@ object SessionBroker {
         }
     }
 
-    fun notifySeedsChanged() {
-        if (mainReady) main?.invokeMethod("seedsChanged", null)
+    /** [what] changed: `expenses`, or seeds when null. */
+    fun notifySeedsChanged(what: String?) {
+        if (mainReady) main?.invokeMethod("seedsChanged", what)
     }
 
     /** Asks the app for its session and replies with who answered. */

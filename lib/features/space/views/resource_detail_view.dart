@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:solducci/features/space/domain/media_type.dart';
 import 'package:solducci/models/document.dart';
 import 'package:solducci/models/space_items.dart';
 import 'package:solducci/models/tag.dart';
@@ -120,7 +121,7 @@ class _ResourceDetailViewState extends State<ResourceDetailView> {
         ? Uri.tryParse(url)?.host ?? input
         : input;
 
-    final mediaType = _detectMediaType(url);
+    final mediaType = detectMediaType(url);
 
     final newItem = ResourceItem(
       id: '',
@@ -141,33 +142,8 @@ class _ResourceDetailViewState extends State<ResourceDetailView> {
     }
   }
 
-  String _detectMediaType(String? url) {
-    if (url == null || url.isEmpty) return 'link';
-    final lower = url.toLowerCase();
-    if (lower.contains('youtube') ||
-        lower.contains('youtu.be') ||
-        lower.contains('vimeo') ||
-        lower.endsWith('.mp4')) {
-      return 'video';
-    }
-    if (lower.endsWith('.png') ||
-        lower.endsWith('.jpg') ||
-        lower.endsWith('.jpeg') ||
-        lower.endsWith('.webp') ||
-        lower.endsWith('.gif')) {
-      return 'image';
-    }
-    if (lower.endsWith('.pdf') ||
-        lower.endsWith('.doc') ||
-        lower.endsWith('.docx') ||
-        lower.endsWith('.txt')) {
-      return 'document';
-    }
-    return 'link';
-  }
-
   IconData _getMediaIcon(String? type, String? url) {
-    final t = type?.toLowerCase() ?? _detectMediaType(url);
+    final t = type?.toLowerCase() ?? detectMediaType(url);
     switch (t) {
       case 'video':
         return Icons.play_circle_outline_rounded;

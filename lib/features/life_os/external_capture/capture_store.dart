@@ -1,6 +1,8 @@
 import 'dart:convert';
 
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/entity_draft.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 
 /// What the capture window has not stored on the server yet.
@@ -16,14 +18,25 @@ class SavedCaptures {
 /// Keeps the draft and the unfinished writes on the device, so that they survive
 /// the process. Belongs to one user: anybody else's data is deleted, not shown.
 ///
-/// Only the capture engine writes here; the app only reads and clears.
+/// The bubble's store ([CaptureStore.new]) is written only by the capture
+/// engine; the app only reads and clears it. The app's own bar keeps its
+/// things apart, in [CaptureStore.app].
 class CaptureStore {
-  static const _key = 'life_os_external_capture';
   static const _version = 1;
+
+  final String _key;
+
+  CaptureStore() : _key = 'life_os_external_capture';
+
+  /// For the bar fixed at the bottom of the app.
+  CaptureStore.app() : _key = 'life_os_fixed_capture';
 
   String? _userId;
   CaptureDraft? _draft;
   Map<String, Map<String, dynamic>> _flows = {};
+
+  /// The last list used, by kind and destination.
+  Map<String, CaptureList> _lists = {};
   Future<void> _writing = Future.value();
 
   Future<SavedCaptures> load(String userId) async {
@@ -33,6 +46,7 @@ class CaptureStore {
     _userId = userId;
     _draft = null;
     _flows = {};
+    _lists = {};
     final raw = prefs.getString(_key);
     if (raw != null) {
       try {
@@ -44,9 +58,12 @@ class CaptureStore {
         _draft = draft == null ? null : CaptureDraft.fromJson(draft as Map<String, dynamic>);
         _flows = (json['flows'] as Map<String, dynamic>)
             .map((id, flow) => MapEntry(id, flow as Map<String, dynamic>));
+        _lists = ((json['lists'] ?? const <String, dynamic>{}) as Map<String, dynamic>)
+            .map((k, list) => MapEntry(k, CaptureList.fromJson(list as Map<String, dynamic>)));
       } catch (_) {
         _draft = null;
         _flows = {};
+        _lists = {};
         await prefs.remove(_key);
       }
     }
@@ -69,20 +86,33 @@ class CaptureStore {
     return _write();
   }
 
+  static String _place(CaptureKind kind, String? groupId) => '${kind.name}|${groupId ?? ''}';
+
+  /// Where things of [kind] went last in this destination.
+  CaptureList? lastList(CaptureKind kind, String? groupId) => _lists[_place(kind, groupId)];
+
+  Future<void> saveLastList(CaptureKind kind, String? groupId, CaptureList list) {
+    _lists[_place(kind, groupId)] = list;
+    return _write();
+  }
+
   Future<void> clear() {
     _draft = null;
     _flows = {};
+    _lists = {};
     return _write();
   }
 
   Future<void> _write() {
-    final content = _draft == null && _flows.isEmpty
+    final content = _draft == null && _flows.isEmpty && _lists.isEmpty
         ? null
         : jsonEncode({
             'version': _version,
             'user_id': _userId,
             'draft': _draft?.toJson(),
             'flows': _flows,
+            if (_lists.isNotEmpty)
+              'lists': _lists.map((place, list) => MapEntry(place, list.toJson())),
           });
     final previous = _writing;
     return _writing = () async {

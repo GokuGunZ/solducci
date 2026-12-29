@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:solducci/features/life_os/external_capture/external_seed_changes.dart';
 import 'package:solducci/features/time_management/services/alarm_platform.dart';
 import 'package:solducci/features/time_management/services/routine_alarm_scheduler.dart';
 import 'package:solducci/features/time_management/views/alarm_ringing_screen.dart';
@@ -16,6 +17,8 @@ import 'package:solducci/core/config/supabase_config.dart';
 import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/features/life_os/external_capture/capture_app.dart';
 import 'package:solducci/features/life_os/external_capture/main_session_host.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
+import 'package:solducci/features/life_os/external_capture/fixed_infinity.dart';
 import 'package:solducci/core/cache/cache_manager.dart';
 import 'package:solducci/core/cache/persistent/hive_adapters.dart';
 import 'package:solducci/service/expense_service_cached.dart';
@@ -23,6 +26,7 @@ import 'package:solducci/service/group_service_cached.dart';
 import 'package:solducci/service/profile_service_cached.dart';
 import 'package:solducci/service/investment_portfolio_service.dart';
 import 'package:solducci/service/investment_asset_service.dart';
+import 'package:solducci/service/wallet_service.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -120,6 +124,12 @@ void main() async {
     // Before anything reads what a deleted account left on this device
     await AccountDeletionService().finishInterrupted();
     sessionHost.watchAuth();
+    ExternalSeedChanges.expenses.addListener(() async {
+      await ExpenseServiceCached().refreshAfterOutsideChanges();
+      final wallets = WalletService();
+      // Their amounts are worked out from the expenses. Not shown yet: nothing to do
+      if (wallets.currentWallets.isNotEmpty) await wallets.fetchWallets(forceRefresh: true);
+    });
     unawaited(sessionHost.resumePendingCaptures());
 
     // Initialize caching framework
@@ -354,6 +364,22 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
       supportedLocales: const [Locale('it', 'IT'), Locale('en', 'US')],
       locale: const Locale('it', 'IT'),
       routerConfig: AppRouter.router,
+      // The bar fixed at the bottom, under every page
+      builder: (context, child) => FixedInfinityFrame(
+        navigatorKey: AppRouter.router.routerDelegate.navigatorKey,
+        routeChanges: AppRouter.router.routerDelegate,
+        currentPath: () => AppRouter.router.routerDelegate.currentConfiguration.uri.path,
+        controller: FixedInfinity.controller,
+        bridge: FixedInfinity.bridge,
+        openEntity: (id) => AppRouter.router.push('/life_os/entity/$id'),
+        openList: (kind, id) => switch (kind) {
+          CaptureKind.resource => AppRouter.router.push('/space/resources/$id'),
+          CaptureKind.note => AppRouter.router.push('/space/notes/detail/$id'),
+          CaptureKind.expense => AppRouter.router.push('/expense/$id'),
+          _ => null,
+        },
+        child: child ?? const SizedBox.shrink(),
+      ),
     );
   }
 }

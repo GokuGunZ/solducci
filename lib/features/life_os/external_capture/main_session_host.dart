@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:solducci/features/life_os/external_capture/capture_bridge.dart';
 import 'package:solducci/features/life_os/external_capture/capture_store.dart';
 import 'package:solducci/features/life_os/external_capture/external_seed_changes.dart';
+import 'package:solducci/features/life_os/external_capture/fixed_infinity.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// The app's side of the session shared with the capture window.
@@ -65,6 +66,8 @@ class MainSessionHost {
     // The window first: it could write the draft again.
     await bridge.signedOut();
     await CaptureStore().clear();
+    FixedInfinity.forget();
+    await CaptureStore.app().clear();
   }
 
   /// Completes what a capture window left unfinished, e.g. when Android closed it.
@@ -81,7 +84,8 @@ class MainSessionHost {
       case 'getSession':
         return _session(refresh: call.arguments == true);
       case 'seedsChanged':
-        ExternalSeedChanges.instance.report();
+        (call.arguments == 'expenses' ? ExternalSeedChanges.expenses : ExternalSeedChanges.instance)
+            .report();
       case 'bubbleChanged':
         bubbleChanges.value++;
     }
