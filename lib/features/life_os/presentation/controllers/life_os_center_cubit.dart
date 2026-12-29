@@ -429,6 +429,25 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
     ));
   }
 
+  /// [childId] was moved while composing a flow; what it contains follows it.
+  void onSeedMoved(String childId, {required String parentId}) =>
+      emit(_withParent(childId, parentId));
+
+  LifeOsCenterState _withParent(String childId, String parentId) {
+    final updatedMap = {...state.childToParentMap, childId: parentId};
+    final childrenMaps = _buildChildrenMaps(state.seeds, state.activeEntities, updatedMap);
+    return state.copyWith(
+      childToParentMap: updatedMap,
+      recentSeedGroups: buildRecentSeedGroups(
+        seeds: state.seeds,
+        activeEntities: state.activeEntities,
+        childToParentMap: updatedMap,
+      ),
+      directChildrenMap: childrenMaps.directChildren,
+      grandchildCountsMap: childrenMaps.grandchildCounts,
+    );
+  }
+
   /// Toggles favorite status for an entity directly from LifeOS Center lists.
   Future<bool> toggleFavorite(LifeEntity entity) async {
     final updated = entity.copyWith(
@@ -527,21 +546,7 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
       if (!result.success) return result;
 
       // Immediately update local parent map and rebuild recent seed groups & children maps
-      final updatedMap = Map<String, String>.from(state.childToParentMap)
-        ..[dragged.id] = targetParent.id;
-      final updatedGroups = buildRecentSeedGroups(
-        seeds: state.seeds,
-        activeEntities: state.activeEntities,
-        childToParentMap: updatedMap,
-      );
-      final childrenMaps = _buildChildrenMaps(state.seeds, state.activeEntities, updatedMap);
-
-      emit(state.copyWith(
-        childToParentMap: updatedMap,
-        recentSeedGroups: updatedGroups,
-        directChildrenMap: childrenMaps.directChildren,
-        grandchildCountsMap: childrenMaps.grandchildCounts,
-      ));
+      emit(_withParent(dragged.id, targetParent.id));
 
       // Background sync to keep blocks/timestamps consistent
       await loadEntities();
