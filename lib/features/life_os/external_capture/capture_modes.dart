@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/external_capture/capture_controller.dart';
@@ -18,16 +20,16 @@ enum CaptureMode {
     icon: Icons.history_rounded,
     color: Color(0xFF3B82F6),
     purpose: 'Riprendi il filo',
-    explanation: 'Le ultime cose che hai toccato. Aprine una, '
-        'oppure aggiungile un pensiero prima che sfugga.',
+    explanation: 'Le ultime cose che hai toccato. Toccane una e continua a scriverci '
+        'dentro, come se l\'avessi appena annotata.',
   ),
   favorites(
     name: 'Preferiti',
     icon: Icons.star_rounded,
     color: Color(0xFFF59E0B),
     purpose: 'Torna a ciò che hai scelto',
-    explanation: 'Le entità che hai segnato come importanti, '
-        'a portata di mano da qualsiasi app.',
+    explanation: 'Le entità che hai segnato come importanti, a portata di mano da '
+        'qualsiasi app. Toccane una per aggiungerci un pensiero.',
   ),
   review(
     name: 'Raccolta',
@@ -36,7 +38,6 @@ enum CaptureMode {
     purpose: 'Dai uno sguardo ai semi',
     explanation: 'Pochi semi alla volta: collegali, falli crescere o lasciali riposare. '
         'Nessuna scadenza, nessun arretrato.',
-    available: false,
   ),
   resume(
     name: 'Riprendi da qui',
@@ -45,16 +46,14 @@ enum CaptureMode {
     purpose: 'Lascia un segno prima di staccare',
     explanation: 'Annota dove sei arrivato in un progetto: '
         'sarà la prima cosa che vedi quando lo riapri.',
-    available: false,
   ),
   week(
     name: 'Settimana',
     icon: Icons.calendar_view_week_rounded,
     color: Color(0xFF6366F1),
     purpose: 'Ricorda la direzione',
-    explanation: 'I due o tre fuochi che hai scelto per la settimana. '
-        'Binari da seguire, non un\'agenda da rispettare.',
-    available: false,
+    explanation: 'I due o tre fuochi che hai scelto per la settimana: '
+        'binari da seguire, non un\'agenda da rispettare. Sono gli stessi del Weekly Rail.',
   );
 
   const CaptureMode({
@@ -63,7 +62,6 @@ enum CaptureMode {
     required this.color,
     required this.purpose,
     required this.explanation,
-    this.available = true,
   });
 
   final String name;
@@ -71,9 +69,6 @@ enum CaptureMode {
   final Color color;
   final String purpose;
   final String explanation;
-
-  /// False for what is announced but not there yet.
-  final bool available;
 }
 
 /// A mode's face on the wheel, shaped like the capture bar it takes the place of.
@@ -130,8 +125,6 @@ class CaptureModeCard extends StatelessWidget {
                   ),
                 ),
               ),
-              if (!mode.available)
-                const Text('In arrivo', style: TextStyle(color: Colors.white54, fontSize: 11)),
             ],
           ),
         ),
@@ -140,38 +133,71 @@ class CaptureModeCard extends StatelessWidget {
   }
 }
 
-/// What a mode is for and, once it exists, its content.
-class CaptureModePanel extends StatelessWidget {
+/// What a mode is for, then its content, which follows the controller.
+class CaptureModePanel extends StatefulWidget {
   final CaptureMode mode;
   final CaptureController controller;
-  final ValueChanged<LifeEntity> onAddTo;
+
+  /// Opens an entity in the flow, to write under it.
+  final ValueChanged<LifeEntity> onOpen;
 
   const CaptureModePanel({
     super.key,
     required this.mode,
     required this.controller,
-    required this.onAddTo,
+    required this.onOpen,
   });
 
   @override
+  State<CaptureModePanel> createState() => _CaptureModePanelState();
+}
+
+class _CaptureModePanelState extends State<CaptureModePanel> {
+  /// How many seeds the Raccolta shows at once: a few, never a backlog.
+  static const _seedsAtOnce = 3;
+
+  int _seedsFrom = 0;
+  final Set<String> _working = {};
+  String? _failure;
+
+  /// Riprendi da qui: the entity whose note is being written.
+  LifeEntity? _noting;
+  final _note = TextEditingController();
+
+  /// Settimana: choosing a new focus.
+  bool _choosingFocus = false;
+
+  CaptureController get _controller => widget.controller;
+  CaptureMode get _mode => widget.mode;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final hasContent = mode == CaptureMode.recent || mode == CaptureMode.favorites;
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: const Color(0xFF18181B),
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: mode.color.withOpacity(0.35)),
+        border: Border.all(color: _mode.color.withOpacity(0.35)),
       ),
       child: Material(
         type: MaterialType.transparency,
-        child: ListView(
-          shrinkWrap: true,
-          padding: EdgeInsets.zero,
-          children: [
-            _buildExplanation(),
-            if (hasContent) ..._buildContent(),
-          ],
+        child: ListenableBuilder(
+          listenable: _controller,
+          builder: (context, _) => ListView(
+            shrinkWrap: true,
+            padding: EdgeInsets.zero,
+            children: [
+              _buildExplanation(),
+              if (_failure != null) _message(_failure!, color: const Color(0xFFF87171)),
+              ..._buildContent(),
+            ],
+          ),
         ),
       ),
     );
@@ -185,11 +211,11 @@ class CaptureModePanel extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(mode.icon, color: mode.color, size: 18),
+              Icon(_mode.icon, color: _mode.color, size: 18),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  mode.purpose,
+                  _mode.purpose,
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 15,
@@ -201,46 +227,244 @@ class CaptureModePanel extends StatelessWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            mode.explanation,
+            _mode.explanation,
             style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.4),
           ),
-          if (!mode.available) ...[
-            const SizedBox(height: 8),
-            Text(
-              'Questa modalità non è ancora disponibile.',
-              style: TextStyle(color: mode.color, fontSize: 12, fontWeight: FontWeight.w600),
-            ),
-          ],
         ],
       ),
     );
   }
 
-  List<Widget> _buildContent() {
-    final isRecent = mode == CaptureMode.recent;
-    final entities = isRecent ? controller.recentEntities : controller.favoriteEntities;
-    if (entities.isNotEmpty) return [for (final entity in entities) _buildEntity(entity)];
-    return switch (controller.entitiesStatus) {
+  List<Widget> _buildContent() => switch (_mode) {
+        CaptureMode.capture => const [],
+        CaptureMode.recent => _listOr(
+            _controller.recentEntities,
+            'Ancora niente in "${_controller.destinationName}".',
+          ),
+        CaptureMode.favorites => _listOr(
+            _controller.favoriteEntities,
+            'Nessun preferito in "${_controller.destinationName}". Segnane uno con la stella, nell\'app.',
+          ),
+        CaptureMode.review => _buildReview(),
+        CaptureMode.resume => _buildResume(),
+        CaptureMode.week => _buildWeek(),
+      };
+
+  /// [entities], or why there are none.
+  List<Widget> _listOr(List<LifeEntity> entities, String empty, {_Row? row}) {
+    if (entities.isNotEmpty) {
+      return [for (final entity in entities) (row ?? _openRow)(entity)];
+    }
+    return switch (_controller.entitiesStatus) {
       LoadStatus.loading => [_message('Carico…')],
       LoadStatus.failed => [
           _message('Non riesco a caricare l\'elenco.'),
-          TextButton(onPressed: controller.reloadEntities, child: const Text('Riprova')),
+          _retry(_controller.reloadEntities),
         ],
-      LoadStatus.ready => [
-          _message(isRecent
-              ? 'Ancora niente in "${controller.destinationName}".'
-              : 'Nessun preferito in "${controller.destinationName}". '
-                  'Segnane uno con la stella, nell\'app.'),
-        ],
+      LoadStatus.ready => [_message(empty)],
     };
   }
 
-  Widget _message(String text) => Padding(
-        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-        child: Text(text, style: const TextStyle(color: Colors.white54, fontSize: 13)),
+  // --- Raccolta -------------------------------------------------------------
+
+  List<Widget> _buildReview() {
+    final seeds = _controller.seedsToTend;
+    if (seeds.isEmpty) {
+      return _listOr(const [], 'Nessun seme in attesa in "${_controller.destinationName}". Tutto a posto.');
+    }
+    final from = _seedsFrom % seeds.length;
+    final shown = [
+      for (var i = 0; i < math.min(_seedsAtOnce, seeds.length); i++) seeds[(from + i) % seeds.length],
+    ];
+    return [
+      for (final seed in shown)
+        _entityRow(
+          seed,
+          subtitle: 'Fermo da ${_since(seed.updatedAt)}',
+          trailing: _action(
+            seed,
+            icon: Icons.bedtime_outlined,
+            tooltip: 'Lascia riposare "${seed.title}"',
+            run: () => _controller.letRest(seed),
+            failure: 'Non sono riuscito a metterlo a riposo.',
+          ),
+        ),
+      if (seeds.length > _seedsAtOnce)
+        _footer('Altri semi', Icons.autorenew_rounded,
+            () => setState(() => _seedsFrom = from + _seedsAtOnce)),
+    ];
+  }
+
+  // --- Riprendi da qui ------------------------------------------------------
+
+  List<Widget> _buildResume() {
+    final noting = _noting;
+    if (noting != null) return [_buildNoteEditor(noting)];
+    return _listOr(
+      _controller.resumable,
+      'Ancora nessun progetto o idea in "${_controller.destinationName}".',
+      row: (entity) {
+        final note = ResumeNote.readFrom(entity.customMetadata);
+        return _entityRow(
+          entity,
+          subtitle: note == null ? 'Nessun segno' : '“${note.text}”',
+          onTap: () => setState(() {
+            _noting = entity;
+            _note.text = note?.text ?? '';
+            _failure = null;
+          }),
+        );
+      },
+    );
+  }
+
+  Widget _buildNoteEditor(LifeEntity entity) {
+    final hadNote = ResumeNote.readFrom(entity.customMetadata) != null;
+    final busy = _working.contains(entity.id);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            entity.title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: _mode.color, fontSize: 13, fontWeight: FontWeight.w600),
+          ),
+          const SizedBox(height: 6),
+          TextField(
+            key: const Key('resume_note_field'),
+            controller: _note,
+            autofocus: true,
+            minLines: 2,
+            maxLines: 4,
+            style: const TextStyle(color: Colors.white, fontSize: 14),
+            decoration: InputDecoration(
+              hintText: 'Dove sei arrivato? Qual è il prossimo passo?',
+              hintStyle: const TextStyle(color: Colors.white38),
+              filled: true,
+              fillColor: Colors.white.withOpacity(0.05),
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(14),
+                borderSide: BorderSide.none,
+              ),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              TextButton(
+                onPressed: busy ? null : () => setState(() => _noting = null),
+                child: const Text('Indietro'),
+              ),
+              if (hadNote)
+                TextButton(
+                  onPressed: busy ? null : () => _saveNote(entity, ''),
+                  child: const Text('Togli il segno'),
+                ),
+              FilledButton(
+                style: FilledButton.styleFrom(backgroundColor: _mode.color),
+                onPressed: busy ? null : () => _saveNote(entity, _note.text),
+                child: Text(busy ? 'Salvo…' : 'Lascia il segno'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _saveNote(LifeEntity entity, String text) async {
+    setState(() {
+      _working.add(entity.id);
+      _failure = null;
+    });
+    final saved = await _controller.saveResumeNote(entity, text);
+    if (!mounted) return;
+    setState(() {
+      _working.remove(entity.id);
+      if (saved) {
+        _noting = null;
+      } else {
+        _failure = 'Segno non salvato: controlla la connessione. Il testo è ancora qui.';
+      }
+    });
+  }
+
+  // --- Settimana ------------------------------------------------------------
+
+  List<Widget> _buildWeek() {
+    if (_choosingFocus) {
+      final chosen = _controller.weekFocus.map((e) => e.id).toSet();
+      return [
+        ..._listOr(
+          _controller.resumable.where((e) => !chosen.contains(e.id)).toList(),
+          'Niente da aggiungere in "${_controller.destinationName}".',
+          row: (entity) => _entityRow(
+            entity,
+            onTap: () async {
+              if (await _run(entity, () => _controller.toggleWeek(entity),
+                  'Non sono riuscito ad aggiungerlo.')) {
+                if (mounted) setState(() => _choosingFocus = false);
+              }
+            },
+          ),
+        ),
+        _footer('Fatto', Icons.check_rounded, () => setState(() => _choosingFocus = false)),
+      ];
+    }
+    final focus = _controller.weekFocus;
+    return [
+      ...switch (_controller.weekStatus) {
+        LoadStatus.loading when focus.isEmpty => [_message('Carico…')],
+        LoadStatus.failed => [
+            _message('Non riesco a leggere i fuochi della settimana.'),
+            _retry(_controller.reloadWeek),
+          ],
+        _ when focus.isEmpty => [_message('Nessun fuoco per questa settimana.')],
+        _ => [
+            for (final entity in focus)
+              _entityRow(
+                entity,
+                trailing: _action(
+                  entity,
+                  icon: Icons.remove_circle_outline_rounded,
+                  tooltip: 'Togli "${entity.title}" dai fuochi',
+                  run: () => _controller.toggleWeek(entity),
+                  failure: 'Non sono riuscito a toglierlo.',
+                ),
+              ),
+          ],
+      },
+      if (_controller.weekStatus != LoadStatus.failed)
+        _footer(
+          focus.length >= 3 ? 'Aggiungi un fuoco (ne bastano due o tre)' : 'Aggiungi un fuoco',
+          Icons.add_rounded,
+          () => setState(() => _choosingFocus = true),
+        ),
+    ];
+  }
+
+  // --- Pieces ---------------------------------------------------------------
+
+  Widget _openRow(LifeEntity entity) => _entityRow(
+        entity,
+        trailing: IconButton(
+          icon: const Icon(Icons.open_in_new_rounded, color: Colors.white54, size: 18),
+          tooltip: 'Apri "${entity.title}" nell\'app',
+          onPressed: () => _controller.openEntity(entity),
+        ),
       );
 
-  Widget _buildEntity(LifeEntity entity) {
+  Widget _entityRow(
+    LifeEntity entity, {
+    String? subtitle,
+    Widget? trailing,
+    VoidCallback? onTap,
+  }) {
     return ListTile(
       dense: true,
       contentPadding: const EdgeInsets.only(left: 16, right: 4),
@@ -256,15 +480,80 @@ class CaptureModePanel extends StatelessWidget {
         style: const TextStyle(color: Colors.white, fontSize: 14),
       ),
       subtitle: Text(
-        LifeOsRoleStyle.roleLabel(entity.semanticRole),
+        subtitle ?? LifeOsRoleStyle.roleLabel(entity.semanticRole),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
         style: const TextStyle(color: Colors.white38, fontSize: 11),
       ),
-      onTap: () => controller.openEntity(entity),
-      trailing: IconButton(
-        icon: const Icon(Icons.add_rounded, color: Colors.white54, size: 20),
-        tooltip: 'Cattura dentro "${entity.title}"',
-        onPressed: () => onAddTo(entity),
-      ),
+      onTap: onTap ?? () => widget.onOpen(entity),
+      trailing: trailing,
     );
   }
+
+  Widget _action(
+    LifeEntity entity, {
+    required IconData icon,
+    required String tooltip,
+    required Future<bool> Function() run,
+    required String failure,
+  }) {
+    final busy = _working.contains(entity.id);
+    return IconButton(
+      icon: busy
+          ? const SizedBox.square(dimension: 16, child: CircularProgressIndicator(strokeWidth: 2))
+          : Icon(icon, color: Colors.white54, size: 20),
+      tooltip: tooltip,
+      onPressed: busy ? null : () => _run(entity, run, failure),
+    );
+  }
+
+  Future<bool> _run(LifeEntity entity, Future<bool> Function() run, String failure) async {
+    setState(() {
+      _working.add(entity.id);
+      _failure = null;
+    });
+    final done = await run();
+    if (mounted) {
+      setState(() {
+        _working.remove(entity.id);
+        if (!done) _failure = failure;
+      });
+    }
+    return done;
+  }
+
+  Widget _footer(String label, IconData icon, VoidCallback onTap) => Padding(
+        padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+        child: TextButton.icon(
+          onPressed: onTap,
+          icon: Icon(icon, size: 18, color: _mode.color),
+          label: Text(label, style: TextStyle(color: _mode.color)),
+        ),
+      );
+
+  Widget _retry(Future<void> Function() reload) => Align(
+        alignment: Alignment.centerLeft,
+        child: Padding(
+          padding: const EdgeInsets.only(left: 8, bottom: 8),
+          child: TextButton(onPressed: reload, child: const Text('Riprova')),
+        ),
+      );
+
+  Widget _message(String text, {Color color = Colors.white54}) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Text(text, style: TextStyle(color: color, fontSize: 13)),
+      );
+
+  static String _since(DateTime when) {
+    final days = DateTime.now().difference(when).inDays;
+    return switch (days) {
+      0 => 'oggi',
+      1 => 'ieri',
+      < 14 => '$days giorni',
+      < 60 => '${days ~/ 7} settimane',
+      _ => '${days ~/ 30} mesi',
+    };
+  }
 }
+
+typedef _Row = Widget Function(LifeEntity entity);

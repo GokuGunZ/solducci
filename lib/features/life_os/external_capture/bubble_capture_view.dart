@@ -20,17 +20,48 @@ const _behindIcon = _gap + _size / 2;
 /// Room the open wheel takes above and below the front mode.
 const _wheelReach = 92.0;
 
+/// A long press that began outside the view, on the bar fixed in the app, and
+/// goes on inside it: held and turned in one gesture, as on the floating icon.
+class HeldPress extends ChangeNotifier {
+  /// How far the finger moved vertically since the press began.
+  double dy = 0;
+  bool ended = false;
+
+  void moveTo(double offsetFromOrigin) {
+    dy = offsetFromOrigin;
+    notifyListeners();
+  }
+
+  void end() {
+    ended = true;
+    notifyListeners();
+  }
+}
+
 /// The capture window as a continuation of the floating icon: the bar slides out
 /// of it, and the icon stays to close everything, to be moved, or, held down, to
 /// choose another [CaptureMode] on a wheel.
 ///
 /// The icon here takes the place of the native one, drawn the same way and on the
-/// same spot, so that the change cannot be seen.
+/// same spot, so that the change cannot be seen. Inside the app the same view
+/// opens from the bar fixed at the bottom ([movable] and [slideOut] false).
 class BubbleCaptureView extends StatefulWidget {
   final CaptureController controller;
   final BubbleAnchor anchor;
   final Widget destination;
   final Widget? notice;
+
+  /// Whether the icon can be dragged elsewhere.
+  final bool movable;
+
+  /// Whether the bar comes out from behind the icon, rather than being there already.
+  final bool slideOut;
+
+  /// Opens on the wheel, following this press.
+  final HeldPress? held;
+
+  /// Whether "(Life OS)" in the header opens the app: not when already in it.
+  final bool opensApp;
 
   const BubbleCaptureView({
     super.key,
@@ -38,6 +69,10 @@ class BubbleCaptureView extends StatefulWidget {
     required this.anchor,
     required this.destination,
     this.notice,
+    this.movable = true,
+    this.slideOut = true,
+    this.held,
+    this.opensApp = true,
   });
 
   @override
@@ -68,6 +103,9 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
 
   /// The bar that has already become a flow.
   int? _storedBar;
+
+  /// Where the flow of an opened entity goes back to.
+  CaptureMode _openedFrom = CaptureMode.capture;
   double _heldFrom = 0;
   bool _turnedWhileHeld = false;
 
@@ -88,6 +126,14 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
         }
       }
       _open.forward();
+      final held = widget.held;
+      if (held != null) {
+        _heldFrom = 0;
+        _turnedWhileHeld = false;
+        _startPicking();
+        held.addListener(_followHeld);
+        _followHeld();
+      }
       // One frame later ours is certainly on screen
       await WidgetsBinding.instance.endOfFrame;
       await _controller.bubbleTaken();
@@ -102,6 +148,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
 
   @override
   void dispose() {
+    widget.held?.removeListener(_followHeld);
     _open.dispose();
     _pick.dispose();
     _flow.dispose();
@@ -124,9 +171,13 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
     await _controller.close();
   }
 
-  /// One step back: from the wheel, then from a mode, then out.
+  /// One step back: from the wheel, from an opened entity, then from a mode, then out.
   void _back() {
-    if (_picking) {
+    if (_controller.opened != null && !_picking) {
+      _controller.leaveFlow();
+      _flow.reverse();
+      _enter(_openedFrom);
+    } else if (_picking) {
       _enter(_mode);
     } else if (_mode != CaptureMode.capture) {
       _enter(CaptureMode.capture);
@@ -183,14 +234,46 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
   /// The wheel follows the finger.
   void _turn(double dy) => _spin.turn(-dy / 60);
 
-  void _addTo(LifeEntity entity) {
-    _enter(CaptureMode.capture);
-    _controller.linkTo(entity);
+  void _heldMoved(double dy) {
+    if (dy.abs() > 12) _turnedWhileHeld = true;
+    _turn(dy - _heldFrom);
+    _heldFrom = dy;
+  }
+
+  /// Held and turned in one gesture: letting go chooses. Otherwise the wheel
+  /// stays, to be turned calmly.
+  void _heldEnded() =>
+      _turnedWhileHeld ? _enter(CaptureMode.values[_spin.front]) : _spin.settle();
+
+  void _followHeld() {
+    final held = widget.held;
+    if (held == null || !mounted) return;
+    if (held.ended) {
+      held.removeListener(_followHeld);
+      _heldEnded();
+    } else {
+      _heldMoved(held.dy);
+    }
+  }
+
+  /// [entity] in the flow, as if just written, to add under it.
+  void _openInFlow(LifeEntity entity) {
+    _openedFrom = _mode;
+    FocusManager.instance.primaryFocus?.unfocus();
+    _controller.openInFlow(entity);
+    _storedBar = _controller.barId;
+    _spin.bringToFront(CaptureMode.capture.index);
+    setState(() {
+      _mode = CaptureMode.capture;
+      _picking = false;
+    });
+    _pick.reverse();
+    _flow.forward();
   }
 
   void _moveBubble(DragUpdateDetails details, MediaQueryData screen, double room) {
     if (_picking) return _turn(details.delta.dy);
-    if (room <= 0 || (_inFlow && _mode == CaptureMode.capture)) return;
+    if (!widget.movable || room <= 0 || (_inFlow && _mode == CaptureMode.capture)) return;
     final measured = _measured;
     final from = measured == null
         ? _height
@@ -271,6 +354,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
             below: docked.dy - insets.top < 220,
             onRight: onRight,
             reveal: Curves.easeOutCubic.transform(open),
+            slide: widget.slideOut ? Curves.easeOutCubic.transform(open) : 1,
             hidden: size.width - left - right + _behindIcon,
           ),
         ),
@@ -313,6 +397,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
     required bool below,
     required bool onRight,
     required double reveal,
+    required double slide,
     required double hidden,
   }) {
     return SeedCaptureFlow(
@@ -328,6 +413,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
       targetGroupId: _controller.groupId,
       host: _controller,
       focusNode: _focusNode,
+      openedEntity: _controller.opened,
       suggestionsBelow: below,
       // Beyond the margin the flow already has
       composerInset: EdgeInsets.only(
@@ -336,6 +422,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
       ),
       onTextSyncedBack: (_) {},
       onOpenEntity: _controller.openEntity,
+      onOpenApp: widget.opensApp ? _controller.openApp : null,
       onStored: () {
         _storedBar = _controller.barId;
         _flow.forward();
@@ -347,7 +434,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
         final sliding = ClipRect(
           clipper: _BesideBubble(onRight: onRight),
           child: Transform.translate(
-            offset: Offset((1 - reveal) * (onRight ? hidden : -hidden), 0),
+            offset: Offset((1 - slide) * (onRight ? hidden : -hidden), 0),
             child: bar,
           ),
         );
@@ -400,7 +487,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
                   child: CaptureModePanel(
                     mode: mode,
                     controller: _controller,
-                    onAddTo: _addTo,
+                    onOpen: _openInFlow,
                   ),
                 ),
               ),
@@ -446,25 +533,18 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
           _turnedWhileHeld = false;
           _startPicking();
         },
-        onLongPressMoveUpdate: (details) {
-          // From the screen, because the icon itself may be moving
-          final dy = details.offsetFromOrigin.dy;
-          if (dy.abs() > 12) _turnedWhileHeld = true;
-          _turn(dy - _heldFrom);
-          _heldFrom = dy;
-        },
-        // Held and turned in one gesture: letting go chooses. Otherwise the wheel
-        // stays, to be turned calmly.
-        onLongPressEnd: (_) =>
-            _turnedWhileHeld ? _enter(CaptureMode.values[_spin.front]) : _spin.settle(),
+        // From the screen, because the icon itself may be moving
+        onLongPressMoveUpdate: (details) => _heldMoved(details.offsetFromOrigin.dy),
+        onLongPressEnd: (_) => _heldEnded(),
         onVerticalDragUpdate: (details) => _moveBubble(details, screen, room),
-        onVerticalDragEnd: (_) => _picking
-            ? _spin.settle()
-            : _controller.moveBubble(widget.anchor.onRight, _height),
-        child: CustomPaint(
-          size: const Size.square(_size),
-          painter: _BubblePainter(ring: color.withOpacity(open)),
-        ),
+        onVerticalDragEnd: (_) {
+          if (_picking) {
+            _spin.settle();
+          } else if (widget.movable) {
+            _controller.moveBubble(widget.anchor.onRight, _height);
+          }
+        },
+        child: InfinityIcon(ring: color.withOpacity(open)),
       ),
     );
   }
@@ -510,7 +590,19 @@ class _BesideBubble extends CustomClipper<Rect> {
   bool shouldReclip(_BesideBubble oldClipper) => oldClipper.onRight != onRight;
 }
 
-/// The same drawing as the native `ic_capture_seed`, plus the border of the bar.
+/// The floating icon: the same drawing as the native `ic_capture_seed`, plus
+/// the border of the bar. Also the end of the bar fixed in the app.
+class InfinityIcon extends StatelessWidget {
+  static const size = _size;
+  final Color ring;
+
+  const InfinityIcon({super.key, required this.ring});
+
+  @override
+  Widget build(BuildContext context) =>
+      CustomPaint(size: const Size.square(_size), painter: _BubblePainter(ring: ring));
+}
+
 class _BubblePainter extends CustomPainter {
   final Color ring;
   const _BubblePainter({required this.ring});

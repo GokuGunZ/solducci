@@ -29,6 +29,7 @@ import 'package:solducci/theme/app_theme.dart';
 import 'package:solducci/widgets/context_switcher.dart';
 import 'package:solducci/widgets/solducci_app_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/project_dashboard_view.dart';
+import 'package:solducci/features/life_os/presentation/widgets/resume_note_card.dart';
 import 'package:solducci/features/life_os/presentation/widgets/project_folder_view.dart';
 import 'package:solducci/features/life_os/presentation/widgets/graph/project_graph_view.dart';
 import 'package:solducci/features/life_os/presentation/widgets/project_discovery_sheet.dart';
@@ -338,6 +339,13 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                               onEntityReturned: () => context.read<EntityVitrineCubit>().load(),
                             ),
                             const SizedBox(height: 22),
+                            if (ResumeNote.readFrom(entity.customMetadata) case final note?) ...[
+                              ResumeNoteCard(
+                                note: note,
+                                onDone: () => context.read<EntityVitrineCubit>().clearResumeNote(),
+                              ),
+                              const SizedBox(height: 18),
+                            ],
 
                             // --- Inline Editable Description / Context ---
                             MentionTextField(
@@ -1249,6 +1257,10 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
         return ProjectDashboardView(
           rootProject: entity,
           mentionSource: _mentionSource(context, entity),
+          resumeNote: switch (ResumeNote.readFrom(entity.customMetadata)) {
+            final note? => ResumeNoteCard(note: note, onDone: cubit.clearResumeNote),
+            null => null,
+          },
           parents: state.parentEntities,
           children: state.childEntities,
           siblings: state.siblingEntities,

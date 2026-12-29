@@ -16,10 +16,18 @@ class SavedCaptures {
 /// Keeps the draft and the unfinished writes on the device, so that they survive
 /// the process. Belongs to one user: anybody else's data is deleted, not shown.
 ///
-/// Only the capture engine writes here; the app only reads and clears.
+/// The bubble's store ([CaptureStore.new]) is written only by the capture
+/// engine; the app only reads and clears it. The app's own bar keeps its
+/// things apart, in [CaptureStore.app].
 class CaptureStore {
-  static const _key = 'life_os_external_capture';
   static const _version = 1;
+
+  final String _key;
+
+  CaptureStore() : _key = 'life_os_external_capture';
+
+  /// For the bar fixed at the bottom of the app.
+  CaptureStore.app() : _key = 'life_os_fixed_capture';
 
   String? _userId;
   CaptureDraft? _draft;

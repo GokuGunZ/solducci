@@ -26,6 +26,31 @@ void main() {
   ];
 
   group('DynamicCaptureBar Unit & Widget Tests', () {
+    testWidgets('Sending from the keyboard keeps the field focused for the next thought', (tester) async {
+      final sent = <String>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DynamicCaptureBar(
+              availableEntities: testEntities,
+              onCapture: sent.add,
+            ),
+          ),
+        ),
+      );
+
+      final input = find.byType(TextField);
+      await tester.showKeyboard(input);
+      await tester.enterText(input, 'Primo pensiero');
+      await tester.testTextInput.receiveAction(TextInputAction.send);
+      await tester.pumpAndSettle();
+
+      expect(sent, ['Primo pensiero']);
+      final field = tester.widget<TextField>(find.byType(TextField));
+      expect(field.focusNode!.hasFocus, isTrue);
+      expect(field.controller!.text, isEmpty);
+    });
+
     testWidgets('Renders single-line compact layout initially', (tester) async {
       await tester.pumpWidget(
         MaterialApp(

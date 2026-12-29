@@ -8,6 +8,7 @@ import 'package:solducci/features/life_os/external_capture/capture_controller.da
 import 'package:solducci/features/life_os/external_capture/capture_destinations.dart';
 import 'package:solducci/features/life_os/external_capture/capture_session.dart';
 import 'package:solducci/features/life_os/external_capture/capture_store.dart';
+import 'package:solducci/features/life_os/external_capture/capture_week.dart';
 import 'package:solducci/features/life_os/presentation/widgets/seed_capture_flow.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -27,6 +28,7 @@ Future<void> runCaptureApp() async {
     destinationRepository: CaptureDestinationRepository(client),
     entityRepository: SupabaseLifeEntityRepository(supabase: client),
     relationRepository: SupabaseEntityRelationRepository(supabase: client),
+    week: SupabaseCaptureWeek(client),
   );
   runApp(CaptureApp(controller: controller));
   await controller.start();
@@ -73,8 +75,8 @@ class CaptureApp extends StatelessWidget {
         key: ValueKey(controller.windowId),
         controller: controller,
         anchor: anchor,
-        destination: _DestinationChip(controller: controller),
-        notice: _buildNotice(),
+        destination: CaptureDestinationChip(controller: controller),
+        notice: captureNotice(controller),
       );
     }
     return SeedCaptureFlow(
@@ -91,46 +93,49 @@ class CaptureApp extends StatelessWidget {
       host: controller,
       onTextSyncedBack: (_) {},
       onOpenEntity: controller.openEntity,
+      onOpenApp: controller.openApp,
       onClose: (_) => controller.close(),
-      destination: _DestinationChip(controller: controller),
-      notice: _buildNotice(),
-    );
-  }
-
-  Widget? _buildNotice() {
-    final failed = controller.failedCount;
-    final text = controller.notice ??
-        (failed == 0
-            ? null
-            : failed == 1
-                ? 'Una modifica a un flusso precedente non è salvata.'
-                : '$failed modifiche a flussi precedenti non sono salvate.');
-    if (text == null) return null;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: const Color(0xFF27272A),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(text, style: const TextStyle(color: Colors.white70, fontSize: 12)),
-          ),
-          if (controller.notice == null)
-            TextButton(
-              onPressed: controller.retryFailed,
-              child: const Text('Riprova', style: TextStyle(fontSize: 12)),
-            ),
-        ],
-      ),
+      destination: CaptureDestinationChip(controller: controller),
+      notice: captureNotice(controller),
     );
   }
 }
 
-class _DestinationChip extends StatelessWidget {
+/// What the bar has to say: a change it made, or earlier flows not stored.
+Widget? captureNotice(CaptureController controller) {
+  final failed = controller.failedCount;
+  final text = controller.notice ??
+      (failed == 0
+          ? null
+          : failed == 1
+              ? 'Una modifica a un flusso precedente non è salvata.'
+              : '$failed modifiche a flussi precedenti non sono salvate.');
+  if (text == null) return null;
+  return Container(
+    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+    decoration: BoxDecoration(
+      color: const Color(0xFF27272A),
+      borderRadius: BorderRadius.circular(12),
+    ),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(text, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+        ),
+        if (controller.notice == null)
+          TextButton(
+            onPressed: controller.retryFailed,
+            child: const Text('Riprova', style: TextStyle(fontSize: 12)),
+          ),
+      ],
+    ),
+  );
+}
+
+/// Where the seed goes; a tap chooses another destination.
+class CaptureDestinationChip extends StatelessWidget {
   final CaptureController controller;
-  const _DestinationChip({required this.controller});
+  const CaptureDestinationChip({super.key, required this.controller});
 
   @override
   Widget build(BuildContext context) {
