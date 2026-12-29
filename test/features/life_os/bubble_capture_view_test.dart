@@ -148,8 +148,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.getRect(container).bottom, lessThanOrEqualTo(500));
     final symbols = tester.getRect(find.byKey(const Key('capture_symbol_bar')));
-    expect(symbols.top, greaterThan(tester.getRect(container).bottom));
-    expect(symbols.bottom, lessThanOrEqualTo(500));
+    expect(symbols, const Rect.fromLTRB(0, 452, 400, 500), reason: 'on the edge of the keyboard');
+    expect(tester.getRect(container).bottom, lessThanOrEqualTo(symbols.top));
     expect(tester.getTopLeft(bubble).dy, tester.getTopLeft(container).dy);
   });
 

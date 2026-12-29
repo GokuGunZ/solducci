@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
-import 'package:solducci/theme/app_theme.dart';
 
 /// Floating suggestion list for '@' mentions in LifeOS capture bar.
 class EntityMentionPicker extends StatelessWidget {
@@ -75,8 +75,8 @@ class EntityMentionPicker extends StatelessWidget {
           separatorBuilder: (_, __) => Divider(height: 1, color: Colors.white.withOpacity(0.06)),
           itemBuilder: (context, index) {
             final entity = filtered[index];
-            final roleIcon = _getRoleIcon(entity.semanticRole);
-            final roleColor = _getRoleColor(entity.semanticRole);
+            final roleIcon = LifeOsRoleStyle.roleIcon(entity.semanticRole);
+            final roleColor = LifeOsRoleStyle.roleColor(entity.semanticRole);
 
             return InkWell(
               onTap: () {
@@ -133,43 +133,5 @@ class EntityMentionPicker extends StatelessWidget {
         ),
       ),
     );
-  }
-
-  IconData _getRoleIcon(SemanticRole role) {
-    switch (role) {
-      case SemanticRole.project:
-        return Icons.folder_open_rounded;
-      case SemanticRole.concept:
-        return Icons.lightbulb_outline_rounded;
-      case SemanticRole.practice:
-        return Icons.repeat_rounded;
-      case SemanticRole.idea:
-        return Icons.auto_awesome_outlined;
-      case SemanticRole.entity:
-        return Icons.category_rounded;
-      case SemanticRole.seed:
-        return Icons.eco_outlined;
-      case SemanticRole.collection:
-        return Icons.folder_special_rounded;
-    }
-  }
-
-  Color _getRoleColor(SemanticRole role) {
-    switch (role) {
-      case SemanticRole.project:
-        return AppTheme.primary;
-      case SemanticRole.concept:
-        return const Color(0xFFF59E0B);
-      case SemanticRole.practice:
-        return const Color(0xFF10B981);
-      case SemanticRole.idea:
-        return const Color(0xFF38BDF8);
-      case SemanticRole.entity:
-        return const Color(0xFFEC4899);
-      case SemanticRole.seed:
-        return const Color(0xFFA1A1AA);
-      case SemanticRole.collection:
-        return const Color(0xFF14B8A6);
-    }
   }
 }

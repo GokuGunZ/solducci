@@ -11,7 +11,6 @@ import 'package:solducci/features/life_os/external_capture/capture_modes.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/capture_kind_grid.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/entity_capture_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/ring_carousel.dart';
-import 'package:solducci/features/life_os/presentation/widgets/dynamic_capture_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/seed_capture_flow.dart';
 
 const _size = 48.0;
@@ -20,9 +19,6 @@ const _margin = 12.0;
 
 /// From the bar to the middle of the icon.
 const _behindIcon = _gap + _size / 2;
-
-/// The symbols of the capture syntax, under the bar.
-const _symbols = DynamicCaptureBar.symbolsRoom;
 
 /// Room the open wheel takes above and below the front mode.
 const _wheelReach = 92.0;
@@ -355,11 +351,9 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
     final top = padding.top;
     final bottom = size.height - padding.bottom;
 
-    // The symbols come with the keyboard: until then the bar opens where the icon is
-    final symbolsRoom = math.min(_symbols, screen.viewInsets.bottom);
     final restY = lerpDouble(
-      _between(docked.dy, top, bottom - _gap - _size - symbolsRoom),
-      bottom - _margin - _size - _symbols,
+      _between(docked.dy, top, bottom - _gap - _size),
+      bottom - _margin - _size,
       isCapture ? Curves.easeInOutCubic.transform(_flow.value) : 0,
     )!;
     final pickY = _between(docked.dy, top + _wheelReach, bottom - _wheelReach - _size);
@@ -449,8 +443,6 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
   }) {
     Widget stage({required Widget header, required Widget bar, Widget? notice}) => _buildStage(
           y: y,
-          // Only seeds have them, but all the bars are in line with the icon
-          symbols: _controller.kind == CaptureKind.seed ? _symbols : 0,
           left: left,
           right: right,
           top: top,
@@ -604,7 +596,6 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
   /// Header, notice and bar, the bar beside the icon and coming out of it.
   Widget _buildStage({
     required double y,
-    required double symbols,
     required double left,
     required double right,
     required double top,
@@ -640,7 +631,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
           left: left,
           right: right,
           top: below ? y : top,
-          height: math.max(_size, below ? bottom - y : y + _size + symbols - top),
+          height: math.max(_size, below ? bottom - y : y + _size - top),
           child: Align(
             alignment: below ? Alignment.topCenter : Alignment.bottomCenter,
             child: SingleChildScrollView(

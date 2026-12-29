@@ -273,8 +273,8 @@ void main() {
           ),
         ),
       ));
-      expect(find.text('1 aperta'), findsOneWidget);
-      expect(find.text('1 fonte'), findsOneWidget);
+      expect(find.textContaining('1 aperta'), findsOneWidget);
+      expect(find.textContaining('1 fonte'), findsOneWidget);
       expect(find.byKey(const Key('meta_chip_decisions')), findsNothing);
       await tester.tap(find.byKey(const Key('meta_chip_sources')));
       expect(opened, MetaEntityKind.sources);

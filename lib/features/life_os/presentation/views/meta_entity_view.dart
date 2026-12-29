@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_symbol.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_cubit.dart';
@@ -295,7 +296,7 @@ class _MetaEntityViewState extends State<MetaEntityView> {
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(kind.symbol, style: TextStyle(color: color, fontWeight: FontWeight.bold)),
+              SymbolBadge(MetaEntityStyle.symbol(kind)),
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
@@ -498,7 +499,7 @@ class _MetaEntityViewState extends State<MetaEntityView> {
         padding: const EdgeInsets.fromLTRB(16, 4, 8, 12),
         child: Row(
           children: [
-            Text(kind.symbol, style: TextStyle(color: color, fontWeight: FontWeight.bold)),
+            SymbolBadge(MetaEntityStyle.symbol(kind)),
             const SizedBox(width: 8),
             Expanded(
               child: TextField(

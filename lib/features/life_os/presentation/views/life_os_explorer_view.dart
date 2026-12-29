@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_symbol.dart';
+import 'package:solducci/features/life_os/presentation/widgets/keyboard_dock.dart';
 import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/features/life_os/data/repositories/task_service_entity_tasks.dart';
 import 'package:solducci/features/life_os/domain/capture/capture_reader.dart';
@@ -553,7 +555,15 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
                       const Icon(Icons.search_rounded, color: Colors.white38, size: 20),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: TextField(
+                        child: DockedSymbols(
+                          focusNode: _searchFocus,
+                          symbols: CaptureSymbols.search,
+                          onInsert: (symbol) {
+                            _searchController.value =
+                                CaptureSymbols.insert(_searchController.value, symbol);
+                            _setSearch(_searchController.text);
+                          },
+                          child: TextField(
                           key: const Key('explorer_search'),
                           controller: _searchController,
                           focusNode: _searchFocus,
@@ -567,6 +577,7 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
                           ),
                           onChanged: _setSearch,
                         ),
+                        ),
                       ),
                       if (_searchQuery.isNotEmpty)
                         GestureDetector(
@@ -578,22 +589,6 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
                         ),
                     ],
                   ),
-                ),
-                ListenableBuilder(
-                  listenable: _searchFocus,
-                  builder: (context, _) => _searchFocus.hasFocus
-                      ? Padding(
-                          padding: const EdgeInsets.only(top: 8),
-                          child: CaptureSymbolBar(
-                            symbols: CaptureSymbols.search,
-                            onInsert: (symbol) {
-                              _searchController.value =
-                                  CaptureSymbols.insert(_searchController.value, symbol);
-                              _setSearch(_searchController.text);
-                            },
-                          ),
-                        )
-                      : const SizedBox.shrink(),
                 ),
                 const SizedBox(height: 10),
 
@@ -854,7 +849,7 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Icon(done ? Icons.check_box_rounded : MetaEntityStyle.icon(kind), color: color, size: 18),
+            SymbolBadge(MetaEntityStyle.symbol(kind), glyph: done ? '[x]' : null),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -862,11 +857,17 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
                 children: [
                   Text(hit.text, style: const TextStyle(color: Colors.white, fontSize: 14)),
                   const SizedBox(height: 3),
-                  Text(
-                    [
-                      hit.owner.title,
-                      if (due != null) 'entro il ${due.day}/${due.month}/${due.year}',
-                    ].join(' · '),
+                  Text.rich(
+                    TextSpan(children: [
+                      TextSpan(text: hit.owner.title),
+                      if (due != null) ...[
+                        const TextSpan(text: ' · '),
+                        TextSpan(
+                          text: 'entro il ${due.day}/${due.month}/${due.year}',
+                          style: TextStyle(color: LifeOsSymbol.date.color),
+                        ),
+                      ],
+                    ]),
                     style: const TextStyle(color: Colors.white38, fontSize: 11.5),
                   ),
                 ],

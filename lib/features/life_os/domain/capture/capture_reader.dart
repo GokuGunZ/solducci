@@ -242,6 +242,9 @@ class CaptureReading extends Equatable {
   /// `%40`: its progress, 0 to 100.
   final int? progress;
 
+  /// The `! ~ %` behind [nature], [posture] and [progress], where written.
+  final List<CaptureToken> values;
+
   /// Every `^date` (see [CaptureDate.onEntity]).
   final List<CaptureDate> dates;
 
@@ -254,6 +257,7 @@ class CaptureReading extends Equatable {
     this.nature,
     this.posture,
     this.progress,
+    this.values = const [],
     this.dates = const [],
   });
 
@@ -289,7 +293,7 @@ class CaptureReading extends Equatable {
 
   @override
   List<Object?> get props =>
-      [title, body, links, collections, tags, nature, posture, progress, dates];
+      [title, body, links, collections, tags, nature, posture, progress, values, dates];
 }
 
 /// Reads the LifeOS capture syntax out of plain text.
@@ -338,6 +342,11 @@ class CaptureReader {
     'collezione': SemanticRole.collection,
     'collection': SemanticRole.collection,
   };
+
+  static SemanticRole? natureOf(String name) => natures[TagResolver.normalize(name)];
+
+  static OperationMode? postureOf(String name) =>
+      TagResolver.modeAliases[TagResolver.normalize(name)];
 
   static final _taskMarker = RegExp(r'^\[([ xX])\][ \t]+');
 
@@ -394,6 +403,7 @@ class CaptureReader {
     final collections = <CaptureCollectionRef>[];
     final tags = <CaptureTag>[];
     final dates = <CaptureDate>[];
+    final values = <CaptureToken>[];
     final body = <CaptureLine>[];
     String? title;
     SemanticRole? nature;
@@ -413,6 +423,14 @@ class CaptureReader {
       final headerTokens = inHeader ? _headerLine(line, lineOffset) : null;
       if (headerTokens != null) {
         for (final token in headerTokens) {
+          if (const {'!', '~', '%'}.contains(token.symbol)) {
+            values.add(CaptureToken(
+              symbol: token.symbol,
+              value: token.value,
+              start: token.start,
+              end: token.end,
+            ));
+          }
           switch (token.symbol) {
             case '@':
               final (modifier, value) = _modifierOf(token);
@@ -449,9 +467,9 @@ class CaptureReader {
             case '#':
               tags.add(_tag(token, CaptureScope.header));
             case '!':
-              nature = natures[TagResolver.normalize(token.value)];
+              nature = natureOf(token.value);
             case '~':
-              posture = TagResolver.modeAliases[TagResolver.normalize(token.value)];
+              posture = postureOf(token.value);
             case '%':
               progress = int.parse(token.value);
             case '^':
@@ -531,6 +549,7 @@ class CaptureReader {
       nature: nature,
       posture: posture,
       progress: progress,
+      values: values,
       dates: dates,
     );
   }
@@ -596,8 +615,8 @@ class CaptureReader {
       ];
 
   static bool _isKnown(_Token token) => switch (token.symbol) {
-        '!' => natures.containsKey(TagResolver.normalize(token.value)),
-        '~' => TagResolver.modeAliases.containsKey(TagResolver.normalize(token.value)),
+        '!' => natureOf(token.value) != null,
+        '~' => postureOf(token.value) != null,
         '%' => _progress(token.value) != null,
         '^' => CaptureDates.isDate(token.value),
         _ => true,
@@ -849,8 +868,8 @@ class CaptureReader {
   static bool _isSpace(String c) => c == ' ' || c == '\t';
 }
 
-/// One symbol of a search, with its value.
-class CaptureToken {
+/// One symbol with its value, where it was written.
+class CaptureToken extends Equatable {
   final String symbol;
   final String value;
   final LinkModifier modifier;
@@ -870,6 +889,9 @@ class CaptureToken {
     required this.start,
     required this.end,
   });
+
+  @override
+  List<Object?> get props => [symbol, value, modifier, tag, quoted, start, end];
 }
 
 class _Token {

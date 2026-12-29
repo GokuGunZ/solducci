@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_symbol.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/theme/app_theme.dart';
 
@@ -242,7 +243,7 @@ class EgoGraphPainter extends CustomPainter {
       case SemanticRole.entity:
         return const Color(0xFFEC4899);
       case SemanticRole.collection:
-        return const Color(0xFF14B8A6);
+        return LifeOsSymbol.collection.color;
     }
   }
 

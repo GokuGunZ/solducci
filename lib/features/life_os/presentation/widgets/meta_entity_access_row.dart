@@ -1,22 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_symbol.dart';
 
-/// Visual tokens of each MetaEntità.
+/// Each MetaEntità looks like the symbol it is written with.
 class MetaEntityStyle {
-  static Color color(MetaEntityKind kind) => switch (kind) {
-        MetaEntityKind.questions => const Color(0xFFF59E0B),
-        MetaEntityKind.decisions => const Color(0xFF8B5CF6),
-        MetaEntityKind.tasks => const Color(0xFF10B981),
-        MetaEntityKind.sources => const Color(0xFF3B82F6),
-      };
+  static LifeOsSymbol symbol(MetaEntityKind kind) => LifeOsSymbol.of(kind.symbol);
 
-  static IconData icon(MetaEntityKind kind) => switch (kind) {
-        MetaEntityKind.questions => Icons.help_outline_rounded,
-        MetaEntityKind.decisions => Icons.gavel_rounded,
-        MetaEntityKind.tasks => Icons.check_box_outlined,
-        MetaEntityKind.sources => Icons.link_rounded,
-      };
+  static Color color(MetaEntityKind kind) => symbol(kind).color;
 
   /// Singular, for "Aggiungi domanda".
   static String singular(MetaEntityKind kind) => switch (kind) {
@@ -58,11 +49,16 @@ class MetaEntityAccessRow extends StatelessWidget {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           for (final kind in visible)
-            _Chip(
+            SymbolChip(
               key: Key('meta_chip_${kind.name}'),
-              kind: kind,
-              label: summary.chipLabel(kind),
-              onTap: () => onOpen(kind),
+              symbol: MetaEntityStyle.symbol(kind),
+              text: '  ${summary.chipLabel(kind)}',
+              fontSize: 12.5,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                onOpen(kind);
+              },
             ),
           PopupMenuButton<MetaEntityKind>(
             key: const Key('meta_add_menu'),
@@ -75,7 +71,7 @@ class MetaEntityAccessRow extends StatelessWidget {
                   value: kind,
                   child: Row(
                     children: [
-                      Icon(MetaEntityStyle.icon(kind), size: 16, color: MetaEntityStyle.color(kind)),
+                      SymbolBadge(MetaEntityStyle.symbol(kind)),
                       const SizedBox(width: 8),
                       Text(
                         'Aggiungi ${MetaEntityStyle.singular(kind)}',
@@ -107,41 +103,6 @@ class MetaEntityAccessRow extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _Chip extends StatelessWidget {
-  final MetaEntityKind kind;
-  final String label;
-  final VoidCallback onTap;
-
-  const _Chip({super.key, required this.kind, required this.label, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    final color = MetaEntityStyle.color(kind);
-    return GestureDetector(
-      onTap: () {
-        HapticFeedback.selectionClick();
-        onTap();
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: color.withValues(alpha: 0.12),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: color.withValues(alpha: 0.35)),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(kind.symbol, style: TextStyle(color: color, fontWeight: FontWeight.bold, fontSize: 12)),
-            const SizedBox(width: 6),
-            Text(label, style: const TextStyle(color: Colors.white, fontSize: 12.5)),
-          ],
-        ),
       ),
     );
   }

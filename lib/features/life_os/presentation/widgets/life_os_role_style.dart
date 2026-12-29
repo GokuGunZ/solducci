@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_symbol.dart';
 
 /// Centralized visual tokens (color, icon, localized label) for [SemanticRole] and [OperationMode].
 class LifeOsRoleStyle {
@@ -18,7 +19,7 @@ class LifeOsRoleStyle {
       case SemanticRole.seed:
         return const Color(0xFF10B981); // Emerald
       case SemanticRole.collection:
-        return const Color(0xFF14B8A6); // Teal
+        return LifeOsSymbol.collection.color; // Cyan
     }
   }
 

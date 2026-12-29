@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_symbol.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
@@ -27,7 +28,7 @@ class EntityMembershipPanel extends StatelessWidget {
     this.onEntityReturned,
   });
 
-  static const _accent = Color(0xFF14B8A6);
+  static final _accent = LifeOsSymbol.collection.color;
 
   @override
   Widget build(BuildContext context) {
@@ -50,7 +51,7 @@ class EntityMembershipPanel extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.folder_special_rounded, size: 15, color: _accent),
+              Icon(Icons.folder_special_rounded, size: 15, color: _accent),
               const SizedBox(width: 6),
               Text(
                 title,
@@ -63,7 +64,7 @@ class EntityMembershipPanel extends StatelessWidget {
               ),
               if (items.isNotEmpty) ...[
                 const SizedBox(width: 6),
-                Text('${items.length}', style: const TextStyle(color: _accent, fontSize: 11)),
+                Text('${items.length}', style: TextStyle(color: _accent, fontSize: 11)),
               ],
               const Spacer(),
               if (action != null)
@@ -75,7 +76,7 @@ class EntityMembershipPanel extends StatelessWidget {
                   },
                   child: Text(
                     isCollection ? '+ Aggiungi' : (items.isEmpty ? '+ Cataloga' : '+ Altra'),
-                    style: const TextStyle(color: _accent, fontSize: 11, fontWeight: FontWeight.bold),
+                    style: TextStyle(color: _accent, fontSize: 11, fontWeight: FontWeight.bold),
                   ),
                 ),
             ],
@@ -266,7 +267,7 @@ class _EntityPickerSheetState extends State<_EntityPickerSheet> {
                   if (widget.allowCreate && q.isNotEmpty && !exact)
                     ListTile(
                       key: const Key('entity_picker_create'),
-                      leading: const Icon(Icons.create_new_folder_rounded, color: Color(0xFF14B8A6)),
+                      leading: Icon(Icons.create_new_folder_rounded, color: LifeOsSymbol.collection.color),
                       title: Text(
                         'Nuova collezione "${_query.trim()}"',
                         style: const TextStyle(color: Colors.white),

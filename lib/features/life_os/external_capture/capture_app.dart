@@ -12,6 +12,7 @@ import 'package:solducci/features/life_os/external_capture/capture_destinations.
 import 'package:solducci/features/life_os/external_capture/capture_session.dart';
 import 'package:solducci/features/life_os/external_capture/capture_store.dart';
 import 'package:solducci/features/life_os/external_capture/capture_week.dart';
+import 'package:solducci/features/life_os/presentation/widgets/keyboard_dock.dart';
 import 'package:solducci/features/life_os/presentation/widgets/seed_capture_flow.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -56,6 +57,7 @@ class CaptureApp extends StatelessWidget {
       ],
       supportedLocales: const [Locale('it', 'IT'), Locale('en', 'US')],
       locale: const Locale('it', 'IT'),
+      builder: (context, child) => KeyboardDock(child: child!),
       home: Scaffold(
         backgroundColor: Colors.transparent,
         // Keeps confirmations above the keyboard, which is almost always open here

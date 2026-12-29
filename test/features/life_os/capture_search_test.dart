@@ -8,6 +8,7 @@ import 'package:solducci/features/life_os/domain/capture/capture_search.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/presentation/views/life_os_explorer_view.dart';
+import 'package:solducci/features/life_os/presentation/widgets/keyboard_dock.dart';
 
 import 'support/in_memory_repos.dart';
 
@@ -285,7 +286,10 @@ void main() {
         ),
       ]);
       addTearDown(router.dispose);
-      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
+      await tester.pumpWidget(MaterialApp.router(
+        routerConfig: router,
+        builder: (context, child) => KeyboardDock(child: child!),
+      ));
       await tester.pumpAndSettle();
     }
 
@@ -366,7 +370,12 @@ void main() {
     testWidgets('the symbol bar writes filters', (tester) async {
       await pump(tester);
       await tester.tap(find.byKey(const Key('explorer_search')));
+      tester.view.viewInsets = const FakeViewPadding(bottom: 600);
+      addTearDown(tester.view.reset);
       await tester.pumpAndSettle();
+      expect(tester.getRect(find.byKey(const Key('capture_symbol_bar'))).bottom,
+          (tester.view.physicalSize.height - 600) / tester.view.devicePixelRatio,
+          reason: 'on the keyboard, not under the search field');
       await tester.tap(find.byKey(const Key('capture_symbol_?')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('search_hit_q0')), findsOneWidget);

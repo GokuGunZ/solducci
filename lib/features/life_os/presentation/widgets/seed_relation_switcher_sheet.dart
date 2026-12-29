@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_symbol.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/theme/app_theme.dart';
 
@@ -82,13 +83,13 @@ class _SeedRelationSwitcherSheetState extends State<SeedRelationSwitcherSheet> {
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
                   color: isChild
-                      ? const Color(0xFF8B5CF6).withOpacity(0.2)
+                      ? LifeOsSymbol.link.color.withOpacity(0.2)
                       : Colors.white.withOpacity(0.08),
                   borderRadius: BorderRadius.circular(10),
                 ),
                 child: Icon(
                   isChild ? Icons.subdirectory_arrow_right_rounded : Icons.link_rounded,
-                  color: isChild ? const Color(0xFF8B5CF6) : Colors.white70,
+                  color: isChild ? LifeOsSymbol.link.color : Colors.white70,
                   size: 20,
                 ),
               ),
@@ -157,14 +158,14 @@ class _SeedRelationSwitcherSheetState extends State<SeedRelationSwitcherSheet> {
                   child: Container(
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                     decoration: BoxDecoration(
-                      color: isChild ? const Color(0xFF8B5CF6).withOpacity(0.12) : Colors.transparent,
+                      color: isChild ? LifeOsSymbol.link.color.withOpacity(0.12) : Colors.transparent,
                       borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
                     ),
                     child: Row(
                       children: [
                         Icon(
                           Icons.subdirectory_arrow_right_rounded,
-                          color: isChild ? const Color(0xFF8B5CF6) : Colors.white38,
+                          color: isChild ? LifeOsSymbol.link.color : Colors.white38,
                           size: 18,
                         ),
                         const SizedBox(width: 10),
@@ -194,7 +195,7 @@ class _SeedRelationSwitcherSheetState extends State<SeedRelationSwitcherSheet> {
                         Radio<RelationType>(
                           value: RelationType.partOf,
                           groupValue: _currentType,
-                          activeColor: const Color(0xFF8B5CF6),
+                          activeColor: LifeOsSymbol.link.color,
                           onChanged: (val) {
                             if (val != null) setState(() => _currentType = val);
                           },
@@ -252,7 +253,7 @@ class _SeedRelationSwitcherSheetState extends State<SeedRelationSwitcherSheet> {
                         Radio<RelationType>(
                           value: RelationType.relatesTo,
                           groupValue: _currentType,
-                          activeColor: const Color(0xFF8B5CF6),
+                          activeColor: LifeOsSymbol.link.color,
                           onChanged: (val) {
                             if (val != null) setState(() => _currentType = val);
                           },
@@ -287,7 +288,7 @@ class _SeedRelationSwitcherSheetState extends State<SeedRelationSwitcherSheet> {
                   Navigator.of(context).pop(SeedRelationSwitcherResult.update(widget.mention.copyWith(relationType: _currentType)));
                 },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: const Color(0xFF8B5CF6),
+                  backgroundColor: LifeOsSymbol.link.color,
                   foregroundColor: Colors.white,
                   padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

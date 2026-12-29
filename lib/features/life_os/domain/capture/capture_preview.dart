@@ -6,13 +6,33 @@ import 'package:solducci/features/life_os/domain/models/models.dart';
 /// A symbol recognised in the text, shown as a chip while writing. Undoing
 /// it writes `\` at [offset], which turns the symbol back into text.
 class CaptureMark extends Equatable {
-  final String label;
+  /// The symbol it is about: `@`, `?`, `[ ]`...
+  final String symbol;
+
+  /// What was written with it.
+  final String text;
   final int offset;
 
-  const CaptureMark(this.label, this.offset);
+  /// The symbol with its modifier (`@~`, `[x]`), when it has one.
+  final String written;
+
+  /// The value of `!` and `~`.
+  final SemanticRole? nature;
+  final OperationMode? posture;
+
+  const CaptureMark(
+    this.symbol,
+    this.text,
+    this.offset, {
+    String? written,
+    this.nature,
+    this.posture,
+  }) : written = written ?? symbol;
+
+  String get label => '$written$text';
 
   @override
-  List<Object?> get props => [label, offset];
+  List<Object?> get props => [symbol, text, offset, written, nature, posture];
 
   @override
   String toString() => 'CaptureMark($label @$offset)';
@@ -43,20 +63,38 @@ class CapturePreview {
     final marks = <CaptureMark>[
       for (final l in reading.links)
         CaptureMark(
-          switch (l.modifier) {
-            LinkModifier.weak => '@~${l.name}',
-            LinkModifier.blocker => '@!${l.name}',
-            LinkModifier.none => '@${l.name}',
-          },
+          '@',
+          l.name,
           l.start,
+          written: switch (l.modifier) {
+            LinkModifier.weak => '@~',
+            LinkModifier.blocker => '@!',
+            LinkModifier.none => null,
+          },
         ),
       for (final c in reading.collections)
-        if (!reading.links.any((l) => l.start == c.start)) CaptureMark('<${c.name}', c.start),
-      for (final t in reading.tags) CaptureMark('#${t.raw}', t.start),
-      for (final d in reading.dates) CaptureMark('^${d.raw}', d.start),
+        if (!reading.links.any((l) => l.start == c.start)) CaptureMark('<', c.name, c.start),
+      for (final t in reading.tags) CaptureMark('#', t.raw, t.start),
+      for (final v in reading.values)
+        CaptureMark(
+          v.symbol,
+          v.value,
+          v.start,
+          nature: v.symbol == '!' ? CaptureReader.natureOf(v.value) : null,
+          posture: v.symbol == '~' ? CaptureReader.postureOf(v.value) : null,
+        ),
+      for (final d in reading.dates) CaptureMark('^', d.raw, d.start),
       for (final line in reading.body)
         if (line.kind != CaptureLineKind.text && line.start >= 0)
-          CaptureMark('${_lineSymbol(line.kind)} ${_short(line.text)}', line.start),
+          CaptureMark(
+            line.kind.isTask ? '[ ]' : _lineSymbol(line.kind),
+            // An expense keeps its symbol in the text
+            line.kind == CaptureLineKind.expense
+                ? _short(line.text.substring(1))
+                : ' ${_short(line.text)}',
+            line.start,
+            written: _lineSymbol(line.kind),
+          ),
     ];
     marks.sort((a, b) => a.offset.compareTo(b.offset));
     return marks;
