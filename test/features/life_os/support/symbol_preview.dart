@@ -9,6 +9,7 @@ import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/presentation/widgets/capture_symbol_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/dynamic_capture_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/keyboard_dock.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_guide.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_symbol.dart';
 import 'package:solducci/features/life_os/presentation/widgets/meta_entity_access_row.dart';
 import 'package:solducci/theme/app_theme.dart';
@@ -84,6 +85,21 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     await save(tester, 'simboli_barra');
     await press.cancel();
+  });
+
+  testWidgets('guide', (tester) async {
+    await show(
+      tester,
+      const Size(412, 3600),
+      Scaffold(
+        backgroundColor: const Color(0xFF09090B),
+        body: SingleChildScrollView(child: LifeOsGuide(now: DateTime(2026, 12, 29))),
+      ),
+    );
+    // As tall as the guide, to have it whole
+    final height = tester.getSize(find.byType(LifeOsGuide)).height;
+    tester.view.physicalSize = Size(412, height) * 2;
+    await save(tester, 'guida');
   });
 
   testWidgets('every symbol', (tester) async {

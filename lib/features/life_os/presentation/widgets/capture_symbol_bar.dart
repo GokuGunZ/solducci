@@ -13,12 +13,15 @@ import 'package:solducci/features/life_os/presentation/widgets/life_os_symbol.da
 /// One symbol of the bar above the keyboard.
 class CaptureSymbol {
   final String symbol;
-  final String help;
+  final String? _help;
+
+  /// What it does here; by default, in a capture.
+  String get help => _help ?? LifeOsSymbol.of(symbol).does;
 
   /// Written at the start of the line rather than at the cursor.
   final bool atLineStart;
 
-  const CaptureSymbol(this.symbol, this.help, {this.atLineStart = false});
+  const CaptureSymbol(this.symbol, {String? help, this.atLineStart = false}) : _help = help;
 }
 
 /// Edits of the capture text made by the symbol bar and the chips. Pure.
@@ -26,29 +29,29 @@ class CaptureSymbols {
   const CaptureSymbols._();
 
   static const all = [
-    CaptureSymbol('@', 'Collegamento. In testa: dentro a (figlio di). @~ semplice, @! blocca'),
-    CaptureSymbol('#', 'Proprietà o etichetta: #Importante, #Priorità:Alta, #InCorso'),
-    CaptureSymbol('<', 'Collezione casa, in testa: <Moduli'),
-    CaptureSymbol('!', 'Natura, in testa: !idea, !progetto'),
-    CaptureSymbol('~', 'Postura, in testa: ~esplorazione, ~esecuzione'),
-    CaptureSymbol('?', 'Domanda aperta, a inizio riga', atLineStart: true),
-    CaptureSymbol('=', 'Decisione, a inizio riga: il testo è la motivazione', atLineStart: true),
-    CaptureSymbol('[ ]', 'Task, a inizio riga', atLineStart: true),
-    CaptureSymbol('^', 'Data: ^domani, ^ven, ^+3g, ^2027-01'),
+    CaptureSymbol('@'),
+    CaptureSymbol('#'),
+    CaptureSymbol('<'),
+    CaptureSymbol('!'),
+    CaptureSymbol('~'),
+    CaptureSymbol('?', atLineStart: true),
+    CaptureSymbol('=', atLineStart: true),
+    CaptureSymbol('[ ]', atLineStart: true),
+    CaptureSymbol('^'),
   ];
 
   /// The same symbols in a search, where they filter.
   static const search = [
-    CaptureSymbol('@', 'Dentro a: @Solducci. @~ collegati, @! bloccati da'),
-    CaptureSymbol('<', 'Membri di una collezione: <Moduli'),
-    CaptureSymbol('#', 'Stato, proprietà o etichetta: #InCorso, #Priorità:Alta'),
-    CaptureSymbol('!', 'Natura: !idea, !progetto'),
-    CaptureSymbol('~', 'Postura: ~esplorazione, ~esecuzione'),
-    CaptureSymbol('?', 'Domande aperte'),
-    CaptureSymbol('=', 'Decisioni'),
-    CaptureSymbol('[ ]', 'Task da fare; [x] quelli fatti'),
-    CaptureSymbol('"', 'Fonti; "due parole" cerca il testo esatto'),
-    CaptureSymbol('^', 'Scadenza entro: ^ven, ^2027-01'),
+    CaptureSymbol('@', help: 'Dentro a: @Solducci. @~ collegati, @! bloccati da'),
+    CaptureSymbol('<', help: 'Membri di una collezione: <Moduli'),
+    CaptureSymbol('#', help: 'Stato, proprietà o etichetta: #InCorso, #Priorità:Alta'),
+    CaptureSymbol('!', help: 'Natura: !idea, !progetto'),
+    CaptureSymbol('~', help: 'Postura: ~esplorazione, ~esecuzione'),
+    CaptureSymbol('?', help: 'Domande aperte'),
+    CaptureSymbol('=', help: 'Decisioni'),
+    CaptureSymbol('[ ]', help: 'Task da fare; [x] quelli fatti'),
+    CaptureSymbol('"', help: 'Fonti; "due parole" cerca il testo esatto'),
+    CaptureSymbol('^', help: 'Scadenza entro: ^ven, ^2027-01'),
   ];
 
   /// [value] with [symbol] written: at the cursor (after a space when needed)
@@ -81,6 +84,22 @@ class CaptureSymbols {
     return TextEditingValue(
       text: updated,
       selection: TextSelection.collapsed(offset: cursor + insert.length),
+    );
+  }
+
+  /// [value] with a new line at the cursor, in place of what is selected. It
+  /// starts as deep as the line it leaves, to go on with children and sub-tasks.
+  static TextEditingValue newLine(TextEditingValue value) {
+    final text = value.text;
+    final selection = value.selection;
+    final start = selection.isValid ? selection.start.clamp(0, text.length) : text.length;
+    final end = selection.isValid ? selection.end.clamp(0, text.length) : text.length;
+    final before = text.substring(0, start);
+    final line = before.substring(before.lastIndexOf('\n') + 1);
+    final insert = '\n${RegExp(r'^[ \t]*').stringMatch(line)!}';
+    return TextEditingValue(
+      text: text.replaceRange(start, end, insert),
+      selection: TextSelection.collapsed(offset: start + insert.length),
     );
   }
 
@@ -140,9 +159,21 @@ class CaptureSymbolBar extends StatelessWidget {
 
   final List<CaptureSymbol> symbols;
 
+  /// Starts a new line. Without it there is no key for it, as in a search.
+  final VoidCallback? onNewLine;
+
+  /// Opens the guide. Here only where there is no room for it above the bar.
+  final VoidCallback? onGuide;
+
   static const height = 48.0;
 
-  const CaptureSymbolBar({super.key, required this.onInsert, this.symbols = CaptureSymbols.all});
+  const CaptureSymbolBar({
+    super.key,
+    required this.onInsert,
+    this.symbols = CaptureSymbols.all,
+    this.onNewLine,
+    this.onGuide,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -154,32 +185,83 @@ class CaptureSymbolBar extends StatelessWidget {
       child: SizedBox(
         height: height,
         width: double.infinity,
-        child: LayoutBuilder(
-          builder: (context, constraints) => SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            padding: EdgeInsets.only(left: sides.left + 5, right: sides.right + 5),
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                minWidth: math.max(0, constraints.maxWidth - sides.horizontal - 10),
-              ),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  for (final s in symbols)
-                    Tooltip(
-                      message: s.help,
-                      triggerMode: TooltipTriggerMode.longPress,
-                      child: _SymbolKey(
-                        key: Key('capture_symbol_${s.symbol}'),
-                        symbol: LifeOsSymbol.of(s.symbol),
-                        onTap: () => onInsert(s),
-                      ),
+        child: Row(
+          children: [
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) => SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  padding: EdgeInsets.only(left: sides.left + 5, right: 5),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minWidth: math.max(0, constraints.maxWidth - sides.left - 10),
                     ),
-                ],
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        for (final s in symbols)
+                          Tooltip(
+                            message: s.help,
+                            triggerMode: TooltipTriggerMode.longPress,
+                            child: _SymbolKey(
+                              key: Key('capture_symbol_${s.symbol}'),
+                              symbol: LifeOsSymbol.of(s.symbol),
+                              onTap: () => onInsert(s),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
               ),
             ),
-          ),
+            // Always there, however the symbols are scrolled
+            if (onGuide != null)
+              _FixedKey(
+                key: const Key('capture_guide'),
+                icon: Icons.info_outline_rounded,
+                label: 'Guida ai simboli',
+                onTap: onGuide!,
+              ),
+            if (onNewLine != null)
+              _FixedKey(
+                key: const Key('capture_new_line'),
+                icon: Icons.keyboard_return_rounded,
+                label: 'A capo',
+                onTap: onNewLine!,
+              ),
+            SizedBox(width: sides.right),
+          ],
         ),
+      ),
+    );
+  }
+}
+
+class _FixedKey extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _FixedKey({super.key, required this.icon, required this.label, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: const BoxDecoration(
+        border: Border(left: BorderSide(color: Colors.white12)),
+      ),
+      child: IconButton(
+        icon: Icon(icon, size: 21, color: Colors.white),
+        tooltip: label,
+        constraints: const BoxConstraints.tightFor(
+          width: CaptureSymbolBar.height,
+          height: CaptureSymbolBar.height,
+        ),
+        onPressed: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
       ),
     );
   }
@@ -222,9 +304,9 @@ class _SymbolKeyState extends State<_SymbolKey> {
           padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 7),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 90),
-            constraints: const BoxConstraints(minWidth: 36),
+            constraints: const BoxConstraints(minWidth: 32),
             alignment: Alignment.center,
-            padding: const EdgeInsets.symmetric(horizontal: 7),
+            padding: const EdgeInsets.symmetric(horizontal: 5),
             decoration: symbol.neon(strong: _pressed),
             child: Text(
               symbol.glyph,

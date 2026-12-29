@@ -376,6 +376,7 @@ void main() {
       expect(tester.getRect(find.byKey(const Key('capture_symbol_bar'))).bottom,
           (tester.view.physicalSize.height - 600) / tester.view.devicePixelRatio,
           reason: 'on the keyboard, not under the search field');
+      expect(find.byKey(const Key('capture_new_line')), findsNothing);
       await tester.tap(find.byKey(const Key('capture_symbol_?')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('search_hit_q0')), findsOneWidget);

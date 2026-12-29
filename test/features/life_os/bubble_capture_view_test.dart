@@ -10,6 +10,7 @@ import 'package:solducci/features/life_os/external_capture/capture_session.dart'
 import 'package:solducci/features/life_os/external_capture/capture_store.dart';
 import 'package:solducci/features/life_os/external_capture/capture_week.dart';
 import 'package:solducci/features/life_os/presentation/widgets/dynamic_capture_bar.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_guide.dart';
 
 import 'external_capture_fakes.dart';
 import 'seed_capture_fakes.dart';
@@ -152,6 +153,45 @@ void main() {
     expect(tester.getRect(container).bottom, lessThanOrEqualTo(symbols.top));
     expect(tester.getTopLeft(bubble).dy, tester.getTopLeft(container).dy);
   });
+
+  for (final width in [400.0, 720.0]) {
+    for (final (x, y) in [(width - 48, 700.0), (0.0, 700.0), (width - 48, 60.0)]) {
+      testWidgets('the guide covers nothing and gives the text back ($width wide, icon at $x, $y)',
+          (tester) async {
+        await open(tester, x: x, y: y, width: width);
+        tester.view.viewInsets = const FakeViewPadding(bottom: 600);
+        await tester.pumpAndSettle();
+        final guide = find.byKey(const Key('capture_guide'));
+        final field = find.descendant(of: container, matching: find.byType(TextField));
+        for (final text in ['', 'Viaggio\n?Dove\n[ ] Voli', List.filled(30, 'riga').join('\n')]) {
+          tester.widget<TextField>(field).controller!.text = text;
+          await tester.pumpAndSettle();
+          final area = tester.getRect(guide);
+          expect(area.size, const Size(48, 48));
+          expect(tester.getRect(container).overlaps(area), isFalse);
+          expect(tester.getRect(bubble).overlaps(area), isFalse);
+          final feedback = find.byKey(const Key('capture_feedback'));
+          if (y > 600 && feedback.evaluate().isNotEmpty) {
+            expect(tester.getRect(feedback).overlaps(area), isFalse);
+          }
+        }
+
+        tester.widget<TextField>(field).controller!.text = 'Viaggio';
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('capture_new_line')));
+        await tester.pumpAndSettle();
+        await tester.tap(guide);
+        await tester.pumpAndSettle();
+        expect(find.byType(LifeOsGuide), findsOneWidget);
+        await tester.tap(find.byKey(const Key('life_os_guide_close')));
+        await tester.pumpAndSettle();
+        expect(find.byType(LifeOsGuide), findsNothing);
+        expect(tester.widget<TextField>(field).controller!.text, 'Viaggio\n');
+        expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+        expect(native.calls, isNot(contains('close')));
+      });
+    }
+  }
 
   testWidgets('dragging the icon moves the bar too, and is remembered', (tester) async {
     await open(tester);

@@ -74,3 +74,12 @@ Come deve apparire: `images/simboli_barra.png` e `images/simboli_tutti.png`.
 - [ ] Toccare ogni simbolo: il tasto si accende del suo colore e la chip sopra il campo ha lo stesso simbolo, colore e alone.
 - [ ] Nella vetrina di "Ricerca veloce" e nella ricerca di `?`, `=` e `[ ]`: gli stessi colori.
 - [ ] Le collezioni ora sono ciano ovunque (prima erano di un verde quasi uguale a quello dei task).
+
+## Quarta prova, a capo e guida (5 min)
+Come deve apparire: `images/simboli_barra.png` e `images/guida.png`.
+- [ ] Centro LifeOS, bolla e barra fissa in basso: a destra nella barra dei simboli c'è ↵, fermo anche scorrendo i simboli. Nella ricerca dell'Esploratore non c'è.
+- [ ] ↵ a metà di una parola va a capo lì, con la tastiera ancora aperta. Su una riga rientrata, la nuova riga parte con lo stesso rientro. Poi si continua a scrivere normalmente.
+- [ ] Con più righe, Invio salva ancora.
+- [ ] La bolla (i) è a destra sopra la barra. Non copre campo, chip, invio o icona della bolla, a telefono aperto e chiuso, con l'icona in alto e in basso. Su uno schermo molto basso diventa un tasto della barra.
+- [ ] Scrivere due righe, mettere il cursore a metà, aprire la guida e chiuderla con la X e poi con Indietro: tornano testo, cursore e tastiera. **Da guardare nella bolla sopra un'altra app**: Indietro deve chiudere solo la guida.
+- [ ] Scorrere la guida: si legge bene anche a telefono chiuso.

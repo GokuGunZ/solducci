@@ -413,10 +413,22 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
     _labelAnimController.reverse();
   }
 
-  void _insertSymbol(CaptureSymbol symbol) {
+  void _insertSymbol(CaptureSymbol symbol) =>
+      _edit((value) => CaptureSymbols.insert(value, symbol));
+
+  /// An edit made by a key of ours: the field follows it as it does typing.
+  void _edit(TextEditingValue Function(TextEditingValue value) change) {
     if (_isBusy) return;
-    _controller.value = CaptureSymbols.insert(_controller.value, symbol);
+    _controller.value = change(_controller.value);
     if (!_focusNode.hasFocus) _focusNode.requestFocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final field = _fieldKey.currentState;
+      if (field is! TextSelectionGestureDetectorBuilderDelegate) return;
+      (field as TextSelectionGestureDetectorBuilderDelegate)
+          .editableTextKey
+          .currentState
+          ?.bringIntoView(_controller.selection.extent);
+    });
   }
 
   Future<void> _handleLongPress() async {
@@ -573,6 +585,7 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
       focusNode: _focusNode,
       symbols: CaptureSymbols.all,
       onInsert: _insertSymbol,
+      onNewLine: () => _edit(CaptureSymbols.newLine),
       child: bar,
     );
   }

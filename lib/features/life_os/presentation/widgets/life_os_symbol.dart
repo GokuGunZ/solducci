@@ -1,28 +1,63 @@
 import 'package:flutter/material.dart';
 
 /// The identity of each symbol of the capture syntax: the only place where its
-/// color, icon and name are written. The keys above the keyboard, the chips
+/// color, icon, name and meaning are written. The keys above the keyboard, the chips
 /// while writing, the vitrine, the blocks and the search all read it from here.
 enum LifeOsSymbol {
-  link('@', 'Collegamento', Icons.alternate_email_rounded, Color(0xFF818CF8)),
-  collection('<', 'Collezione', Icons.folder_special_rounded, Color(0xFF22D3EE)),
-  property('#', 'Proprietà', Icons.tag_rounded, Color(0xFFA3E635)),
-  nature('!', 'Natura', Icons.category_rounded, Color(0xFFEC4899)),
-  posture('~', 'Postura', Icons.explore_outlined, Color(0xFFE879F9)),
-  question('?', 'Domanda', Icons.help_outline_rounded, Color(0xFFF59E0B)),
-  decision('=', 'Decisione', Icons.gavel_rounded, Color(0xFF8B5CF6)),
-  task('[ ]', 'Task', Icons.check_box_outlined, Color(0xFF10B981)),
-  date('^', 'Data', Icons.event_rounded, Color(0xFFF87171)),
-  source('"', 'Fonte', Icons.format_quote_rounded, Color(0xFF3B82F6)),
-  expense(r'$', 'Spesa', Icons.payments_outlined, Color(0xFFFDE047)),
-  progress('%', 'Avanzamento', Icons.percent_rounded, Color(0xFF94A3B8));
+  link('@', 'Collegamento', Icons.alternate_email_rounded, Color(0xFF818CF8),
+      does: 'Mette dentro a un\'altra entità, se scritto in testa. Nel testo collega soltanto, '
+          'come @~Nome. @!Nome dice che ti blocca.',
+      example: '@Solducci'),
+  collection('<', 'Collezione', Icons.folder_special_rounded, Color(0xFF22D3EE),
+      does: 'Cataloga in una collezione che hai già. Si scrive in testa.', example: '<Moduli'),
+  property('#', 'Proprietà', Icons.tag_rounded, Color(0xFFA3E635),
+      does: 'Stato, priorità, proprietà con un valore. Ogni altra parola è un\'etichetta.',
+      example: '#InCorso #Urgente #Budget:200'),
+  nature('!', 'Natura', Icons.category_rounded, Color(0xFFEC4899),
+      does: 'Dice che cos\'è: idea, progetto, pratica, concetto, entità o collezione. '
+          'Si scrive in testa.',
+      example: '!progetto'),
+  posture('~', 'Postura', Icons.explore_outlined, Color(0xFFE879F9),
+      does: 'Dice come la affronti: esplorazione, esecuzione, pratica o riflessione. '
+          'Si scrive in testa.',
+      example: '~esecuzione'),
+  question('?', 'Domanda', Icons.help_outline_rounded, Color(0xFFF59E0B),
+      does: 'Una domanda aperta, a inizio riga.', example: '?Quando partiamo'),
+  decision('=', 'Decisione', Icons.gavel_rounded, Color(0xFF8B5CF6),
+      does: 'Una decisione presa, a inizio riga. Rientrato sotto, il perché.',
+      example: '=Andiamo in traghetto'),
+  task('[ ]', 'Task', Icons.check_box_outlined, Color(0xFF10B981),
+      does: 'Una cosa da fare, a inizio riga. Con [x] è già fatta.', example: '[ ] Prenotare ^ven'),
+  date('^', 'Data', Icons.event_rounded, Color(0xFFF87171),
+      does: 'Una scadenza: del seme se sta in testa o nel titolo, del task se sta nella sua riga. '
+          'Anche ^ven, ^+3g, ^15/01, ^2027-01.',
+      example: '^domani'),
+  source('"', 'Fonte', Icons.format_quote_rounded, Color(0xFF3B82F6),
+      does: 'Un libro, una frase, un riferimento, a inizio riga. Un link da solo è già una fonte.',
+      example: '"Il viaggiatore incantato"'),
+  expense(r'$', 'Spesa', Icons.payments_outlined, Color(0xFFFDE047),
+      does: 'Un importo, a inizio riga. Per ora resta una nota: non crea una spesa.',
+      example: r'$20 cena'),
+  progress('%', 'Avanzamento', Icons.percent_rounded, Color(0xFF94A3B8),
+      does: 'A che punto è, da 0 a 100. Si scrive in testa.', example: '%40');
 
   final String glyph;
   final String label;
   final IconData icon;
   final Color color;
 
-  const LifeOsSymbol(this.glyph, this.label, this.icon, this.color);
+  /// What writing it does, for the keys and the guide.
+  final String does;
+  final String example;
+
+  const LifeOsSymbol(
+    this.glyph,
+    this.label,
+    this.icon,
+    this.color, {
+    required this.does,
+    required this.example,
+  });
 
   /// The symbol written as [glyph]; `[x]` is a task too.
   static LifeOsSymbol of(String glyph) => glyph == '[x]'

@@ -226,6 +226,23 @@ void main() {
     expect(native.calls, contains('openEntity'));
   });
 
+  testWidgets('a long text stays above the keyboard, the cursor in sight', (tester) async {
+    await show(tester);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 900);
+    addTearDown(tester.view.resetViewInsets);
+    await type(tester, List.filled(30, 'riga').join('\n'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('capture_new_line')));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final field = tester.state<EditableTextState>(find.byType(EditableText));
+    final cursor = field.renderEditable.localToGlobal(field.renderEditable
+        .getLocalRectForCaret(field.textEditingValue.selection.extent)
+        .bottomCenter);
+    expect(cursor.dy,
+        lessThanOrEqualTo(tester.getRect(find.byKey(const Key('capture_symbol_bar'))).top));
+  });
+
   testWidgets('nobody signed in: no bar, only the way to the app', (tester) async {
     signedInUser = null;
     await show(tester);

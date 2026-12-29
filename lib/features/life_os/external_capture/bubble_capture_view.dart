@@ -632,14 +632,18 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
           right: right,
           top: below ? y : top,
           height: math.max(_size, below ? bottom - y : y + _size - top),
-          child: Align(
-            alignment: below ? Alignment.topCenter : Alignment.bottomCenter,
-            child: SingleChildScrollView(
-              reverse: !below,
-              clipBehavior: Clip.none,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: below ? [sliding, ...extras.reversed] : [...extras, sliding],
+          // What does not fit scrolls, without going under what is on the keyboard
+          child: ClipRect(
+            clipper: _AboveKeyboard(below: below),
+            child: Align(
+              alignment: below ? Alignment.topCenter : Alignment.bottomCenter,
+              child: SingleChildScrollView(
+                reverse: !below,
+                clipBehavior: Clip.none,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: below ? [sliding, ...extras.reversed] : [...extras, sliding],
+                ),
               ),
             ),
           ),
@@ -771,6 +775,19 @@ class _BesideBubble extends CustomClipper<Rect> {
 
   @override
   bool shouldReclip(_BesideBubble oldClipper) => oldClipper.onRight != onRight;
+}
+
+/// Cuts only at the bottom, where the bar has its suggestions under it.
+class _AboveKeyboard extends CustomClipper<Rect> {
+  final bool below;
+  const _AboveKeyboard({required this.below});
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(-1000, -1000, size.width + 1000, size.height + (below ? 0 : 40));
+
+  @override
+  bool shouldReclip(_AboveKeyboard oldClipper) => oldClipper.below != below;
 }
 
 /// The floating icon: the same drawing as the native `ic_capture_seed`, plus

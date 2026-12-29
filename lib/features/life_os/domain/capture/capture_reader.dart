@@ -162,6 +162,17 @@ enum CaptureLineKind {
   expense;
 
   bool get isTask => this == task || this == doneTask;
+
+  /// What a line of this kind starts with; empty for plain text.
+  String get symbol => switch (this) {
+        text => '',
+        question => '?',
+        decision => '=',
+        task => '[ ]',
+        doneTask => '[x]',
+        source => '"',
+        expense => r'$',
+      };
 }
 
 /// One line of the body, with its indentation level (a tab or two spaces).

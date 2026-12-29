@@ -87,13 +87,13 @@ class CapturePreview {
       for (final line in reading.body)
         if (line.kind != CaptureLineKind.text && line.start >= 0)
           CaptureMark(
-            line.kind.isTask ? '[ ]' : _lineSymbol(line.kind),
+            line.kind.isTask ? '[ ]' : line.kind.symbol,
             // An expense keeps its symbol in the text
             line.kind == CaptureLineKind.expense
                 ? _short(line.text.substring(1))
                 : ' ${_short(line.text)}',
             line.start,
-            written: _lineSymbol(line.kind),
+            written: line.kind.symbol,
           ),
     ];
     marks.sort((a, b) => a.offset.compareTo(b.offset));
@@ -172,16 +172,6 @@ class CapturePreview {
         OperationMode.execution => 'in esecuzione',
         OperationMode.practice => 'in pratica',
         OperationMode.reflection => 'in riflessione',
-      };
-
-  static String _lineSymbol(CaptureLineKind kind) => switch (kind) {
-        CaptureLineKind.question => '?',
-        CaptureLineKind.decision => '=',
-        CaptureLineKind.task => '[ ]',
-        CaptureLineKind.doneTask => '[x]',
-        CaptureLineKind.source => '"',
-        CaptureLineKind.expense => r'$',
-        CaptureLineKind.text => '',
       };
 
   static String _short(String text) => text.length <= 18 ? text : '${text.substring(0, 17)}…';
