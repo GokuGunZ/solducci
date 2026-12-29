@@ -16,6 +16,7 @@ import 'package:solducci/core/config/supabase_config.dart';
 import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/features/life_os/external_capture/capture_app.dart';
 import 'package:solducci/features/life_os/external_capture/main_session_host.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/external_capture/fixed_infinity.dart';
 import 'package:solducci/core/cache/cache_manager.dart';
 import 'package:solducci/core/cache/persistent/hive_adapters.dart';
@@ -363,6 +364,10 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
         controller: FixedInfinity.controller,
         bridge: FixedInfinity.bridge,
         openEntity: (id) => AppRouter.router.push('/life_os/entity/$id'),
+        openList: (kind, id) => switch (kind) {
+          CaptureKind.resource => AppRouter.router.push('/space/resources/$id'),
+          CaptureKind.seed => null,
+        },
         child: child ?? const SizedBox.shrink(),
       ),
     );

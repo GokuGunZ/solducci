@@ -1,7 +1,12 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:solducci/features/life_os/data/capture_kinds/entity_capture_gateway.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/entity_draft.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/recipes/resource_recipe.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
@@ -12,6 +17,7 @@ import 'package:solducci/features/life_os/external_capture/capture_session.dart'
 import 'package:solducci/features/life_os/external_capture/capture_store.dart';
 import 'package:solducci/features/life_os/external_capture/capture_week.dart';
 import 'package:solducci/features/life_os/presentation/widgets/seed_capture_flow.dart';
+import 'package:uuid/uuid.dart';
 
 enum CapturePhase {
   /// No window, or the user is not known yet.
@@ -21,6 +27,16 @@ enum CapturePhase {
 }
 
 enum LoadStatus { loading, ready, failed }
+
+/// What has just been stored besides seeds, and can still be taken back.
+class CaptureReceipt {
+  final EntityCapturePlan plan;
+  final String message;
+  final bool undoing;
+  final bool undoFailed;
+
+  const CaptureReceipt(this.plan, this.message, {this.undoing = false, this.undoFailed = false});
+}
 
 /// Runs the capture window: who is capturing, where to, and what is not stored.
 ///
@@ -38,6 +54,9 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
 
   /// The week's focuses. Without it that mode stays empty.
   final CaptureWeek? week;
+
+  /// Creates what is not a seed. Without it only seeds can be captured.
+  final EntityCaptureGateway? gateway;
   late final SeedCaptureService _service = SeedCaptureService(
     entityRepository: entityRepository,
     relationRepository: relationRepository,
@@ -70,6 +89,15 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
   Timer? _draftTimer;
   int _capturing = 0;
   bool _resuming = false;
+
+  /// The lists the current kind can go in, for this destination.
+  List<CaptureList> lists = const [];
+  LoadStatus listsStatus = LoadStatus.loading;
+  Future<void>? _loadingLists;
+
+  bool isStoring = false;
+  String? entityFailure;
+  CaptureReceipt? receipt;
   bool _busy = false;
   int _openings = 0;
 
@@ -84,6 +112,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     required this.entityRepository,
     required this.relationRepository,
     this.week,
+    this.gateway,
     CaptureBridge bridge = const CaptureBridge(),
   })  : _session = session,
         _store = store,
@@ -176,9 +205,13 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     if (draft.isEmpty) draft = const CaptureDraft();
     _writers.removeWhere((_, w) => !w.hasPending && !w.hasFailures);
     opened = null;
+    receipt = null;
+    entityFailure = null;
+    if (gateway == null && kind != CaptureKind.seed) draft = draft.as(CaptureKind.seed);
     barId++;
     phase = CapturePhase.ready;
     notifyListeners();
+    reloadLists();
     unawaited(_loadDestinations());
     unawaited(_loadEntities());
     unawaited(_loadWeek());
@@ -255,11 +288,15 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
   /// Changes destination. Links are dropped, with a notice: they belong to the old one.
   Future<void> moveTo(String? newGroupId) async {
     if (newGroupId == groupId) return;
-    notice = draft.mentions.isEmpty
-        ? null
-        : 'Collegamenti rimossi: appartengono a "$destinationName".';
+    if (isStoring) return;
+    notice = draft.mentions.isNotEmpty && kind == CaptureKind.seed
+        ? 'Collegamenti rimossi: appartengono a "$destinationName".'
+        : draft.entity.list != null && kind != CaptureKind.seed
+            ? 'La lista scelta appartiene a "$destinationName": controlla quella nuova.'
+            : null;
     _restartBar(draft.movedTo(newGroupId));
     unawaited(_loadEntities());
+    reloadLists();
     await _flushDraft();
   }
 
@@ -350,6 +387,11 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
 
   @override
   void draftChanged(CaptureDraft changed) {
+    // The bar of the seeds knows nothing of what other kinds keep aside
+    _keep(changed.copyWith(entity: draft.entity));
+  }
+
+  void _keep(CaptureDraft changed) {
     draft = changed;
     _draftTimer?.cancel();
     _draftTimer = Timer(_draftDelay, _flushDraft);
@@ -368,6 +410,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
         mentions: seed.mentions,
         groupId: seed.groupId,
         seedId: seed.seedId,
+        entity: draft.entity,
       );
       await _flushDraft();
 
@@ -411,6 +454,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     _restartBar(draft.movedTo(null));
     unawaited(_loadDestinations());
     unawaited(_loadEntities());
+    reloadLists();
     await _flushDraft();
     return false;
   }
@@ -431,6 +475,263 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
           'Accesso scaduto: apri Solducci per accedere. Il testo è al sicuro qui.',
         _ => 'Non salvato. Il testo è al sicuro qui.',
       };
+
+  // --- Everything but seeds -------------------------------------------------
+
+  CaptureKind get kind => draft.kind;
+  EntityDraft get entity => draft.entity;
+
+  /// Whether there is more than seeds to choose from.
+  bool get hasKinds => gateway != null;
+
+  /// Shows what was stored, where there is a way to.
+  void Function(EntityCapturePlan plan)? get openStored => _bridge.canOpenList
+      ? (plan) async {
+          await _flushDraft();
+          await _bridge.openList(plan.kind, plan.list.id!);
+        }
+      : null;
+
+  /// Where it goes: chosen now, else the last used here, else the last touched,
+  /// else a new one. Null while that cannot be told.
+  CaptureList? get captureList {
+    if (entity.list != null) return entity.list;
+    final last = _store.lastList(kind, groupId);
+    if (listsStatus != LoadStatus.ready) return last;
+    for (final list in lists) {
+      if (list.id == last?.id) return list;
+    }
+    return lists.firstOrNull ?? CaptureList(title: kind.list!.newTitle);
+  }
+
+  /// The same text captured as something else. False when it has to wait.
+  Future<bool> changeKind(CaptureKind next) async {
+    if (next == kind) return true;
+    if (_capturing > 0 || !hasKinds) {
+      _tell('Sto ancora salvando. Riprova tra un attimo.');
+      return false;
+    }
+    notice = null;
+    // The last attempt may have arrived: as something else it would be there twice
+    final seedId = draft.seedId;
+    final plan = entity.plan;
+    if (seedId != null || plan != null) {
+      final from = draft;
+      final bool stored;
+      try {
+        stored = plan != null
+            ? await gateway!.isStored(plan)
+            : await entityRepository.getEntityById(seedId!) != null;
+      } catch (_) {
+        _tell('Prima devo sapere se l\'ultimo invio è arrivato: serve la connessione.');
+        return false;
+      }
+      if (draft.groupId != from.groupId || kind != from.kind) return false;
+      if (stored) {
+        draft = CaptureDraft(groupId: groupId, entity: EntityDraft(kind: kind));
+        notice = 'L\'ultimo invio era arrivato: è già salvato.';
+      }
+    }
+    entityFailure = null;
+    receipt = null;
+    _restartBar(draft.as(next));
+    reloadLists();
+    await _flushDraft();
+    return true;
+  }
+
+  void _tell(String text) {
+    notice = text;
+    notifyListeners();
+  }
+
+  void entityChanged({
+    required String text,
+    required List<String> links,
+    required List<String> ignored,
+  }) {
+    if (isStoring) return;
+    entityFailure = null;
+    _keep(draft.copyWith(
+      text: text,
+      entity: entity.copyWith(links: List.of(links), ignored: List.of(ignored)),
+    ));
+  }
+
+  Future<void> chooseList(CaptureList list) async {
+    draft = draft.copyWith(entity: entity.copyWith(list: () => list));
+    entityFailure = null;
+    notifyListeners();
+    await _flushDraft();
+  }
+
+  void reloadLists() => unawaited(_loadingLists = _loadLists());
+
+  Future<void> _loadLists() async {
+    final wanted = kind;
+    final group = groupId;
+    final user = userId;
+    lists = const [];
+    if (gateway == null || user == null || wanted.list == null) return;
+    listsStatus = LoadStatus.loading;
+    notifyListeners();
+    bool current() => wanted == kind && group == groupId && user == userId;
+    try {
+      final loaded = await gateway!.lists(wanted, userId: user, groupId: group);
+      if (!current()) return;
+      lists = loaded;
+      listsStatus = LoadStatus.ready;
+    } catch (_) {
+      if (!current()) return;
+      listsStatus = LoadStatus.failed;
+    }
+    notifyListeners();
+  }
+
+  /// Stores the draft. True once it is safe, and the bar can take the next one.
+  Future<bool> storeEntity() async {
+    if (isStoring) return false;
+    final bar = barId;
+    isStoring = true;
+    entityFailure = null;
+    receipt = null;
+    notice = null;
+    _capturing++;
+    _updateBusy();
+    notifyListeners();
+    try {
+      return await _storeEntity(bar);
+    } on CaptureListGone {
+      draft = draft.copyWith(entity: entity.copyWith(list: () => null, plan: () => null));
+      entityFailure = 'Quella lista non esiste più. Controlla quella nuova e invia di nuovo.';
+      reloadLists();
+      return false;
+    } catch (_) {
+      entityFailure = failureMessage;
+      return false;
+    } finally {
+      isStoring = false;
+      _capturing--;
+      _updateBusy();
+      notifyListeners();
+      unawaited(_flushDraft());
+    }
+  }
+
+  Future<bool> _storeEntity(int bar) async {
+    final user = userId!;
+    if (captureList == null) await _loadingLists;
+    final list = captureList;
+    if (list == null) {
+      entityFailure = 'Non riesco a leggere le liste: serve la connessione. Il testo è al sicuro qui.';
+      return false;
+    }
+
+    final earlier = entity.plan;
+    var plan = _planFor(list, user, earlier);
+    if (earlier != null) {
+      if (_sameContent(plan, earlier)) {
+        plan = earlier;
+      } else if (await gateway!.isStored(earlier)) {
+        // Changed after an attempt that had arrived: what is written now is another thing
+        draft = draft.copyWith(entity: entity.copyWith(plan: () => null));
+        receipt = CaptureReceipt(earlier, 'La versione precedente è già salvata');
+        return false;
+      }
+    }
+
+    // On disk before anything is sent: the next attempt writes the same rows
+    draft = draft.copyWith(entity: entity.copyWith(plan: () => plan));
+    await _flushDraft();
+    if (plan.groupId != null && !await _isStillMember(plan.groupId!)) {
+      if (groupId == plan.groupId) entityFailure = failureMessage;
+      return false;
+    }
+
+    if (earlier == null || !await gateway!.isStored(plan)) {
+      await gateway!.store(plan, isRetry: earlier != null);
+    }
+    if (user != userId) return false;
+    if (plan.createsList && kind == plan.kind && groupId == plan.groupId) {
+      lists = [plan.list, ...lists.where((l) => l.id != plan.list.id)];
+    }
+    if (entity.plan == plan) {
+      draft = CaptureDraft(
+        groupId: groupId,
+        // The next one goes to the same place
+        entity: EntityDraft(kind: kind),
+      );
+      if (bar != barId && phase == CapturePhase.ready) _restartBar(draft);
+    }
+    receipt = CaptureReceipt(plan, _stored(plan));
+    try {
+      await _store.saveLastList(plan.kind, plan.groupId, plan.list);
+    } catch (e) {
+      debugPrint('Last list not remembered: $e');
+    }
+    return true;
+  }
+
+  EntityCapturePlan _planFor(CaptureList list, String user, EntityCapturePlan? earlier) {
+    const uuid = Uuid();
+    // An earlier attempt may have created this very list
+    final created = earlier != null &&
+        earlier.createsList &&
+        earlier.groupId == groupId &&
+        (list.id == earlier.list.id || list.id == null && list.title == earlier.list.title);
+    return EntityCapturePlan(
+      kind: kind,
+      userId: user,
+      groupId: groupId,
+      list: created ? earlier.list : CaptureList(id: list.id ?? uuid.v4(), title: list.title),
+      createsList: created || list.id == null,
+      rows: [
+        for (final row in ResourceRecipe.read(draft.text, entity.links)) {'id': uuid.v4(), ...row},
+      ],
+    );
+  }
+
+  static bool _sameContent(EntityCapturePlan a, EntityCapturePlan b) {
+    String content(EntityCapturePlan plan) =>
+        jsonEncode([for (final row in plan.rows) {...row}..remove('id')]);
+    return a.kind == b.kind &&
+        a.groupId == b.groupId &&
+        a.list.id == b.list.id &&
+        content(a) == content(b);
+  }
+
+  static String _stored(EntityCapturePlan plan) {
+    final what = plan.rows.length == 1 ? plan.rows.single['title'] : '${plan.rows.length} link';
+    return '$what in ${plan.list.title}';
+  }
+
+  void dismissReceipt(EntityCapturePlan plan) {
+    if (receipt?.plan != plan || receipt!.undoing) return;
+    receipt = null;
+    notifyListeners();
+  }
+
+  /// Takes back what the [receipt] is about.
+  Future<void> undoStored() async {
+    final undone = receipt;
+    if (undone == null || undone.undoing) return;
+    final plan = undone.plan;
+    receipt = CaptureReceipt(plan, undone.message, undoing: true);
+    _capturing++;
+    _updateBusy();
+    notifyListeners();
+    CaptureReceipt? after;
+    try {
+      await gateway!.undo(plan);
+    } catch (_) {
+      after = CaptureReceipt(plan, 'Non annullato: ${undone.message}', undoFailed: true);
+    }
+    _capturing--;
+    _updateBusy();
+    if (receipt?.plan == plan) receipt = after;
+    notifyListeners();
+    if (after == null && plan.createsList) reloadLists();
+  }
 
   // ------------------------------------------------------------------------
 

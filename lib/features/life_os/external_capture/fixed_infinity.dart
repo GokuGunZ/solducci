@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:solducci/core/di/service_locator.dart';
+import 'package:solducci/features/life_os/data/capture_kinds/entity_capture_gateway.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/external_capture/bubble_capture_view.dart';
 import 'package:solducci/features/life_os/external_capture/capture_app.dart';
@@ -26,6 +28,9 @@ class AppCaptureBridge extends CaptureBridge {
   /// The capture view asked to show an entity in the app.
   ValueChanged<String>? onOpenEntity;
 
+  /// The capture view asked to show a list in the app.
+  void Function(CaptureKind kind, String listId)? onOpenList;
+
   AppCaptureBridge();
 
   @override
@@ -36,6 +41,12 @@ class AppCaptureBridge extends CaptureBridge {
 
   @override
   Future<void> openEntity(String entityId) async => onOpenEntity?.call(entityId);
+
+  @override
+  bool get canOpenList => onOpenList != null;
+
+  @override
+  Future<void> openList(CaptureKind kind, String listId) async => onOpenList?.call(kind, listId);
 
   /// The app is in front: the screens showing seeds reload at once.
   @override
@@ -74,6 +85,7 @@ class FixedInfinity {
       entityRepository: getIt<LifeEntityRepository>(),
       relationRepository: getIt<EntityRelationRepository>(),
       week: SupabaseCaptureWeek(client),
+      gateway: EntityCaptureGateway(client),
       bridge: bridge,
     );
   }
@@ -102,6 +114,9 @@ class FixedInfinityFrame extends StatefulWidget {
   /// Shows an entity in the app.
   final ValueChanged<String> openEntity;
 
+  /// Shows in the app the list something was put in.
+  final void Function(CaptureKind kind, String listId)? openList;
+
   const FixedInfinityFrame({
     super.key,
     required this.child,
@@ -111,6 +126,7 @@ class FixedInfinityFrame extends StatefulWidget {
     required this.controller,
     required this.bridge,
     required this.openEntity,
+    this.openList,
   });
 
   @override
@@ -131,7 +147,8 @@ class _FixedInfinityFrameState extends State<FixedInfinityFrame> {
     widget.routeChanges.addListener(_routeChanged);
     widget.bridge
       ..onClose = _closed
-      ..onOpenEntity = _openEntity;
+      ..onOpenEntity = _openEntity
+      ..onOpenList = _openList;
   }
 
   @override
@@ -143,7 +160,8 @@ class _FixedInfinityFrameState extends State<FixedInfinityFrame> {
     }
     widget.bridge
       ..onClose = _closed
-      ..onOpenEntity = _openEntity;
+      ..onOpenEntity = _openEntity
+      ..onOpenList = _openList;
   }
 
   @override
@@ -215,6 +233,15 @@ class _FixedInfinityFrameState extends State<FixedInfinityFrame> {
     widget.openEntity(entityId);
   }
 
+  void Function(CaptureKind, String)? get _openList {
+    final open = widget.openList;
+    if (open == null) return null;
+    return (kind, listId) {
+      _closed();
+      open(kind, listId);
+    };
+  }
+
   void _holdStarted() {
     if (_route != null) return;
     _open(held: HeldPress());
@@ -247,7 +274,8 @@ class _FixedInfinityFrameState extends State<FixedInfinityFrame> {
                     listenable: widget.controller(),
                     builder: (context, _) => FixedInfinityBar(
                       iconKey: _iconKey,
-                      draftText: widget.controller().draft.text,
+                      draftText: widget.controller().draft.preview,
+                      kind: widget.controller().kind,
                       bottomPadding: media.padding.bottom,
                       onTap: _open,
                       onHoldStart: _holdStarted,
@@ -304,6 +332,9 @@ class FixedInfinityBar extends StatelessWidget {
 
   final Key iconKey;
   final String draftText;
+
+  /// What [draftText] is going to be.
+  final CaptureKind kind;
   final double bottomPadding;
   final VoidCallback onTap;
   final VoidCallback onHoldStart;
@@ -314,6 +345,7 @@ class FixedInfinityBar extends StatelessWidget {
     super.key,
     required this.iconKey,
     required this.draftText,
+    this.kind = CaptureKind.seed,
     required this.bottomPadding,
     required this.onTap,
     required this.onHoldStart,
@@ -351,14 +383,24 @@ class FixedInfinityBar extends StatelessWidget {
                       borderRadius: BorderRadius.circular(24),
                       border: Border.all(color: Colors.white.withOpacity(0.12), width: 1.2),
                     ),
-                    child: Text(
-                      hasDraft ? draftText.replaceAll('\n', ' ') : hint,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: hasDraft ? Colors.white70 : Colors.white30,
-                        fontSize: 14,
-                      ),
+                    child: Row(
+                      children: [
+                        if (hasDraft && kind != CaptureKind.seed) ...[
+                          Icon(kind.icon, color: kind.color, size: 18),
+                          const SizedBox(width: 8),
+                        ],
+                        Expanded(
+                          child: Text(
+                            hasDraft ? draftText.replaceAll('\n', ' ') : hint,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: hasDraft ? Colors.white70 : Colors.white30,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ),

@@ -1,8 +1,10 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/external_capture/capture_controller.dart';
+import 'package:solducci/features/life_os/presentation/capture_kinds/capture_kind_grid.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
 
 /// What the floating icon opens on, in the order of the wheel.
@@ -141,11 +143,15 @@ class CaptureModePanel extends StatefulWidget {
   /// Opens an entity in the flow, to write under it.
   final ValueChanged<LifeEntity> onOpen;
 
+  /// Chooses what the bar creates.
+  final ValueChanged<CaptureKind> onKind;
+
   const CaptureModePanel({
     super.key,
     required this.mode,
     required this.controller,
     required this.onOpen,
+    required this.onKind,
   });
 
   @override
@@ -226,10 +232,16 @@ class _CaptureModePanelState extends State<CaptureModePanel> {
             ],
           ),
           const SizedBox(height: 6),
-          Text(
-            _mode.explanation,
-            style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.4),
-          ),
+          if (_mode == CaptureMode.capture && _controller.hasKinds)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: CaptureKindGrid(selected: _controller.kind, onSelected: widget.onKind),
+            )
+          else
+            Text(
+              _mode.explanation,
+              style: const TextStyle(color: Colors.white70, fontSize: 13, height: 1.4),
+            ),
         ],
       ),
     );

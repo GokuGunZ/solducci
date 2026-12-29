@@ -3,10 +3,13 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/external_capture/capture_bridge.dart';
 import 'package:solducci/features/life_os/external_capture/capture_controller.dart';
 import 'package:solducci/features/life_os/external_capture/capture_modes.dart';
+import 'package:solducci/features/life_os/presentation/capture_kinds/capture_kind_grid.dart';
+import 'package:solducci/features/life_os/presentation/capture_kinds/entity_capture_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/ring_carousel.dart';
 import 'package:solducci/features/life_os/presentation/widgets/seed_capture_flow.dart';
 
@@ -90,6 +93,10 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
   late final _changes = Listenable.merge([_open, _pick, _flow, _spin]);
   final _focusNode = FocusNode();
 
+  /// Apart from the seed's: a field built around a node that already has the
+  /// focus would not open the keyboard.
+  final _entityFocusNode = FocusNode();
+
   late double _height = widget.anchor.height;
 
   /// Exact place of the native icon, valid until it or the screen changes.
@@ -108,6 +115,9 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
   CaptureMode _openedFrom = CaptureMode.capture;
   double _heldFrom = 0;
   bool _turnedWhileHeld = false;
+
+  /// Choosing another kind from the header, without the wheel.
+  bool _choosingKind = false;
 
   CaptureController get _controller => widget.controller;
   bool get _inFlow => _storedBar == _controller.barId;
@@ -154,6 +164,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
     _flow.dispose();
     _spin.dispose();
     _focusNode.dispose();
+    _entityFocusNode.dispose();
     super.dispose();
   }
 
@@ -181,9 +192,28 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
       _enter(_mode);
     } else if (_mode != CaptureMode.capture) {
       _enter(CaptureMode.capture);
+    } else if (_choosingKind) {
+      setState(() => _choosingKind = false);
+    } else if (_controller.kind != CaptureKind.seed) {
+      _pickKind(CaptureKind.seed);
     } else {
       _close();
     }
+  }
+
+  /// Outside the bar: closes it, unless there is a wheel or a mode to leave.
+  void _tapScrim() {
+    final writing = _mode == CaptureMode.capture && !_picking && _controller.opened == null;
+    writing && _controller.kind != CaptureKind.seed ? _close() : _back();
+  }
+
+  Future<void> _pickKind(CaptureKind kind) async {
+    HapticFeedback.selectionClick();
+    // When it cannot change yet the bar says why
+    await _controller.changeKind(kind);
+    if (!mounted) return;
+    _choosingKind = false;
+    _enter(CaptureMode.capture);
   }
 
   void _tapBubble() {
@@ -210,7 +240,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
     // Once the field accepts the focus again
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !_inFlow && !_picking && _mode == CaptureMode.capture) {
-        _focusNode.requestFocus();
+        (_controller.kind == CaptureKind.seed ? _focusNode : _entityFocusNode).requestFocus();
       }
     });
   }
@@ -328,6 +358,14 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
     final pickY = _between(docked.dy, top + _wheelReach, bottom - _wheelReach - _size);
     final y = lerpDouble(docked.dy, lerpDouble(restY, pickY, pick), open)!;
 
+    // Chips and messages need more room than the seed's bar, and the keyboard may
+    // have left little of it under the icon
+    final roomBelow = bottom - restY;
+    final below = docked.dy - insets.top < 220 &&
+        (_controller.kind == CaptureKind.seed ||
+            roomBelow >= 220 ||
+            roomBelow >= restY + _size - top);
+
     final left = onRight ? _margin : docked.dx + _size + _gap;
     final right = onRight ? size.width - docked.dx + _gap : _margin;
     final panelBelow = docked.dy + _size / 2 < screen.size.height / 2;
@@ -338,7 +376,9 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
       children: [
         GestureDetector(
           key: const Key('capture_scrim'),
-          onTap: _back,
+          onTap: _tapScrim,
+          // The icon says "close" to a screen reader
+          excludeFromSemantics: true,
           behavior: HitTestBehavior.opaque,
           child: ColoredBox(color: const Color(0xFF09090B).withOpacity(0.8 * open)),
         ),
@@ -351,7 +391,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
             right: right,
             top: top,
             bottom: bottom,
-            below: docked.dy - insets.top < 220,
+            below: below,
             onRight: onRight,
             reveal: Curves.easeOutCubic.transform(open),
             slide: widget.slideOut ? Curves.easeOutCubic.transform(open) : 1,
@@ -400,6 +440,35 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
     required double slide,
     required double hidden,
   }) {
+    Widget stage({required Widget header, required Widget bar, Widget? notice}) => _buildStage(
+          y: y,
+          left: left,
+          right: right,
+          top: top,
+          bottom: bottom,
+          below: below,
+          onRight: onRight,
+          reveal: reveal,
+          slide: slide,
+          hidden: hidden,
+          header: header,
+          bar: bar,
+          notice: notice,
+        );
+    if (_controller.kind != CaptureKind.seed) {
+      return PopScope(
+        key: ValueKey(_controller.barId),
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _back();
+        },
+        child: stage(
+          header: _buildKindHeader(),
+          bar: EntityCaptureBar(controller: _controller, focusNode: _entityFocusNode, below: below),
+          notice: widget.notice,
+        ),
+      );
+    }
     return SeedCaptureFlow(
       key: ValueKey(_controller.barId),
       initialText: '',
@@ -430,45 +499,139 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
       onClose: (_) => _back(),
       destination: widget.destination,
       notice: widget.notice,
-      stageBuilder: (context, {required header, required bar, notice}) {
-        // Keyed: moving the icon past the middle reorders the column, and the bar
-        // must not be rebuilt, or the keyboard closes.
-        final sliding = ClipRect(
-          key: const ValueKey('capture_bar'),
-          clipper: _BesideBubble(onRight: onRight),
-          child: Transform.translate(
-            offset: Offset((1 - slide) * (onRight ? hidden : -hidden), 0),
-            child: bar,
-          ),
-        );
-        final extras = [
-          Opacity(opacity: reveal, child: header),
-          if (notice != null) Opacity(opacity: reveal, child: notice),
-          const SizedBox(height: 8),
-        ];
-        return Stack(
-          fit: StackFit.expand,
+      stageBuilder: (context, {required header, required bar, notice}) =>
+          stage(header: header, bar: bar, notice: notice),
+    );
+  }
+
+  /// What is being captured, to change it, and where it goes.
+  Widget _buildKindHeader() {
+    final kind = _controller.kind;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
           children: [
-            Positioned(
-              left: left,
-              right: right,
-              top: below ? y : top,
-              height: math.max(_size, below ? bottom - y : y + _size - top),
-              child: Align(
-                alignment: below ? Alignment.topCenter : Alignment.bottomCenter,
-                child: SingleChildScrollView(
-                  reverse: !below,
-                  clipBehavior: Clip.none,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: below ? [sliding, ...extras.reversed] : [...extras, sliding],
+            Material(
+              key: const Key('capture_kind_pill'),
+              color: Color.alphaBlend(kind.color.withOpacity(0.18), const Color(0xFF18181B)),
+              borderRadius: BorderRadius.circular(20),
+              clipBehavior: Clip.antiAlias,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Semantics(
+                    button: true,
+                    label: 'Stai catturando: ${kind.label}. Tocca per cambiare.',
+                    excludeSemantics: true,
+                    child: InkWell(
+                      onTap: () => setState(() => _choosingKind = !_choosingKind),
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 40),
+                        padding: const EdgeInsets.only(left: 12),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(kind.icon, color: kind.color, size: 16),
+                            const SizedBox(width: 6),
+                            Text(
+                              kind.label,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.bold,
+                              ),
+                            ),
+                            const Icon(Icons.arrow_drop_down_rounded, color: Colors.white70),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                ),
+                  IconButton(
+                    onPressed: () => _pickKind(CaptureKind.seed),
+                    tooltip: 'Torna al seme',
+                    icon: const Icon(Icons.close_rounded, size: 16, color: Colors.white70),
+                    constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                    padding: EdgeInsets.zero,
+                  ),
+                ],
               ),
             ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Align(alignment: Alignment.centerRight, child: widget.destination),
+            ),
           ],
-        );
-      },
+        ),
+        if (_choosingKind)
+          Padding(
+            padding: const EdgeInsets.only(top: 8),
+            child: Material(
+              color: const Color(0xFF18181B),
+              borderRadius: BorderRadius.circular(20),
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: CaptureKindGrid(selected: kind, onSelected: _pickKind),
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
+  /// Header, notice and bar, the bar beside the icon and coming out of it.
+  Widget _buildStage({
+    required double y,
+    required double left,
+    required double right,
+    required double top,
+    required double bottom,
+    required bool below,
+    required bool onRight,
+    required double reveal,
+    required double slide,
+    required double hidden,
+    required Widget header,
+    required Widget bar,
+    Widget? notice,
+  }) {
+    // Keyed: moving the icon past the middle reorders the column, and the bar
+    // must not be rebuilt, or the keyboard closes.
+    final sliding = ClipRect(
+      key: const ValueKey('capture_bar'),
+      clipper: _BesideBubble(onRight: onRight),
+      child: Transform.translate(
+        offset: Offset((1 - slide) * (onRight ? hidden : -hidden), 0),
+        child: bar,
+      ),
+    );
+    final extras = [
+      Opacity(opacity: reveal, child: header),
+      if (notice != null) Opacity(opacity: reveal, child: notice),
+      const SizedBox(height: 8),
+    ];
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Positioned(
+          left: left,
+          right: right,
+          top: below ? y : top,
+          height: math.max(_size, below ? bottom - y : y + _size - top),
+          child: Align(
+            alignment: below ? Alignment.topCenter : Alignment.bottomCenter,
+            child: SingleChildScrollView(
+              reverse: !below,
+              clipBehavior: Clip.none,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: below ? [sliding, ...extras.reversed] : [...extras, sliding],
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 
@@ -482,7 +645,10 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
             _Presence(
               key: ValueKey(mode),
               opacity: (1 - 1.8 * distance.abs()) * (mode == CaptureMode.capture ? pick : 1),
-              active: !_picking && mode == _mode,
+              // Only the kinds can be chosen with the wheel still open
+              active: mode == CaptureMode.capture
+                  ? _picking && _controller.hasKinds && distance.abs() < 0.5
+                  : !_picking && mode == _mode,
               child: Transform.translate(
                 offset: Offset(0, distance * 56),
                 child: Align(
@@ -491,6 +657,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
                     mode: mode,
                     controller: _controller,
                     onOpen: _openInFlow,
+                    onKind: _pickKind,
                   ),
                 ),
               ),

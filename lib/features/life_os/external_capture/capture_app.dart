@@ -2,8 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:solducci/core/config/supabase_config.dart';
+import 'package:solducci/features/life_os/data/capture_kinds/entity_capture_gateway.dart';
 import 'package:solducci/features/life_os/data/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/external_capture/bubble_capture_view.dart';
+import 'package:solducci/features/life_os/external_capture/capture_bridge.dart';
 import 'package:solducci/features/life_os/external_capture/capture_controller.dart';
 import 'package:solducci/features/life_os/external_capture/capture_destinations.dart';
 import 'package:solducci/features/life_os/external_capture/capture_session.dart';
@@ -29,6 +32,7 @@ Future<void> runCaptureApp() async {
     entityRepository: SupabaseLifeEntityRepository(supabase: client),
     relationRepository: SupabaseEntityRelationRepository(supabase: client),
     week: SupabaseCaptureWeek(client),
+    gateway: EntityCaptureGateway(client),
   );
   runApp(CaptureApp(controller: controller));
   await controller.start();
@@ -69,12 +73,17 @@ class CaptureApp extends StatelessWidget {
   }
 
   Widget _buildBar(BuildContext context) {
-    final anchor = controller.anchor;
+    // Without an icon to grow from only the seed has a bar of its own
+    final anchor = controller.anchor ??
+        (controller.kind == CaptureKind.seed
+            ? null
+            : const BubbleAnchor(onRight: true, height: 0.5));
     if (anchor != null) {
       return BubbleCaptureView(
         key: ValueKey(controller.windowId),
         controller: controller,
         anchor: anchor,
+        movable: controller.anchor != null,
         destination: CaptureDestinationChip(controller: controller),
         notice: captureNotice(controller),
       );
