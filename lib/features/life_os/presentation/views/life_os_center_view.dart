@@ -229,6 +229,8 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
                   onSeedUpdated: (updated) => cubit.onSeedUpdated(updated),
                   onChildSeedAdded: (newSeed, parentId) =>
                       cubit.onSeedAdded(newSeed, parentId: parentId),
+                  onChildSeedMoved: (childId, _, parentId) =>
+                      cubit.onSeedMoved(childId, parentId: parentId),
                 ),
             ],
           );
