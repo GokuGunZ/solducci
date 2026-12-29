@@ -698,6 +698,7 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
                   child: DynamicCaptureBar(
                     borderRadius: widget.composerInset == null ? 16 : 24,
                     minHeight: widget.composerInset == null ? 0 : 48,
+                    keepSymbolsRoom: widget.composerInset != null,
                     onCaptureWithMentions: _handleThoughtCapture,
                     availableEntities: widget.availableEntities,
                     groupId: _rootSeed.groupId,

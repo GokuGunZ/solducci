@@ -8,6 +8,7 @@ import 'package:solducci/features/life_os/external_capture/capture_bridge.dart';
 import 'package:solducci/features/life_os/external_capture/capture_controller.dart';
 import 'package:solducci/features/life_os/external_capture/capture_modes.dart';
 import 'package:solducci/features/life_os/presentation/widgets/ring_carousel.dart';
+import 'package:solducci/features/life_os/presentation/widgets/dynamic_capture_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/seed_capture_flow.dart';
 
 const _size = 48.0;
@@ -16,6 +17,9 @@ const _margin = 12.0;
 
 /// From the bar to the middle of the icon.
 const _behindIcon = _gap + _size / 2;
+
+/// The symbols of the capture syntax, under the bar.
+const _symbols = DynamicCaptureBar.symbolsRoom;
 
 /// Room the open wheel takes above and below the front mode.
 const _wheelReach = 92.0;
@@ -238,8 +242,8 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
     final bottom = size.height - padding.bottom;
 
     final restY = lerpDouble(
-      _between(docked.dy, top, bottom - _gap - _size),
-      bottom - _margin - _size,
+      _between(docked.dy, top, bottom - _gap - _size - _symbols),
+      bottom - _margin - _size - _symbols,
       isCapture ? Curves.easeInOutCubic.transform(_flow.value) : 0,
     )!;
     final pickY = _between(docked.dy, top + _wheelReach, bottom - _wheelReach - _size);
@@ -363,7 +367,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
               left: left,
               right: right,
               top: below ? y : top,
-              height: math.max(_size, below ? bottom - y : y + _size - top),
+              height: math.max(_size, below ? bottom - y : y + _size + _symbols - top),
               child: Align(
                 alignment: below ? Alignment.topCenter : Alignment.bottomCenter,
                 child: SingleChildScrollView(

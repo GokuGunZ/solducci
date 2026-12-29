@@ -690,6 +690,13 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
     }
   }
 
+  /// Tasks of other entities (this one's children), by entity.
+  Future<Map<String, List<EntityTaskItem>>> loadTasksOf(Iterable<LifeEntity> entities) async {
+    final gateway = _taskGateway;
+    if (gateway == null) return const {};
+    return gateway.tasksForAll([for (final e in entities) e.id]);
+  }
+
   /// Whether tasks can be read and created here.
   bool get supportsTasks => _taskGateway != null;
 
@@ -832,14 +839,21 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
     final gateway = _taskGateway;
     if (gateway == null) return false;
     final before = state.tasks;
-    emit(state.copyWith(tasks: [
-      for (final t in before)
-        t.id == taskId
-            ? EntityTaskItem(id: t.id, title: t.title, isDone: done, dueDate: t.dueDate)
-            : t,
-    ]));
+    if (done && before.any((t) => t.parentId == taskId && !t.isDone)) {
+      emit(state.copyWith(errorMessage: () => 'Completa prima i sotto-task.'));
+      return false;
+    }
+    emit(state.copyWith(
+      tasks: [for (final t in before) t.id == taskId ? t.withDone(done) : t],
+      errorMessage: () => null,
+    ));
     try {
       await gateway.setDone(taskId, done);
+      if (before.any((t) => t.id == taskId && t.parentId != null)) {
+        // The task module completes or reopens the parent with it
+        final after = await _loadTasks();
+        if (!isClosed && after.any((t) => t.id == taskId)) emit(state.copyWith(tasks: after));
+      }
       return true;
     } catch (e) {
       emit(state.copyWith(tasks: before, errorMessage: () => 'Impossibile aggiornare il task.'));

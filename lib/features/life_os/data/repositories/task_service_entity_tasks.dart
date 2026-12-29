@@ -13,7 +13,15 @@ class TaskServiceEntityTasks implements EntityTaskGateway {
   @override
   Future<List<EntityTaskItem>> tasksFor(String entityId) async {
     final roots = await _tasks.fetchTasksForDocument(entityId);
-    return [for (final t in roots) _item(t)];
+    // The module gives a tree: sub-tasks are inside their task.
+    final out = <EntityTaskItem>[];
+    void add(Task task) {
+      out.add(_item(task));
+      task.subtasks?.forEach(add);
+    }
+
+    roots.forEach(add);
+    return out;
   }
 
   /// Read straight from the table: the task module has no query over many
@@ -75,5 +83,6 @@ class TaskServiceEntityTasks implements EntityTaskGateway {
         title: t.title,
         isDone: t.isCompleted,
         dueDate: t.dueDate,
+        parentId: t.parentTaskId,
       );
 }

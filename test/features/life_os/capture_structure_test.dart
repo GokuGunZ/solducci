@@ -15,8 +15,15 @@ class _FakeTasks implements EntityTaskGateway {
   final List<({String entity, String title, String? parent, DateTime? due, String id})> created = [];
   final Set<String> done = {};
 
+  /// Title that fails once, as with the network gone.
+  String? failOnce;
+
   @override
   Future<EntityTaskItem> create(String entityId, String title, {String? parentTaskId, DateTime? dueDate}) async {
+    if (title == failOnce) {
+      failOnce = null;
+      throw StateError('offline');
+    }
     final id = 't${created.length}';
     created.add((entity: entityId, title: title, parent: parentTaskId, due: dueDate, id: id));
     return EntityTaskItem(id: id, title: title, dueDate: dueDate);
@@ -32,7 +39,8 @@ class _FakeTasks implements EntityTaskGateway {
   @override
   Future<List<EntityTaskItem>> tasksFor(String entityId) async => [
         for (final t in created)
-          if (t.entity == entityId && t.parent == null) EntityTaskItem(id: t.id, title: t.title),
+          if (t.entity == entityId)
+            EntityTaskItem(id: t.id, title: t.title, parentId: t.parent, isDone: done.contains(t.id)),
       ];
 }
 
@@ -257,6 +265,20 @@ void main() {
 
     SeedDraft draft(String text, {List<SeedMention> mentions = const []}) =>
         SeedDraft(seedId: 'seed-1', userId: 'u', title: text, mentions: mentions);
+
+    test('a retry stores the sub-tasks still missing, and only those', () async {
+      const text = 'Tempo\n[ ] Timer\n  [ ] Pulsante\n  [ ] Suono';
+      tasks.failOnce = 'Suono';
+      final first = await service.capture(draft(text));
+      expect(first.status, SeedCaptureStatus.partial);
+      final again = await service.capture(draft(text), isRetry: true);
+      expect(again.status, SeedCaptureStatus.saved);
+      expect([for (final t in tasks.created) (t.title, t.parent)], [
+        ('Timer', null),
+        ('Pulsante', 't0'),
+        ('Suono', 't0'),
+      ]);
+    });
 
     test('new seed: typed owner, home collection, blocks, tasks, children', () async {
       final result = await service.capture(draft([

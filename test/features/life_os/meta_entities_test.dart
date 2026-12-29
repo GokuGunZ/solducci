@@ -34,7 +34,12 @@ class _FakeTasks implements EntityTaskGateway {
       {for (final id in entityIds) id: await tasksFor(id)};
 
   @override
-  Future<void> setDone(String taskId, bool done) async => doneCalls.add((taskId, done));
+  Future<void> setDone(String taskId, bool done) async {
+    doneCalls.add((taskId, done));
+    for (final e in byEntity.entries.toList()) {
+      byEntity[e.key] = [for (final t in e.value) t.id == taskId ? t.withDone(done) : t];
+    }
+  }
 
   @override
   Future<List<EntityTaskItem>> tasksFor(String entityId) async => [...?byEntity[entityId]];
@@ -313,9 +318,130 @@ void main() {
       await tester.enterText(find.byKey(const Key('answer_field')), 'Sì');
       await tester.tap(find.byKey(const Key('answer_save')));
       await tester.pumpAndSettle();
-      expect(find.text('→ Sì'), findsOneWidget);
+      final answer = find.byKey(const Key('meta_answer_open'));
+      expect(find.descendant(of: answer, matching: find.text('Sì')), findsOneWidget);
+      expect(find.descendant(of: answer, matching: find.byType(Icon)), findsOneWidget);
       expect(entities.store['root']!.blocks.first.status, BlockStatus.answered);
       await cubit.close();
+    });
+
+    Future<EntityVitrineCubit> pumpPage(
+      WidgetTester tester,
+      MetaEntityKind kind, {
+      required InMemoryEntities entities,
+      InMemoryRelations? relations,
+      _FakeTasks? tasks,
+      String? highlightId,
+    }) async {
+      final cubit = EntityVitrineCubit(
+        entityId: 'root',
+        entityRepository: entities,
+        relationRepository: relations ?? InMemoryRelations(),
+        overlayRepository: _NoOverlays(),
+        taskGateway: tasks,
+        currentUserId: 'u',
+      );
+      addTearDown(cubit.close);
+      await tester.pumpWidget(MaterialApp(
+        home: BlocProvider.value(
+          value: cubit,
+          child: MetaEntityView(kind: kind, highlightId: highlightId),
+        ),
+      ));
+      await cubit.load();
+      await tester.pumpAndSettle();
+      return cubit;
+    }
+
+    InMemoryRelations childOfRoot() => InMemoryRelations()
+      ..store.add(EntityRelation(
+        id: 'r',
+        userId: 'u',
+        sourceId: 'figlio',
+        targetType: TargetType.entity,
+        targetId: 'root',
+        relationType: RelationType.partOf,
+        createdAt: DateTime(2026),
+      ));
+
+    testWidgets('items of a child say whose they are', (tester) async {
+      final entities = InMemoryEntities();
+      entities.store['root'] = _e('root', blocks: [_b('mine', 'Mia', kind: BlockKind.decision)]);
+      entities.store['figlio'] = _e('figlio', blocks: [_b('its', 'Sua', kind: BlockKind.decision)]);
+      await pumpPage(tester, MetaEntityKind.decisions, entities: entities, relations: childOfRoot());
+      await tester.tap(find.byKey(const Key('meta_subtree_toggle')));
+      await tester.pumpAndSettle();
+      Finder chipIn(String id) => find.descendant(
+            of: find.byKey(Key('meta_item_$id')),
+            matching: find.text('da figlio'),
+          );
+      expect(chipIn('its'), findsOneWidget);
+      expect(chipIn('mine'), findsNothing);
+      expect(find.byKey(const Key('meta_owner_root')), findsNothing);
+    });
+
+    testWidgets('tasks: sub-tasks indented, those of a child with its chip', (tester) async {
+      final entities = InMemoryEntities();
+      entities.store['root'] = _e('root');
+      entities.store['figlio'] = _e('figlio');
+      final tasks = _FakeTasks()
+        ..byEntity['root'] = const [
+          EntityTaskItem(id: 'a', title: 'Padre'),
+          EntityTaskItem(id: 'b', title: 'Sotto', parentId: 'a'),
+        ]
+        ..byEntity['figlio'] = const [EntityTaskItem(id: 'c', title: 'Altrove')];
+      final cubit = await pumpPage(
+        tester,
+        MetaEntityKind.tasks,
+        entities: entities,
+        relations: childOfRoot(),
+        tasks: tasks,
+      );
+      double left(String id) => tester.getTopLeft(find.byKey(Key('task_$id'))).dx;
+      expect(left('b'), greaterThan(left('a')));
+      expect(cubit.state.metaSummary.openTasks, 2);
+
+      // The task module refuses a task with open sub-tasks
+      await tester.tap(find.byKey(const Key('task_a')));
+      await tester.pumpAndSettle();
+      expect(find.text('Completa prima i sotto-task.'), findsOneWidget);
+      expect(tasks.doneCalls, isEmpty);
+
+      await tester.tap(find.byKey(const Key('meta_subtree_toggle')));
+      await tester.pumpAndSettle();
+      expect(find.text('da figlio'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('task_c')));
+      await tester.pumpAndSettle();
+      expect(tasks.byEntity['figlio']!.single.isDone, isTrue);
+      expect(tester.widget<CheckboxListTile>(find.byKey(const Key('task_c'))).value, isTrue);
+    });
+
+    testWidgets('opened on an item: scrolls to it and marks it', (tester) async {
+      final entities = InMemoryEntities();
+      entities.store['root'] = _e('root', blocks: [
+        for (var i = 0; i < 40; i++)
+          _b('q$i', 'Domanda $i', kind: BlockKind.question, status: BlockStatus.open, pos: i),
+      ]);
+      await pumpPage(tester, MetaEntityKind.questions, entities: entities, highlightId: 'q35');
+      final item = find.byKey(const Key('meta_item_q35'));
+      expect(item.hitTestable(), findsOneWidget);
+      double border(Finder f) =>
+          ((tester.widget<Container>(f).decoration! as BoxDecoration).border! as Border).top.width;
+      expect(border(item), 2);
+      expect(border(find.byKey(const Key('meta_item_q34'))), 1);
+    });
+
+    testWidgets('opened on a task far down', (tester) async {
+      final entities = InMemoryEntities();
+      entities.store['root'] = _e('root');
+      final tasks = _FakeTasks()
+        ..byEntity['root'] = [
+          for (var i = 0; i < 40; i++) EntityTaskItem(id: 'k$i', title: 'Task $i'),
+          const EntityTaskItem(id: 'sub', title: 'Sotto', parentId: 'k39'),
+        ];
+      await pumpPage(tester, MetaEntityKind.tasks, entities: entities, tasks: tasks, highlightId: 'sub');
+      expect(find.byKey(const Key('task_sub')).hitTestable(), findsOneWidget);
+      expect(tester.widget<CheckboxListTile>(find.byKey(const Key('task_sub'))).tileColor, isNotNull);
     });
   });
 }

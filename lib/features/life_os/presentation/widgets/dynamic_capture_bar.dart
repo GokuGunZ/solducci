@@ -95,6 +95,13 @@ class DynamicCaptureBar extends StatefulWidget {
   /// text will create.
   final bool showSyntaxHelp;
 
+  /// Keeps the room of the symbols even when they are hidden, so that the
+  /// field does not move (it lines up with the floating icon).
+  final bool keepSymbolsRoom;
+
+  /// What the symbols take under the field.
+  static const symbolsRoom = CaptureSymbolBar.height + 6;
+
   /// Collections whose schema is offered after `<Name`.
   final List<LifeEntity> collections;
 
@@ -126,6 +133,7 @@ class DynamicCaptureBar extends StatefulWidget {
     this.minHeight = 0,
     this.suggestionsBelow = false,
     this.showSyntaxHelp = true,
+    this.keepSymbolsRoom = false,
     this.collections = const [],
   });
 
@@ -454,9 +462,12 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
     }
   }
 
+  /// Scrolling to the cursor also leaves the symbols under it in view.
+  static const _scrollPadding = EdgeInsets.fromLTRB(20, 20, 20, 72);
+
   @override
   Widget build(BuildContext context) {
-    final parts = [
+    final suggestions = [
         // 1. Error Banner (if any)
         if (widget.errorMessage != null)
           Container(
@@ -524,16 +535,13 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
                             if (!_focusNode.hasFocus) _focusNode.requestFocus();
                           },
                   ),
-                  if (_focusNode.hasFocus && !_isBusy)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 6),
-                      child: CaptureSymbolBar(onInsert: _insertSymbol),
-                    ),
                 ],
               );
             },
           ),
 
+    ];
+    final field = [
         // 3. Dynamic Morphing Capture Container
         AnimatedContainer(
           key: const ValueKey('capture_container'),
@@ -559,11 +567,25 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
           ),
           child: _isMultiline || _mentions.isNotEmpty ? _buildMultiLineLayout() : _buildSingleLineLayout(),
         ),
+
+        // 4. Symbols, always right under the field: next to the keyboard
+        if (widget.showSyntaxHelp)
+          ListenableBuilder(
+            listenable: _focusNode,
+            builder: (context, _) => _focusNode.hasFocus && !_isBusy
+                ? Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: CaptureSymbolBar(onInsert: _insertSymbol),
+                  )
+                : SizedBox(height: widget.keepSymbolsRoom ? DynamicCaptureBar.symbolsRoom : 0),
+          ),
     ];
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: widget.suggestionsBelow ? parts.reversed.toList() : parts,
+      children: widget.suggestionsBelow
+          ? [...field, ...suggestions.reversed]
+          : [...suggestions, ...field],
     );
   }
 
@@ -581,6 +603,7 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
             focusNode: _focusNode,
             autofocus: widget.autofocus,
             readOnly: _isSubmitting,
+            scrollPadding: _scrollPadding,
             style: const TextStyle(color: Colors.white, fontSize: 14),
             textInputAction: TextInputAction.send,
             onSubmitted: (_) => _submit(),
@@ -671,6 +694,7 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
             focusNode: _focusNode,
             autofocus: widget.autofocus,
             readOnly: _isSubmitting,
+            scrollPadding: _scrollPadding,
             maxLines: null,
             keyboardType: TextInputType.multiline,
             textInputAction: TextInputAction.newline,

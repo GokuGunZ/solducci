@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:go_router/go_router.dart';
 import 'package:solducci/features/life_os/domain/capture/capture_reader.dart';
 import 'package:solducci/features/life_os/domain/capture/capture_search.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
@@ -266,13 +267,25 @@ void main() {
       for (final e in _entities) {
         entities.store[e.id] = e;
       }
-      await tester.pumpWidget(MaterialApp(
-        home: LifeOsExplorerView(
-          entityRepository: entities,
-          relationRepository: InMemoryRelations()..store.addAll(_relations),
-          taskGateway: tasks,
+      final router = GoRouter(routes: [
+        GoRoute(
+          path: '/',
+          builder: (_, __) => LifeOsExplorerView(
+            entityRepository: entities,
+            relationRepository: InMemoryRelations()..store.addAll(_relations),
+            taskGateway: tasks,
+          ),
         ),
-      ));
+        GoRoute(
+          path: '/life_os/entity/:id/meta/:kind',
+          builder: (_, state) => Text(
+            'aperto ${state.pathParameters['id']} ${state.pathParameters['kind']} '
+            '${state.uri.queryParameters['item']}',
+          ),
+        ),
+      ]);
+      addTearDown(router.dispose);
+      await tester.pumpWidget(MaterialApp.router(routerConfig: router));
       await tester.pumpAndSettle();
     }
 
@@ -299,6 +312,24 @@ void main() {
       expect(find.byKey(const Key('search_hit_q1')), findsOneWidget);
       expect(find.text('Serve un parser?'), findsOneWidget);
       expect(find.text('LifeOS'), findsOneWidget);
+    });
+
+    testWidgets('a result opens among those of its entity', (tester) async {
+      await pump(tester);
+      for (final (query, id, kind) in [
+        ('?parser', 'q1', 'questions'),
+        ('=', 'd1', 'decisions'),
+        ('"', 's1', 'sources'),
+        ('[ ] parser', 't1', 'tasks'),
+        ('[x]', 't3', 'tasks'),
+      ]) {
+        await search(tester, query);
+        await tester.tap(find.byKey(Key('search_hit_$id')));
+        await tester.pumpAndSettle();
+        expect(find.text('aperto LifeOS $kind $id'), findsOneWidget);
+        tester.state<NavigatorState>(find.byType(Navigator).first).pop();
+        await tester.pumpAndSettle();
+      }
     });
 
     testWidgets('archived only when asked', (tester) async {

@@ -315,6 +315,7 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
       borderRadius: beside ? 24 : 16,
       minHeight: beside ? 48 : 0,
       suggestionsBelow: widget.suggestionsBelow,
+      keepSymbolsRoom: beside,
       leadingIconColor: const Color(0xFF8B5CF6),
       availableEntities: widget.availableEntities,
       isCapturing: _isCapturing,

@@ -60,3 +60,9 @@ Nell'esploratore:
 - La bolla sopra le altre app salva i task come testo.
 - Un nome sconosciuto non crea nulla; tra due nomi uguali la cattura non sceglie.
 - La ricerca dentro la cartella di un progetto cerca solo testo.
+
+## Seconda prova, dopo le correzioni (5 min)
+- [ ] In "Ricerca veloce", Task: "Coprire i casi limite" compare rientrato sotto "Scrivere il parser", **senza ricatturarlo** (era salvato, ma non mostrato). Il contatore dice 2 task.
+- [ ] Barra dei simboli sotto il campo sia nel Centro LifeOS sia nella bolla, con l'icona della bolla in alto e in basso, a telefono aperto e chiuso.
+- [ ] In "Prova collezioni", Domande con "Anche figli e collezioni": la domanda ha la chip "da Ricerca veloce" e la risposta ha la freccia verde. Lo stesso filtro c'è ora anche nei Task.
+- [ ] Cercare `[ ]` e `?` e toccare un risultato: si apre l'elenco giusto, con la voce evidenziata e in vista. Indietro torna alla ricerca; l'icona in alto a destra apre l'entità.

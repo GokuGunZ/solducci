@@ -820,7 +820,7 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
         : 'Nessuna entità trovata per questa categoria.';
   }
 
-  /// A question, decision, source or task: opens the entity it belongs to.
+  /// A question, decision, source or task: opens it among those of its entity.
   Widget _buildHitTile(SearchHit hit) {
     final kind = switch (hit.kind) {
       CaptureLineKind.question => MetaEntityKind.questions,
@@ -835,7 +835,13 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
       key: Key('search_hit_${hit.id}'),
       borderRadius: BorderRadius.circular(12),
       onTap: () async {
-        await context.push('/life_os/entity/${hit.owner.id}', extra: hit.owner);
+        await context.push(
+          Uri(
+            path: '/life_os/entity/${hit.owner.id}/meta/${kind.name}',
+            queryParameters: {'item': hit.id},
+          ).toString(),
+          extra: hit.owner,
+        );
         if (mounted) _loadEntities();
       },
       child: Container(

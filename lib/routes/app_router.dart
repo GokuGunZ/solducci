@@ -69,6 +69,9 @@ import 'package:solducci/features/wallets/views/wallets_management_view.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/presentation/views/life_os_center_view.dart';
 import 'package:solducci/features/life_os/presentation/views/entity_vitrine_view.dart';
+import 'package:solducci/features/life_os/presentation/views/meta_entity_view.dart';
+import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:solducci/features/life_os/external_capture/capture_bubble_view.dart';
 import 'package:solducci/features/life_os/presentation/views/customize_life_os_view.dart';
 import 'package:solducci/features/life_os/presentation/views/life_os_explorer_view.dart';
@@ -517,6 +520,23 @@ class AppRouter {
           final id = state.pathParameters['id']!;
           final initial = state.extra as LifeEntity?;
           return EntityVitrineView(entityId: id, initialEntity: initial);
+        },
+      ),
+      // One MetaEntità of an entity, on the item given by `item`
+      GoRoute(
+        path: '/life_os/entity/:id/meta/:kind',
+        builder: (context, state) {
+          final id = state.pathParameters['id']!;
+          final kind = MetaEntityKind.values.asNameMap()[state.pathParameters['kind']];
+          if (kind == null) return EntityVitrineView(entityId: id);
+          return BlocProvider(
+            create: (_) => EntityVitrineView.createCubit(id, initialEntity: state.extra as LifeEntity?),
+            child: MetaEntityView(
+              kind: kind,
+              highlightId: state.uri.queryParameters['item'],
+              onOpenEntity: () => context.push('/life_os/entity/$id'),
+            ),
+          );
         },
       ),
     ],

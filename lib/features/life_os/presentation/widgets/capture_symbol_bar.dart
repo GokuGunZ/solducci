@@ -136,13 +136,15 @@ class CaptureSymbolBar extends StatelessWidget {
 
   final List<CaptureSymbol> symbols;
 
+  static const height = 34.0;
+
   const CaptureSymbolBar({super.key, required this.onInsert, this.symbols = CaptureSymbols.all});
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
       key: const Key('capture_symbol_bar'),
-      height: 34,
+      height: height,
       child: ListView(
         scrollDirection: Axis.horizontal,
         children: [

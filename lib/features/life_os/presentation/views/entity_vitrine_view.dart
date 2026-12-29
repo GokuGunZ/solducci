@@ -46,10 +46,9 @@ class EntityVitrineView extends StatelessWidget {
     this.showContextSwitcher = true,
   });
 
-  @override
-  Widget build(BuildContext context) {
-    return BlocProvider(
-      create: (context) => EntityVitrineCubit(
+  /// The cubit of one entity, already loading.
+  static EntityVitrineCubit createCubit(String entityId, {LifeEntity? initialEntity}) =>
+      EntityVitrineCubit(
         entityId: entityId,
         entityRepository: getIt<LifeEntityRepository>(),
         relationRepository: getIt<EntityRelationRepository>(),
@@ -58,7 +57,12 @@ class EntityVitrineView extends StatelessWidget {
             ? TaskServiceEntityTasks(taskService: getIt<TaskService>())
             : null,
         initialEntity: initialEntity,
-      )..load(),
+      )..load();
+
+  @override
+  Widget build(BuildContext context) {
+    return BlocProvider(
+      create: (context) => createCubit(entityId, initialEntity: initialEntity),
       child: _EntityVitrineContent(showContextSwitcher: showContextSwitcher),
     );
   }

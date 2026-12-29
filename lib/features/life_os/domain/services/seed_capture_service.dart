@@ -476,13 +476,13 @@ class SeedCaptureService {
     String? parentTaskId,
     List<EntityTaskItem> existing,
   ) async {
-    final already = parentTaskId == null
-        ? existing.where((t) => t.title == task.title).firstOrNull
-        : null;
+    // On a retry the task may be there without all its sub-tasks
+    final already = existing
+        .where((t) => t.title == task.title.trim() && t.parentId == parentTaskId)
+        .firstOrNull;
     final stored = already ??
         await tasks.create(entityId, task.title, parentTaskId: parentTaskId, dueDate: task.dueDate);
     if (already == null && task.done) await tasks.setDone(stored.id, true);
-    if (already != null) return; // sub-tasks were stored with it
     for (final sub in task.subtasks) {
       await _storeTask(tasks, entityId, sub, stored.id, existing);
     }

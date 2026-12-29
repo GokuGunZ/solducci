@@ -26,6 +26,25 @@ void main() {
   ];
 
   group('DynamicCaptureBar Unit & Widget Tests', () {
+    for (final below in [false, true]) {
+      testWidgets('symbols right under the field (suggestions below: $below)', (tester) async {
+        await tester.pumpWidget(MaterialApp(
+          home: Scaffold(
+            body: DynamicCaptureBar(availableEntities: testEntities, suggestionsBelow: below),
+          ),
+        ));
+        await tester.tap(find.byType(TextField));
+        await tester.enterText(find.byType(TextField), '!idea Prova');
+        await tester.pumpAndSettle();
+        final field = tester.getRect(find.byKey(const ValueKey('capture_container')));
+        final symbols = tester.getRect(find.byKey(const Key('capture_symbol_bar')));
+        final feedback = tester.getRect(find.byKey(const Key('capture_feedback')));
+        expect(symbols.top - field.bottom, 6);
+        expect(feedback.top >= symbols.bottom, below);
+        expect(feedback.bottom <= field.top, !below);
+      });
+    }
+
     testWidgets('Renders single-line compact layout initially', (tester) async {
       await tester.pumpWidget(
         MaterialApp(

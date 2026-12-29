@@ -121,6 +121,9 @@ void main() {
     tester.view.viewInsets = const FakeViewPadding(bottom: 600); // 300 logical
     await tester.pumpAndSettle();
     expect(tester.getRect(container).bottom, lessThanOrEqualTo(500));
+    final symbols = tester.getRect(find.byKey(const Key('capture_symbol_bar')));
+    expect(symbols.top, greaterThan(tester.getRect(container).bottom));
+    expect(symbols.bottom, lessThanOrEqualTo(500));
     expect(tester.getTopLeft(bubble).dy, tester.getTopLeft(container).dy);
   });
 
