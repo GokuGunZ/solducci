@@ -431,7 +431,10 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
       destination: widget.destination,
       notice: widget.notice,
       stageBuilder: (context, {required header, required bar, notice}) {
+        // Keyed: moving the icon past the middle reorders the column, and the bar
+        // must not be rebuilt, or the keyboard closes.
         final sliding = ClipRect(
+          key: const ValueKey('capture_bar'),
           clipper: _BesideBubble(onRight: onRight),
           child: Transform.translate(
             offset: Offset((1 - slide) * (onRight ? hidden : -hidden), 0),

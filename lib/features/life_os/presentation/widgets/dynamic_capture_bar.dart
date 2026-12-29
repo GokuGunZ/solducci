@@ -142,6 +142,9 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
   bool _isMultiline = false;
   final List<SeedMention> _mentions = [];
 
+  /// The one field of both layouts: moved, never rebuilt, so the keyboard stays.
+  final _fieldKey = GlobalKey();
+
   // Set from the first failed attempt until the seed is stored or discarded.
   String? _unsavedSeedId;
   bool _isSubmitting = false;
@@ -575,27 +578,7 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
           Icon(widget.leadingIcon, color: widget.leadingIconColor, size: 20),
           const SizedBox(width: 10),
         ],
-        Expanded(
-          child: TextField(
-            controller: _controller,
-            focusNode: _focusNode,
-            autofocus: widget.autofocus,
-            readOnly: _isSubmitting,
-            style: const TextStyle(color: Colors.white, fontSize: 14),
-            textInputAction: TextInputAction.send,
-            // Without this Flutter drops the focus on send, and the next
-            // thought would need another tap on the field.
-            onEditingComplete: () {},
-            onSubmitted: (_) => _submit(),
-            decoration: InputDecoration(
-              hintText: widget.hintText,
-              hintStyle: const TextStyle(color: Colors.white30, fontSize: 14),
-              border: InputBorder.none,
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(vertical: 8),
-            ),
-          ),
-        ),
+        Expanded(child: _buildField(multiline: false)),
         const SizedBox(width: 6),
         _buildSendButton(),
       ],
@@ -669,25 +652,38 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
             minHeight: 48,
             maxHeight: 180,
           ),
-          child: TextField(
-            controller: _controller,
-            focusNode: _focusNode,
-            autofocus: widget.autofocus,
-            readOnly: _isSubmitting,
-            maxLines: null,
-            keyboardType: TextInputType.multiline,
-            textInputAction: TextInputAction.newline,
-            style: const TextStyle(color: Colors.white, fontSize: 14.5, height: 1.4),
-            decoration: InputDecoration(
-              hintText: widget.hintText,
-              hintStyle: const TextStyle(color: Colors.white30, fontSize: 14),
-              border: InputBorder.none,
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(vertical: 4),
-            ),
-          ),
+          child: _buildField(multiline: true),
         ),
       ],
+    );
+  }
+
+  /// The keyboard keeps the settings it opened with, so they are the same in both
+  /// layouts: the send key always collects.
+  Widget _buildField({required bool multiline}) {
+    return TextField(
+      key: _fieldKey,
+      controller: _controller,
+      focusNode: _focusNode,
+      autofocus: widget.autofocus,
+      readOnly: _isSubmitting,
+      maxLines: multiline ? null : 1,
+      keyboardType: TextInputType.text,
+      textInputAction: TextInputAction.send,
+      onSubmitted: (_) => _submit(),
+      // A bar that stays for the next thought keeps the keyboard; one handing
+      // over to something else lets it go.
+      onEditingComplete: widget.onSubmit == null ? () {} : null,
+      style: multiline
+          ? const TextStyle(color: Colors.white, fontSize: 14.5, height: 1.4)
+          : const TextStyle(color: Colors.white, fontSize: 14),
+      decoration: InputDecoration(
+        hintText: widget.hintText,
+        hintStyle: const TextStyle(color: Colors.white30, fontSize: 14),
+        border: InputBorder.none,
+        isDense: true,
+        contentPadding: EdgeInsets.symmetric(vertical: multiline ? 4 : 8),
+      ),
     );
   }
 
