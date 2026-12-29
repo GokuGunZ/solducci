@@ -216,12 +216,14 @@ class QuickSizePicker extends StatelessWidget {
 
 /// Quick edit dialog for tags
 class QuickTagPicker extends StatefulWidget {
+  final String documentId;
   final String? taskId;
   final List<Tag> currentTags;
   final Function(List<Tag>) onSelected;
 
   const QuickTagPicker({
     super.key,
+    required this.documentId,
     this.taskId,
     required this.currentTags,
     required this.onSelected,
@@ -233,7 +235,7 @@ class QuickTagPicker extends StatefulWidget {
 
 class _QuickTagPickerState extends State<QuickTagPicker> {
   final _tagService = TagService();
-  List<Tag> _allTags = [];
+  late List<Tag> _allTags = widget.currentTags;
   List<String> _selectedTagIds = [];
   bool _isLoading = true;
 
@@ -246,10 +248,10 @@ class _QuickTagPickerState extends State<QuickTagPicker> {
 
   Future<void> _loadTags() async {
     try {
-      final tags = await _tagService.getRootTags();
+      final tags = await _tagService.getTagsForDocument(widget.documentId);
       if (mounted) {
         setState(() {
-          _allTags = tags;
+          _allTags = tagsToOffer(tags, widget.currentTags);
           _isLoading = false;
         });
       }

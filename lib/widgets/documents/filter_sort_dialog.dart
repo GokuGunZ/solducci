@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:solducci/models/task.dart';
 import 'package:solducci/models/tag.dart';
+import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/tag_service.dart';
 import 'package:solducci/theme/todo_theme.dart';
 import 'package:solducci/widgets/common/todo_app_bar.dart';
@@ -174,7 +175,7 @@ class _FilterSortDialogState extends State<FilterSortDialog> {
 
   Future<void> _loadTags() async {
     try {
-      final tags = await _tagService.getRootTags();
+      final tags = await _tagService.getRootTags(ContextManager().currentContext);
       if (mounted) {
         setState(() {
           _availableTags = tags;

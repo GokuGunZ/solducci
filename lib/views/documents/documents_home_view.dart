@@ -43,6 +43,7 @@ class _DocumentsHomeViewState extends State<DocumentsHomeView> {
 
   TodoDocument? _currentDocument;
   List<Tag> _tags = [];
+  ExpenseContext? _tagsContext;
   bool _isLoadingTags = true;
   late CategoryScrollBarController<Task, Tag> _categoryController;
   final ValueNotifier<bool> _showAllTaskPropertiesNotifier =
@@ -90,7 +91,14 @@ class _DocumentsHomeViewState extends State<DocumentsHomeView> {
     );
   }
 
+  /// The tags shown are those of the list on screen, also when a view mixes contexts.
+  ExpenseContext get _documentContext => _currentDocument == null
+      ? ContextManager().currentContext
+      : ExpenseContext.owning(_currentDocument!.groupId);
+
   Future<void> _loadTags() async {
+    final tagsContext = _documentContext;
+    _tagsContext = tagsContext;
     setState(() => _isLoadingTags = true);
 
     _tagsSubscription?.cancel();
@@ -99,7 +107,7 @@ class _DocumentsHomeViewState extends State<DocumentsHomeView> {
     final completer = Completer<void>();
     bool isFirstEmission = true;
 
-    _tagsSubscription = _tagService.stream.listen(
+    _tagsSubscription = _tagService.stream(tagsContext).listen(
       (tags) {
         if (mounted) {
           setState(() {
@@ -146,7 +154,7 @@ class _DocumentsHomeViewState extends State<DocumentsHomeView> {
       barrierColor: Colors.black54,
       transitionDuration: const Duration(milliseconds: 300),
       pageBuilder: (context, animation, secondaryAnimation) {
-        return const TagFormDialog(tag: null);
+        return TagFormDialog(groupId: _documentContext.groupId);
       },
       transitionBuilder: (context, animation, secondaryAnimation, child) {
         return FadeTransition(
@@ -297,6 +305,12 @@ class _DocumentsHomeViewState extends State<DocumentsHomeView> {
             } else {
               _currentDocument = documents.first;
             }
+          }
+
+          if (_tagsContext != _documentContext) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (mounted && _tagsContext != _documentContext) _loadTags();
+            });
           }
 
           // Loading tags

@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solducci/models/dashboard_config.dart';
-import 'package:solducci/models/document.dart';
 import 'package:solducci/models/task.dart';
 import 'package:solducci/domain/repositories/task_repository.dart';
 import 'package:solducci/core/di/service_locator.dart';
@@ -336,21 +335,6 @@ class _FocusTasksWidgetState extends State<FocusTasksWidget> {
   Future<void> _loadSources([ExpenseContext? contextOverride]) async {
     final currentContext = contextOverride ?? _lastContext ?? ContextManager().currentContext;
     final contextDocs = await DocumentService().getDocumentsForContext(currentContext, 'todo');
-    List<Document> userDocs = [];
-    try {
-      userDocs = await DocumentService().getDocumentsByType('todo').first.timeout(
-        const Duration(milliseconds: 1500),
-        onTimeout: () => [],
-      );
-    } catch (_) {}
-
-    final Map<String, Document> uniqueDocs = {};
-    for (final doc in contextDocs) {
-      uniqueDocs[doc.id] = doc;
-    }
-    for (final doc in userDocs) {
-      uniqueDocs[doc.id] = doc;
-    }
 
     final allSources = <_TaskFilterSource>[
       const _TaskFilterSource(
@@ -362,7 +346,7 @@ class _FocusTasksWidgetState extends State<FocusTasksWidget> {
       ),
     ];
 
-    for (final doc in uniqueDocs.values) {
+    for (final doc in contextDocs) {
       final isGroupDoc = doc.groupId != null;
       final displayTitle = isGroupDoc &&
               (doc.title.toLowerCase() == 'my tasks' ||

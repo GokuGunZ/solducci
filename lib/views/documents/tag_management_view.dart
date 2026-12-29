@@ -2,10 +2,12 @@ import 'package:solducci/widgets/solducci_app_bar.dart';
 import 'dart:ui';
 import 'package:flutter/material.dart';
 import 'package:solducci/models/tag.dart';
+import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/tag_service.dart';
 import 'package:solducci/widgets/documents/tag_form_dialog.dart';
 import 'package:solducci/theme/todo_theme.dart';
 import 'package:solducci/widgets/common/glassmorphic_fab.dart';
+import 'package:solducci/widgets/common/view_group_picker_sheet.dart';
 
 /// View for managing tags (CRUD operations)
 class TagManagementView extends StatefulWidget {
@@ -24,7 +26,14 @@ class _TagManagementViewState extends State<TagManagementView> {
   @override
   void initState() {
     super.initState();
+    ContextManager().addListener(_loadTags);
     _loadTags();
+  }
+
+  @override
+  void dispose() {
+    ContextManager().removeListener(_loadTags);
+    super.dispose();
   }
 
   Future<void> _loadTags() async {
@@ -34,7 +43,7 @@ class _TagManagementViewState extends State<TagManagementView> {
         _error = null;
       });
 
-      final tags = await _tagService.getRootTags();
+      final tags = await _tagService.getRootTags(ContextManager().currentContext);
 
       if (mounted) {
         setState(() {
@@ -59,7 +68,7 @@ class _TagManagementViewState extends State<TagManagementView> {
       builder: (context) => AlertDialog(
         title: const Text('Elimina Tag'),
         content: Text(
-          'Sei sicuro di voler eliminare il tag "${tag.name}"?\n\nQuesto rimuoverà il tag da tutte le task associate.',
+          'Sei sicuro di voler eliminare il tag "${tag.name}"?\n\nQuesto rimuoverà il tag da tutte le task associate${tag.groupId == null ? '.' : ', per tutti i membri del gruppo.'}',
         ),
         actions: [
           TextButton(
@@ -406,9 +415,20 @@ class _TagManagementViewState extends State<TagManagementView> {
   }
 
   Future<void> _showTagFormDialog(Tag? tag) async {
+    final current = ContextManager().currentContext;
+    var groupId = current.groupId;
+    if (tag == null && current.isView) {
+      final choice = await ViewGroupPickerSheet.show(
+        context,
+        title: 'Nuovo tag',
+        subtitle: 'Scegli in quale contesto creare questo tag',
+      );
+      if (choice == null || !mounted) return;
+      groupId = choice.groupId;
+    }
     final result = await showDialog<bool>(
       context: context,
-      builder: (context) => TagFormDialog(tag: tag),
+      builder: (context) => TagFormDialog(tag: tag, groupId: groupId),
     );
 
     // Reload tags if changes were saved

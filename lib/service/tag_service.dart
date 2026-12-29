@@ -1,5 +1,38 @@
+import 'package:solducci/core/context/context_query_specification.dart';
 import 'package:solducci/models/tag.dart';
+import 'package:solducci/service/context_manager.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// The tag is gone, or belongs to a context the user is no longer part of.
+class TagUnavailableException implements Exception {
+  const TagUnavailableException();
+  @override
+  String toString() => 'Questo tag non è più disponibile';
+}
+
+class TagNameTakenException implements Exception {
+  const TagNameTakenException();
+  @override
+  String toString() => 'Esiste già un tag con questo nome';
+}
+
+/// The rows of [context]: personal tags of [userId], or tags of its groups.
+List<Map<String, dynamic>> tagRowsOf(
+  List<Map<String, dynamic>> rows,
+  ExpenseContext context,
+  String userId,
+) =>
+    rows.where((row) {
+      final groupId = row['group_id'] as String?;
+      return context.covers(groupId) && (groupId != null || row['user_id'] == userId);
+    }).toList();
+
+/// What a picker offers: the tags of the context, plus those already on the item.
+/// Without these, saving would silently take off what the picker does not know.
+List<Tag> tagsToOffer(List<Tag> ofContext, List<Tag> onItem) => [
+      ...ofContext,
+      ...onItem.where((tag) => !ofContext.any((t) => t.id == tag.id)),
+    ];
 
 /// Service for managing tags with hierarchical support
 /// Tags can be organized in parent-child relationships forming a tree structure
@@ -11,36 +44,25 @@ class TagService {
 
   final _supabase = Supabase.instance.client;
 
-  /// Get real-time stream of all user's tags with hierarchy built
-  Stream<List<Tag>> get stream {
+  /// Real-time tags of [context] with hierarchy built.
+  Stream<List<Tag>> stream(ExpenseContext context) =>
+      _watch(context).map(_buildTagTree);
+
+  /// Real-time flat list of the tags of [context] (without hierarchy structure)
+  Stream<List<Tag>> flatStream(ExpenseContext context) =>
+      _watch(context).map(_parseTags);
+
+  Stream<List<Map<String, dynamic>>> _watch(ExpenseContext context) {
     final userId = _supabase.auth.currentUser?.id;
+    if (userId == null) return Stream.value([]);
 
-    if (userId == null) {
-      return Stream.value([]);
-    }
-
+    // A stream takes one plain filter only, and the server already limits the rows
+    // to those the user can see: the context is applied here.
     return _supabase
         .from('tags')
         .stream(primaryKey: ['id'])
-        .eq('user_id', userId)
         .order('name')
-        .map((data) => _buildTagTree(data));
-  }
-
-  /// Get flat list of tags (without hierarchy structure)
-  Stream<List<Tag>> get flatStream {
-    final userId = _supabase.auth.currentUser?.id;
-
-    if (userId == null) {
-      return Stream.value([]);
-    }
-
-    return _supabase
-        .from('tags')
-        .stream(primaryKey: ['id'])
-        .eq('user_id', userId)
-        .order('name')
-        .map((data) => _parseTags(data));
+        .map((rows) => tagRowsOf(rows, context, userId));
   }
 
   /// Get a single tag by ID
@@ -64,16 +86,16 @@ class TagService {
     }
   }
 
-  /// Get root tags (tags without parent) - defaults to personal tags
-  Future<List<Tag>> getRootTags({String? userId}) async {
+  /// Root tags (without parent) of [context].
+  Future<List<Tag>> getRootTags(ExpenseContext context) async {
     try {
-      final effectiveUserId = userId ?? _supabase.auth.currentUser?.id;
-      if (effectiveUserId == null) return [];
+      final userId = _supabase.auth.currentUser?.id;
+      if (userId == null) return [];
 
       final response = await _supabase
           .from('tags')
           .select()
-          .eq('user_id', effectiveUserId)
+          .filterByContext(context, currentUserId: userId)
           .isFilter('parent_tag_id', null)
           .order('name');
 
@@ -81,6 +103,18 @@ class TagService {
     } catch (e) {
       return [];
     }
+  }
+
+  /// Tags that can be put on the items of a document: those of its own context,
+  /// whatever the active one is.
+  Future<List<Tag>> getTagsForDocument(String documentId) async {
+    final document = await _supabase
+        .from('documents')
+        .select('group_id')
+        .eq('id', documentId)
+        .maybeSingle();
+    if (document == null) return [];
+    return getRootTags(ExpenseContext.owning(document['group_id'] as String?));
   }
 
   /// Get child tags of a specific parent tag
@@ -174,10 +208,15 @@ class TagService {
           .single();
 
       return Tag.fromMap(response);
+    } on PostgrestException catch (e) {
+      throw _readable(e);
     } catch (e) {
       rethrow;
     }
   }
+
+  Object _readable(PostgrestException e) =>
+      e.code == '23505' ? const TagNameTakenException() : e;
 
   /// Update an existing tag
   Future<void> updateTag(Tag tag) async {
@@ -185,11 +224,6 @@ class TagService {
       final userId = _supabase.auth.currentUser?.id;
       if (userId == null) {
         throw Exception('User not authenticated');
-      }
-
-      // Verify ownership
-      if (tag.userId != userId) {
-        throw Exception('Cannot update tag owned by another user');
       }
 
       // Prevent circular reference in hierarchy
@@ -203,11 +237,16 @@ class TagService {
 
       final dataToUpdate = tag.toUpdateMap();
 
-      await _supabase
+      // Who can edit a tag is up to the database: its owner, or any member of its
+      // group. A refused change touches no row and raises nothing.
+      final changed = await _supabase
           .from('tags')
           .update(dataToUpdate)
           .eq('id', tag.id)
-          .eq('user_id', userId);
+          .select('id');
+      if (changed.isEmpty) throw const TagUnavailableException();
+    } on PostgrestException catch (e) {
+      throw _readable(e);
     } catch (e) {
       rethrow;
     }
@@ -222,11 +261,12 @@ class TagService {
         throw Exception('User not authenticated');
       }
 
-      await _supabase
+      final deleted = await _supabase
           .from('tags')
           .delete()
           .eq('id', tagId)
-          .eq('user_id', userId);
+          .select('id');
+      if (deleted.isEmpty) throw const TagUnavailableException();
     } catch (e) {
       rethrow;
     }
@@ -241,7 +281,7 @@ class TagService {
       final response = await _supabase
           .from('tags')
           .select()
-          .eq('user_id', userId)
+          .filterByContext(ContextManager().currentContext, currentUserId: userId)
           .ilike('name', '%$query%')
           .order('name');
 
@@ -260,7 +300,7 @@ class TagService {
       final response = await _supabase
           .from('tags')
           .select()
-          .eq('user_id', userId)
+          .filterByContext(ContextManager().currentContext, currentUserId: userId)
           .eq('color', color)
           .order('name');
 
@@ -279,7 +319,7 @@ class TagService {
       final response = await _supabase
           .from('tags')
           .select()
-          .eq('user_id', userId)
+          .filterByContext(ContextManager().currentContext, currentUserId: userId)
           .eq('use_advanced_states', true)
           .order('name');
 

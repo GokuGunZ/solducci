@@ -5,6 +5,8 @@ import 'package:solducci/models/task.dart';
 import 'package:solducci/models/space_items.dart';
 import 'package:solducci/models/time_scenario.dart';
 import 'package:intl/intl.dart';
+import 'package:solducci/core/context/context_query_specification.dart';
+import 'package:solducci/service/context_manager.dart';
 
 class ImportantHubView extends StatefulWidget {
   const ImportantHubView({super.key});
@@ -23,19 +25,28 @@ class _ImportantHubViewState extends State<ImportantHubView> {
   @override
   void initState() {
     super.initState();
+    ContextManager().addListener(_fetchData);
     _fetchData();
+  }
+
+  @override
+  void dispose() {
+    ContextManager().removeListener(_fetchData);
+    super.dispose();
   }
 
   Future<void> _fetchData() async {
     try {
       final supabase = Supabase.instance.client;
+      final activeContext = ContextManager().currentContext;
       final now = DateTime.now();
       final inTwoDays = now.add(const Duration(days: 2));
 
       // Tasks in scadenza
       final tasksRes = await supabase
           .from('tasks')
-          .select()
+          .select('*, documents!inner(user_id, group_id)')
+          .filterByContext(activeContext, referencedTable: 'documents')
           .neq('status', 'completed')
           .not('due_date', 'is', null)
           .gte('due_date', now.subtract(const Duration(days: 30)).toIso8601String()) // Overdue limit
@@ -47,7 +58,8 @@ class _ImportantHubViewState extends State<ImportantHubView> {
       // Eventi imminenti
       final eventsRes = await supabase
           .from('time_scenarios')
-          .select()
+          .select('*, documents!inner(user_id, group_id)')
+          .filterByContext(activeContext, referencedTable: 'documents')
           .gte('start_date', now.toUtc().toIso8601String())
           .lte('start_date', inTwoDays.toUtc().toIso8601String())
           .order('start_date', ascending: true)
@@ -57,7 +69,8 @@ class _ImportantHubViewState extends State<ImportantHubView> {
       // Asterischi non risolti
       final asteriskRes = await supabase
           .from('asterisk_items')
-          .select()
+          .select('*, documents!inner(user_id, group_id)')
+          .filterByContext(activeContext, referencedTable: 'documents')
           .eq('is_resolved', false)
           .order('created_at', ascending: false)
           .limit(3);
@@ -66,12 +79,15 @@ class _ImportantHubViewState extends State<ImportantHubView> {
       // Spesa da comprare
       final shoppingRes = await supabase
           .from('shopping_list_items')
-          .select()
+          .select('*, documents!inner(user_id, group_id)')
+          .filterByContext(activeContext, referencedTable: 'documents')
           .eq('is_bought', false)
           .order('created_at', ascending: false)
           .limit(3);
       final unboughtShopping = shoppingRes.map((e) => ShoppingListItem.fromMap(e)).toList();
 
+      // The context changed meanwhile: another load is on its way.
+      if (activeContext != ContextManager().currentContext) return;
       if (mounted) {
         setState(() {
           _upcomingTasks = upcomingTasks;

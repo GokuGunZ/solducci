@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:solducci/models/document.dart';
+import 'package:solducci/core/context/context_query_specification.dart';
 import 'package:solducci/models/expense_form.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/document_service.dart';
@@ -134,7 +134,8 @@ class BentoWidgetConfigRegistry {
       final endDayStr = DateTime(now.year, now.month, now.day, 23, 59, 59).toIso8601String();
       final urgentTasks = await supabase
           .from('tasks')
-          .select('title')
+          .select('title, documents!inner(user_id, group_id)')
+          .filterByContext(context, referencedTable: 'documents')
           .neq('status', 'completed')
           .or('priority.in.(urgent,high),due_date.lte.$endDayStr')
           .limit(3);
@@ -160,23 +161,8 @@ class BentoWidgetConfigRegistry {
 
     try {
       final contextDocs = await DocumentService().getDocumentsForContext(context, 'todo');
-      List<Document> userDocs = [];
-      try {
-        userDocs = await DocumentService().getDocumentsByType('todo').first.timeout(
-          const Duration(milliseconds: 1500),
-          onTimeout: () => [],
-        );
-      } catch (_) {}
 
-      final Map<String, Document> uniqueDocs = {};
       for (final doc in contextDocs) {
-        uniqueDocs[doc.id] = doc;
-      }
-      for (final doc in userDocs) {
-        uniqueDocs[doc.id] = doc;
-      }
-
-      for (final doc in uniqueDocs.values) {
         String? docPreview;
         try {
           final res = await supabase
@@ -457,23 +443,8 @@ class BentoWidgetConfigRegistry {
 
     try {
       final contextDocs = await DocumentService().getDocumentsForContext(context, 'dispensa');
-      List<Document> userDocs = [];
-      try {
-        userDocs = await DocumentService().getDocumentsByType('dispensa').first.timeout(
-          const Duration(milliseconds: 1500),
-          onTimeout: () => [],
-        );
-      } catch (_) {}
 
-      final Map<String, Document> uniqueDocs = {};
       for (final doc in contextDocs) {
-        uniqueDocs[doc.id] = doc;
-      }
-      for (final doc in userDocs) {
-        uniqueDocs[doc.id] = doc;
-      }
-
-      for (final doc in uniqueDocs.values) {
         String? preview;
         try {
           final res = await supabase

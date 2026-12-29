@@ -7,6 +7,7 @@ import 'package:solducci/features/life_os/domain/services/project_hierarchy_serv
 import 'package:solducci/features/life_os/presentation/widgets/entity_action_dialogs.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_entity_tile.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
+import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:solducci/widgets/solducci_app_bar.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -24,12 +25,14 @@ class LifeOsExplorerView extends StatefulWidget {
   final SemanticRole? initialRole;
   final LifeEntityRepository? entityRepository;
   final EntityRelationRepository? relationRepository;
+  final ContextManager? contextManager;
 
   const LifeOsExplorerView({
     super.key,
     this.initialRole,
     this.entityRepository,
     this.relationRepository,
+    this.contextManager,
   });
 
   @override
@@ -38,6 +41,7 @@ class LifeOsExplorerView extends StatefulWidget {
 
 class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
   late final LifeEntityRepository _entityRepository;
+  late final ContextManager _contextManager = widget.contextManager ?? ContextManager();
   EntityRelationRepository? _relationRepository;
 
   List<LifeEntity> _entities = [];
@@ -60,11 +64,13 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
     _relationRepository = widget.relationRepository ??
         (getIt.isRegistered<EntityRelationRepository>() ? getIt<EntityRelationRepository>() : null);
     _selectedRole = widget.initialRole;
+    _contextManager.addListener(_loadEntities);
     _loadEntities();
   }
 
   @override
   void dispose() {
+    _contextManager.removeListener(_loadEntities);
     _searchController.dispose();
     super.dispose();
   }
@@ -84,7 +90,10 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
     });
 
     try {
-      final items = await _entityRepository.getEntities();
+      final activeContext = _contextManager.currentContext;
+      final items = (await _entityRepository.getEntities())
+          .where((e) => activeContext.covers(e.groupId))
+          .toList();
       final Map<String, String> parentMap = {};
       if (_relationRepository != null && items.isNotEmpty) {
         try {
@@ -99,6 +108,8 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
         } catch (_) {}
       }
 
+      // The context changed meanwhile: another load is on its way.
+      if (activeContext != _contextManager.currentContext) return;
       if (mounted) {
         setState(() {
           _entities = items;
