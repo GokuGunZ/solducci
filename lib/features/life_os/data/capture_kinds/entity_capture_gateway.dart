@@ -20,15 +20,44 @@ class EntityCaptureGateway {
     required String userId,
     required String? groupId,
   }) async {
-    final all =
-        _client.from('documents').select('id, title').eq('document_type', kind.list!.documentType);
-    final mine = groupId == null
-        ? all.eq('user_id', userId).isFilter('group_id', null)
-        : all.eq('group_id', groupId);
-    final rows = await mine.order('updated_at', ascending: false);
+    final rows =
+        await _documents('id, title', kind, userId, groupId).order('updated_at', ascending: false);
     return [
       for (final row in rows) CaptureList(id: row['id'] as String, title: row['title'] as String),
     ];
+  }
+
+  /// The paths of the folders holding notes in one destination.
+  Future<Set<String>> folders({required String userId, required String? groupId}) async {
+    final rows = await _documents('metadata', CaptureKind.note, userId, groupId);
+    return {
+      for (final row in rows)
+        if (row['metadata'] case {'folder': final String folder} when folder.trim().isNotEmpty)
+          folder.trim(),
+    };
+  }
+
+  /// The names still to buy in a shopping list.
+  Future<List<String>> productsToBuy(String listId) async {
+    final rows = await _client
+        .from(CaptureKind.product.list!.itemTable)
+        .select('name')
+        .eq('document_id', listId)
+        .eq('is_bought', false);
+    return [for (final row in rows) row['name'] as String];
+  }
+
+  PostgrestFilterBuilder<PostgrestList> _documents(
+    String columns,
+    CaptureKind kind,
+    String userId,
+    String? groupId,
+  ) {
+    final all =
+        _client.from('documents').select(columns).eq('document_type', kind.list!.documentType);
+    return groupId == null
+        ? all.eq('user_id', userId).isFilter('group_id', null)
+        : all.eq('group_id', groupId);
   }
 
   /// Whether all of [plan] is on the server: its rows are written together.
@@ -40,13 +69,24 @@ class EntityCaptureGateway {
 
   /// Writes [plan]. With [isRetry] an earlier attempt may have created the list.
   Future<void> store(EntityCapturePlan plan, {bool isRetry = false}) async {
-    if (plan.createsList && !(isRetry && await _listExists(plan))) {
+    final about = {
+      'title': plan.list.title,
+      if (plan.folder != null) 'metadata': {'folder': plan.folder},
+    };
+    if (plan.createsList && isRetry && await _listExists(plan)) {
+      // A note may have been changed since the attempt that got this far
+      if (plan.kind.hasFolder) {
+        await _client
+            .from('documents')
+            .update({'metadata': <String, dynamic>{}, ...about}).eq('id', plan.list.id!);
+      }
+    } else if (plan.createsList) {
       await _client.from('documents').insert({
         'id': plan.list.id,
         'user_id': plan.groupId == null ? plan.userId : null,
         'group_id': plan.groupId,
         'document_type': plan.kind.list!.documentType,
-        'title': plan.list.title,
+        ...about,
       });
     }
     try {
@@ -65,13 +105,20 @@ class EntityCaptureGateway {
   /// anything else in it.
   Future<void> undo(EntityCapturePlan plan) async {
     final table = plan.kind.list!.itemTable;
+    if (plan.createsList) {
+      final items = await _client.from(table).select('id').eq('document_id', plan.list.id!);
+      if (items.every((item) => plan.ids.contains(item['id']))) {
+        // Its items go with it
+        await _client.from('documents').delete().eq('id', plan.list.id!);
+        if (!await _listExists(plan)) return;
+        // Without its text the note would be left empty
+        if (plan.kind.hasFolder) throw StateError('Not deleted');
+      }
+    }
     await _client.from(table).delete().inFilter('id', plan.ids);
     // A delete that is not allowed changes nothing, without an error
     final left = await _client.from(table).select('id').inFilter('id', plan.ids);
     if (left.isNotEmpty) throw StateError('Not deleted');
-    if (!plan.createsList) return;
-    final others = await _client.from(table).select('id').eq('document_id', plan.list.id!).limit(1);
-    if (others.isEmpty) await _client.from('documents').delete().eq('id', plan.list.id!);
   }
 
   Future<bool> _listExists(EntityCapturePlan plan) async {

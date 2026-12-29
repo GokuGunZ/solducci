@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/entity_draft.dart';
 import 'package:solducci/features/life_os/external_capture/capture_controller.dart';
 
-/// Chooses the list something goes in, or names a new one.
+/// Chooses the list something goes in, or names a new one. For notes, the folder.
 class CaptureListSheet extends StatefulWidget {
   final CaptureController controller;
   const CaptureListSheet._(this.controller);
@@ -39,6 +39,7 @@ class _CaptureListSheetState extends State<CaptureListSheet> {
   @override
   Widget build(BuildContext context) {
     final controller = widget.controller;
+    final folders = controller.kind.hasFolder;
     return Padding(
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: ListenableBuilder(
@@ -47,9 +48,10 @@ class _CaptureListSheetState extends State<CaptureListSheet> {
           shrinkWrap: true,
           padding: const EdgeInsets.symmetric(vertical: 12),
           children: [
-            for (final list in controller.lists)
+            for (final list in [if (folders) CaptureList.noFolder, ...controller.lists])
               ListTile(
-                leading: Icon(controller.kind.icon, color: controller.kind.color),
+                leading: Icon(folders ? Icons.folder_outlined : controller.kind.icon,
+                    color: controller.kind.color),
                 title: Text(list.title, style: const TextStyle(color: Colors.white)),
                 trailing: list.id == controller.captureList?.id
                     ? Icon(Icons.check_rounded, color: controller.kind.color)
@@ -57,12 +59,14 @@ class _CaptureListSheetState extends State<CaptureListSheet> {
                 onTap: () => Navigator.of(context).pop(list),
               ),
             if (controller.listsStatus == LoadStatus.loading)
-              const ListTile(
-                title: Text('Carico le liste…', style: TextStyle(color: Colors.white54)),
+              ListTile(
+                title: Text(folders ? 'Carico le cartelle…' : 'Carico le liste…',
+                    style: const TextStyle(color: Colors.white54)),
               ),
             if (controller.listsStatus == LoadStatus.failed)
               ListTile(
-                title: const Text('Liste non disponibili', style: TextStyle(color: Colors.white54)),
+                title: Text(folders ? 'Cartelle non disponibili' : 'Liste non disponibili',
+                    style: const TextStyle(color: Colors.white54)),
                 trailing: TextButton(
                   onPressed: controller.reloadLists,
                   child: const Text('Riprova'),
@@ -78,9 +82,9 @@ class _CaptureListSheetState extends State<CaptureListSheet> {
                   textInputAction: TextInputAction.done,
                   onSubmitted: (_) => _create(),
                   style: const TextStyle(color: Colors.white),
-                  decoration: const InputDecoration(
-                    hintText: 'Nome della lista',
-                    hintStyle: TextStyle(color: Colors.white38),
+                  decoration: InputDecoration(
+                    hintText: folders ? 'Nome della cartella' : 'Nome della lista',
+                    hintStyle: const TextStyle(color: Colors.white38),
                   ),
                 ),
                 trailing: TextButton(onPressed: _create, child: const Text('Usa')),
@@ -88,7 +92,8 @@ class _CaptureListSheetState extends State<CaptureListSheet> {
             else
               ListTile(
                 leading: const Icon(Icons.add_rounded, color: Colors.white70),
-                title: const Text('Nuova lista', style: TextStyle(color: Colors.white)),
+                title: Text(folders ? 'Nuova cartella' : 'Nuova lista',
+                    style: const TextStyle(color: Colors.white)),
                 onTap: () => setState(() => _naming = true),
               ),
           ],

@@ -67,7 +67,7 @@ class _CaptureReceiptStripState extends State<CaptureReceiptStrip> {
               ),
             ),
           ),
-          if (open != null)
+          if (open != null && receipt.plan.kind.canOpen)
             TextButton(
               onPressed: receipt.undoing ? null : () => open(receipt.plan),
               child: const Text('Apri', style: TextStyle(fontSize: 12.5)),

@@ -93,13 +93,18 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  Future<CaptureController> openOnLink(WidgetTester tester, {double y = 300}) async {
+  Finder kindInGrid(CaptureKind kind) => find.byKey(ValueKey('capture_kind_${kind.name}'));
+
+  Future<CaptureController> openOn(WidgetTester tester, CaptureKind kind, {double y = 300}) async {
     final controller = await open(tester, y: y);
     await hold(tester, bubble);
-    await tester.tap(link);
+    await tester.tap(kindInGrid(kind));
     await tester.pumpAndSettle();
     return controller;
   }
+
+  Future<CaptureController> openOnLink(WidgetTester tester, {double y = 300}) =>
+      openOn(tester, CaptureKind.resource, y: y);
 
   /// One key at a time, as from a keyboard.
   Future<void> type(WidgetTester tester, String text) async {
@@ -276,6 +281,107 @@ void main() {
     expect(rest.documents, hasLength(2), reason: 'created only on sending');
   });
 
+  testWidgets('products: a chip each, changed from the chip without losing the keyboard',
+      (tester) async {
+    rest
+      ..addList('s1', 'Casa', type: 'shopping_list')
+      ..tables['shopping_list_items']!
+          .add({'id': 'a', 'document_id': 's1', 'name': 'Latte', 'is_bought': false});
+    await openOn(tester, CaptureKind.product);
+    await type(tester, 'latte, 2 uova');
+    expect(chip('Casa'), findsOneWidget);
+    expect(chip('latte ×1 · già in lista'), findsOneWidget);
+    expect(chip('uova ×2'), findsOneWidget);
+    expect(find.byKey(const Key('link_chip_empty')), findsNothing);
+
+    await tester.ensureVisible(chip('uova ×2'));
+    await tester.tap(find.text('uova ×2'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Più uova'));
+    await tester.pumpAndSettle();
+    expect(text(tester), 'latte, uova x3');
+    await tester.ensureVisible(find.text('conf'));
+    await tester.tap(find.text('conf'));
+    await tester.pumpAndSettle();
+    expect(text(tester), 'latte, uova x3 conf');
+    await tester.tap(find.byTooltip('Fatto'));
+    await tester.pumpAndSettle();
+    expect(chip('uova 3 conf'), findsOneWidget);
+    expect(tester.testTextInput.isVisible, isTrue);
+
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pumpAndSettle();
+    expect(rest.tables['shopping_list_items'], hasLength(3));
+    expect(find.text('2 prodotti in Casa'), findsOneWidget);
+    expect(find.text('Apri'), findsNothing);
+  });
+
+  testWidgets('a number that is part of the name: the cross leaves it there', (tester) async {
+    await openOn(tester, CaptureKind.product);
+    await type(tester, '7 up');
+    expect(chip('up ×7'), findsOneWidget);
+    await tester.tap(find.byTooltip('Il numero fa parte del nome: 7 up'));
+    await tester.pumpAndSettle();
+    expect(chip('7 up ×1'), findsOneWidget);
+    expect(text(tester), '7 up');
+    await tester.tap(find.byKey(const Key('entity_send')));
+    await tester.pumpAndSettle();
+    expect(rest.tables['shopping_list_items']!.single['name'], '7 up');
+  });
+
+  testWidgets('a note is made of lines, goes in a folder, and is stored by the button',
+      (tester) async {
+    rest.addList('n1', 'Vecchia', type: 'note', folder: 'Progetti');
+    await openOn(tester, CaptureKind.note);
+    expect(tester.widget<TextField>(field).textInputAction, TextInputAction.newline);
+    await tester.tap(chip('Nessuna cartella'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nuova cartella'), findsOneWidget);
+    await tester.tap(find.text('Progetti'));
+    await tester.pumpAndSettle();
+    expect(chip('Progetti'), findsOneWidget);
+    await type(tester, 'Idea\ntesto');
+    await tester.tap(find.byTooltip('Salva Nota'));
+    await tester.pumpAndSettle();
+    expect(find.text('Idea in Progetti'), findsOneWidget);
+    expect(rest.tables['note_items']!.single['content'], 'testo');
+  });
+
+  testWidgets('from a kind to another the text stays and the keyboard too', (tester) async {
+    await openOnLink(tester);
+    await type(tester, 'parlare di soldi');
+    await tester.tap(find.text('Link'));
+    await tester.pumpAndSettle();
+    await tester.tap(kindInGrid(CaptureKind.asterisk));
+    await tester.pumpAndSettle();
+    expect(text(tester), 'parlare di soldi');
+    expect(chip('Nuova: Asterischi'), findsOneWidget);
+    expect(tester.testTextInput.isVisible, isTrue);
+    await tester.testTextInput.receiveAction(TextInputAction.send);
+    await tester.pumpAndSettle();
+    expect(rest.tables['asterisk_items'], hasLength(1));
+  });
+
+  for (final kind in CaptureKind.values.skip(1)) {
+    testWidgets('${kind.name}: every control has a name and is large enough, also in large text',
+        (tester) async {
+      final semantics = tester.ensureSemantics();
+      await openOn(tester, kind);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await type(tester, '2 uova');
+      await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      if (kind == CaptureKind.product) {
+        await tester.ensureVisible(find.text('uova ×2'));
+        await tester.tap(find.text('uova ×2'));
+        await tester.pumpAndSettle();
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      }
+      expect(tester.takeException(), isNull);
+      semantics.dispose();
+    });
+  }
+
   testWidgets('back and the cross return to the seed, with everything in the text', (tester) async {
     await openOnLink(tester);
     await paste(tester, 'Guarda a.it/x');
@@ -328,6 +434,8 @@ void main() {
     // The seed's header, in the square letters of the tests
     tester.takeException();
     await hold(tester, bubble);
+    await tester.ensureVisible(link);
+    await tester.pumpAndSettle();
     await tester.tap(link);
     await tester.pumpAndSettle();
     tester.platformDispatcher.textScaleFactorTestValue = 2;

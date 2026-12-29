@@ -34,12 +34,17 @@ class CaptureDraft extends Equatable {
   String get preview => [text.trim(), ...entity.links].where((s) => s.isNotEmpty).join(' ');
 
   /// The same content for another destination. Mentions are dropped: they point
-  /// to entities of the previous one. So is the chosen list.
+  /// to entities of the previous one. So are the chosen lists.
   CaptureDraft movedTo(String? groupId) => CaptureDraft(
         text: text,
         groupId: groupId,
         seedId: seedId,
-        entity: entity.copyWith(list: () => null),
+        entity: EntityDraft(
+          kind: entity.kind,
+          links: entity.links,
+          ignored: entity.ignored,
+          plan: entity.plan,
+        ),
       );
 
   CaptureDraft copyWith({String? text, List<SeedMention>? mentions, EntityDraft? entity}) =>
@@ -60,7 +65,7 @@ class CaptureDraft extends Equatable {
         entity: EntityDraft(
           kind: kind,
           links: kind == CaptureKind.resource ? entity.links : const [],
-          list: entity.list,
+          chosen: entity.chosen,
         ),
       );
 

@@ -65,7 +65,7 @@ class NoteFolder {
 /// Memorizza le cartelle personalizzate in SharedPreferences e le sincronizza
 /// con il campo metadata['folder'] (salvato come path Unix, es. "Progetti/Solducci").
 class NoteFolderService {
-  static const String _customFoldersKey = 'solducci_notes_custom_folders';
+  static const String customFoldersKey = 'solducci_notes_custom_folders';
   static const String defaultFolderName = 'Note personali';
   final DocumentService _documentService = DocumentService();
 
@@ -76,7 +76,7 @@ class NoteFolderService {
   /// Carica i percorsi delle cartelle create dall'utente
   Future<List<String>> getCustomFolderNames() async {
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getStringList(_customFoldersKey) ?? [];
+    return prefs.getStringList(customFoldersKey) ?? [];
   }
 
   /// Salva una nuova cartella o sotto-cartella
@@ -94,10 +94,10 @@ class NoteFolderService {
     }
 
     final prefs = await SharedPreferences.getInstance();
-    final current = prefs.getStringList(_customFoldersKey) ?? [];
+    final current = prefs.getStringList(customFoldersKey) ?? [];
     if (!current.contains(fullPath)) {
       current.add(fullPath);
-      await prefs.setStringList(_customFoldersKey, current);
+      await prefs.setStringList(customFoldersKey, current);
     }
     return fullPath;
   }
@@ -105,9 +105,9 @@ class NoteFolderService {
   /// Elimina una cartella personalizzata e tutte le relative sotto-cartelle
   Future<void> deleteCustomFolder(String fullPath) async {
     final prefs = await SharedPreferences.getInstance();
-    final current = prefs.getStringList(_customFoldersKey) ?? [];
+    final current = prefs.getStringList(customFoldersKey) ?? [];
     current.removeWhere((p) => p == fullPath || p.startsWith('$fullPath/'));
-    await prefs.setStringList(_customFoldersKey, current);
+    await prefs.setStringList(customFoldersKey, current);
   }
 
   /// Rinomina una cartella (e aggiorna ricorsivamente sotto-cartelle e note associate)
@@ -123,7 +123,7 @@ class NoteFolderService {
     if (oldPath == newPath) return oldPath;
 
     final prefs = await SharedPreferences.getInstance();
-    final current = prefs.getStringList(_customFoldersKey) ?? [];
+    final current = prefs.getStringList(customFoldersKey) ?? [];
 
     // Aggiorna cartella e sotto-cartelle in SharedPreferences
     final updatedFolders = current.map((p) {
@@ -137,7 +137,7 @@ class NoteFolderService {
     if (!updatedFolders.contains(newPath)) {
       updatedFolders.add(newPath);
     }
-    await prefs.setStringList(_customFoldersKey, updatedFolders);
+    await prefs.setStringList(customFoldersKey, updatedFolders);
 
     // Aggiorna le note all'interno della cartella e delle relative sottocartelle
     for (final doc in allNotes) {
@@ -164,9 +164,9 @@ class NoteFolderService {
   }) async {
     // 1. Rimuovi la cartella e tutte le sue sottocartelle da SharedPreferences
     final prefs = await SharedPreferences.getInstance();
-    final current = prefs.getStringList(_customFoldersKey) ?? [];
+    final current = prefs.getStringList(customFoldersKey) ?? [];
     current.removeWhere((p) => p == fullPath || p.startsWith('$fullPath/'));
-    await prefs.setStringList(_customFoldersKey, current);
+    await prefs.setStringList(customFoldersKey, current);
 
     // 2. Gestisci le note appartenenti a questa cartella o a sue sottocartelle
     final matchingNotes = allNotes.where((d) {

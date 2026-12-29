@@ -3,7 +3,12 @@ import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart
 
 /// A list to put things in. Without an [id] it does not exist yet, and is
 /// created together with what goes in it.
+///
+/// For notes it is a folder instead, whose id is its path.
 class CaptureList extends Equatable {
+  /// Outside every folder.
+  static const noFolder = CaptureList(id: '', title: 'Nessuna cartella');
+
   final String? id;
   final String title;
   const CaptureList({this.id, required this.title});
@@ -26,8 +31,12 @@ class EntityCapturePlan extends Equatable {
   final String? groupId;
   final CaptureList list;
 
-  /// Whether [list] has to be created first.
+  /// Whether [list] has to be created first. Always so for a note, which is
+  /// the document itself.
   final bool createsList;
+
+  /// Path of the folder of a note, if any.
+  final String? folder;
   final List<Map<String, dynamic>> rows;
 
   const EntityCapturePlan({
@@ -36,6 +45,7 @@ class EntityCapturePlan extends Equatable {
     required this.groupId,
     required this.list,
     required this.createsList,
+    this.folder,
     required this.rows,
   });
 
@@ -47,6 +57,7 @@ class EntityCapturePlan extends Equatable {
         'group_id': groupId,
         'list': list.toJson(),
         'creates_list': createsList,
+        if (folder != null) 'folder': folder,
         'rows': rows,
       };
 
@@ -56,11 +67,12 @@ class EntityCapturePlan extends Equatable {
         groupId: json['group_id'] as String?,
         list: CaptureList.fromJson(json['list'] as Map<String, dynamic>),
         createsList: json['creates_list'] as bool,
+        folder: json['folder'] as String?,
         rows: [for (final row in json['rows'] as List) Map<String, dynamic>.from(row as Map)],
       );
 
   @override
-  List<Object?> get props => [kind, userId, groupId, list, createsList, rows];
+  List<Object?> get props => [kind, userId, groupId, list, createsList, folder, rows];
 }
 
 /// What a draft holds beyond its text when it is not just a seed.
@@ -73,8 +85,9 @@ class EntityDraft extends Equatable {
   /// Pieces of text the user wants left as text.
   final List<String> ignored;
 
-  /// Chosen by hand; null means the usual one.
-  final CaptureList? list;
+  /// The lists chosen by hand, each for its kind: going to another kind and
+  /// back finds them again.
+  final Map<CaptureKind, CaptureList> chosen;
 
   /// What was sent without knowing whether it arrived.
   final EntityCapturePlan? plan;
@@ -83,22 +96,30 @@ class EntityDraft extends Equatable {
     this.kind = CaptureKind.seed,
     this.links = const [],
     this.ignored = const [],
-    this.list,
+    this.chosen = const {},
     this.plan,
   });
 
+  /// Chosen by hand; null means the usual one.
+  CaptureList? get list => chosen[kind];
+
   EntityDraft copyWith({
-    CaptureKind? kind,
     List<String>? links,
     List<String>? ignored,
     CaptureList? Function()? list,
     EntityCapturePlan? Function()? plan,
   }) =>
       EntityDraft(
-        kind: kind ?? this.kind,
+        kind: kind,
         links: links ?? this.links,
         ignored: ignored ?? this.ignored,
-        list: list == null ? this.list : list(),
+        chosen: list == null
+            ? chosen
+            : {
+                for (final MapEntry(:key, :value) in chosen.entries)
+                  if (key != kind) key: value,
+                if (list() case final chosenNow?) kind: chosenNow,
+              },
         plan: plan == null ? this.plan : plan(),
       );
 
@@ -106,22 +127,25 @@ class EntityDraft extends Equatable {
         'kind': kind.name,
         'links': links,
         'ignored': ignored,
-        'list': list?.toJson(),
+        'lists': chosen.map((kind, list) => MapEntry(kind.name, list.toJson())),
         'plan': plan?.toJson(),
       };
 
   factory EntityDraft.fromJson(Map<String, dynamic> json) {
-    final list = json['list'] as Map<String, dynamic>?;
+    final lists = json['lists'] as Map<String, dynamic>;
     final plan = json['plan'] as Map<String, dynamic>?;
     return EntityDraft(
       kind: CaptureKind.parse(json['kind']),
       links: List<String>.from(json['links'] as List),
       ignored: List<String>.from(json['ignored'] as List),
-      list: list == null ? null : CaptureList.fromJson(list),
+      chosen: {
+        for (final MapEntry(:key, :value) in lists.entries)
+          CaptureKind.parse(key): CaptureList.fromJson(value as Map<String, dynamic>),
+      },
       plan: plan == null ? null : EntityCapturePlan.fromJson(plan),
     );
   }
 
   @override
-  List<Object?> get props => [kind, links, ignored, list, plan];
+  List<Object?> get props => [kind, links, ignored, chosen, plan];
 }

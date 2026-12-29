@@ -366,7 +366,8 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
         openEntity: (id) => AppRouter.router.push('/life_os/entity/$id'),
         openList: (kind, id) => switch (kind) {
           CaptureKind.resource => AppRouter.router.push('/space/resources/$id'),
-          CaptureKind.seed => null,
+          CaptureKind.note => AppRouter.router.push('/space/notes/detail/$id'),
+          _ => null,
         },
         child: child ?? const SizedBox.shrink(),
       ),

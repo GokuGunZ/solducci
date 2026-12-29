@@ -7,7 +7,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// The tables behind the capture, answering like the server's REST interface:
 /// unique ids, items only in lists that exist, all the rows of an insert or none.
 class FakeRest {
-  final tables = <String, List<Map<String, dynamic>>>{'documents': [], 'resource_items': []};
+  final tables = <String, List<Map<String, dynamic>>>{
+    'documents': [],
+    'resource_items': [],
+    'shopping_list_items': [],
+    'asterisk_items': [],
+    'note_items': [],
+  };
   final requests = <String>[];
   bool offline = false;
 
@@ -20,10 +26,19 @@ class FakeRest {
   List<Map<String, dynamic>> get documents => tables['documents']!;
   List<Map<String, dynamic>> get resources => tables['resource_items']!;
 
-  void addList(String id, String title, {String? user = 'user-1', String? group}) => documents.add({
+  void addList(
+    String id,
+    String title, {
+    String type = 'resource_list',
+    String? user = 'user-1',
+    String? group,
+    String? folder,
+  }) =>
+      documents.add({
         'id': id,
         'title': title,
-        'document_type': 'resource_list',
+        'document_type': type,
+        'metadata': {if (folder != null) 'folder': folder},
         'user_id': group == null ? user : null,
         'group_id': group,
       });
@@ -46,7 +61,11 @@ class FakeRest {
       case 'POST':
         final body = jsonDecode(request.body);
         final added = [
-          for (final row in body is List ? body : [body]) Map<String, dynamic>.from(row as Map),
+          for (final row in body is List ? body : [body])
+            {
+              if (table == 'shopping_list_items') 'is_bought': false,
+              ...Map<String, dynamic>.from(row as Map),
+            },
         ];
         if (added.any((a) => rows.any((r) => r['id'] == a['id']))) {
           return _reply(request, {'code': '23505', 'message': 'duplicate key'}, 409);
@@ -61,8 +80,19 @@ class FakeRest {
           throw http.ClientException('answer lost');
         }
         return _reply(request, null, 201);
+      case 'PATCH':
+        for (final row in rows.where((r) => _matches(r, request.url))) {
+          row.addAll(jsonDecode(request.body) as Map<String, dynamic>);
+        }
+        return _reply(request, null, 204);
       case 'DELETE':
         rows.removeWhere((r) => _matches(r, request.url));
+        if (table == 'documents') {
+          for (final MapEntry(key: name, value: items) in tables.entries) {
+            if (name == 'documents') continue;
+            items.removeWhere((i) => !documents.any((d) => d['id'] == i['document_id']));
+          }
+        }
         return _reply(request, null, 204);
       default:
         return _reply(request, rows.where((r) => _matches(r, request.url)).toList(), 200);

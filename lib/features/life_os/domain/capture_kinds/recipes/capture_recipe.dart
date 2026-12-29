@@ -1,0 +1,56 @@
+import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/entity_draft.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/recipes/note_recipe.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/recipes/resource_recipe.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/text_readers/product_reader.dart';
+
+/// What each kind makes of a text.
+abstract final class CaptureRecipe {
+  /// The content of each row, still without id and list. Empty when there is
+  /// nothing to store.
+  static List<Map<String, dynamic>> read(String text, EntityDraft entity) {
+    switch (entity.kind) {
+      case CaptureKind.seed:
+        return const [];
+      case CaptureKind.resource:
+        return ResourceRecipe.read(text, entity.links);
+      case CaptureKind.product:
+        return [
+          for (final (i, product) in ProductReader.read(text, entity.ignored).indexed)
+            {
+              'name': product.name,
+              'quantity': product.quantity,
+              'unit': product.unit,
+              'position': i,
+            },
+        ];
+      case CaptureKind.asterisk:
+        final content = text.trim();
+        return [
+          if (content.isNotEmpty) {'content': content, 'position': 0},
+        ];
+      case CaptureKind.note:
+        final note = NoteRecipe.read(text);
+        return [
+          if (note != null) {'content': note.content, 'position': 0},
+        ];
+    }
+  }
+
+  /// What was stored and where, in one line.
+  static String describe(EntityCapturePlan plan) {
+    final row = plan.rows.first;
+    final what = switch (plan.kind) {
+      _ when plan.rows.length > 1 =>
+        '${plan.rows.length} ${plan.kind == CaptureKind.product ? 'prodotti' : 'link'}',
+      CaptureKind.product when row['quantity'] != 1 || row['unit'] != null =>
+        '${row['name']} ${ProductReader.amount((row['quantity'] as num).toDouble(), row['unit'] as String?)}',
+      CaptureKind.product => row['name'] as String,
+      CaptureKind.asterisk =>
+        NoteRecipe.shorten((row['content'] as String).replaceAll(RegExp(r'\s+'), ' '), 40),
+      CaptureKind.note => plan.list.title,
+      _ => row['title'] as String,
+    };
+    return '$what in ${plan.kind.hasFolder ? plan.folder ?? 'Note' : plan.list.title}';
+  }
+}

@@ -54,12 +54,14 @@ void main() {
     return controller;
   }
 
-  Future<CaptureController> openOnLink() async {
+  Future<CaptureController> openOn(CaptureKind kind) async {
     final controller = await open();
-    expect(await controller.changeKind(CaptureKind.resource), isTrue);
+    expect(await controller.changeKind(kind), isTrue);
     await settle();
     return controller;
   }
+
+  Future<CaptureController> openOnLink() => openOn(CaptureKind.resource);
 
   void write(CaptureController c, String text, [List<String> links = const []]) =>
       c.entityChanged(text: text, links: links, ignored: const []);
@@ -253,6 +255,167 @@ void main() {
     expect((c.kind, c.entity.links.single), (CaptureKind.resource, 'a.it'));
   });
 
+  group('products', () {
+    test('several in one sending, each with its quantity; one undo for all', () async {
+      rest.addList('s1', 'Casa', type: 'shopping_list');
+      final c = await openOn(CaptureKind.product);
+      write(c, 'latte, 2 uova, 1,5 l acqua');
+      expect(await c.storeEntity(), isTrue);
+      final rows = rest.tables['shopping_list_items']!;
+      expect([
+        for (final r in rows) (r['document_id'], r['name'], r['quantity'], r['unit'])
+      ], [
+        ('s1', 'latte', 1, null),
+        ('s1', 'uova', 2, null),
+        ('s1', 'acqua', 1.5, 'l'),
+      ]);
+      expect([for (final r in rows) r['position']], [0, 1, 2]);
+      expect(c.receipt!.message, '3 prodotti in Casa');
+      await c.undoStored();
+      expect(rows, isEmpty);
+      expect(rest.documents, hasLength(1));
+    });
+
+    test('says what is already to buy, not what was bought, and only in that list', () async {
+      rest.addList('s1', 'Casa', type: 'shopping_list');
+      rest.addList('s2', 'Mare', type: 'shopping_list');
+      rest.tables['shopping_list_items']!.addAll([
+        {'id': 'a', 'document_id': 's1', 'name': 'Latte ', 'is_bought': false},
+        {'id': 'b', 'document_id': 's1', 'name': 'Pane', 'is_bought': true},
+      ]);
+      final c = await openOn(CaptureKind.product);
+      expect((c.isToBuy('latte'), c.isToBuy('pane')), (true, false));
+      write(c, 'pane x2');
+      await c.storeEntity();
+      await settle();
+      expect(c.isToBuy('pane'), isTrue);
+      expect(c.receipt!.message, 'pane ×2 in Casa');
+      await c.undoStored();
+      await settle();
+      expect((c.isToBuy('latte'), c.isToBuy('pane')), (true, false));
+      await c.chooseList(const CaptureList(id: 's2', title: 'Mare'));
+      await settle();
+      expect(c.isToBuy('latte'), isFalse);
+    });
+  });
+
+  test('an asterisk keeps its lines, in a list of its own kind', () async {
+    rest.addList('l1', 'Da leggere');
+    final c = await openOn(CaptureKind.asterisk);
+    write(c, ' ferie\ndi agosto, 2 settimane ');
+    await c.storeEntity();
+    expect(rest.tables['asterisk_items']!.single['content'], 'ferie\ndi agosto, 2 settimane');
+    expect(rest.documents.last['document_type'], 'asterisk');
+    expect(c.receipt!.message, 'ferie di agosto, 2 settimane in Asterischi');
+  });
+
+  group('notes', () {
+    List<Map<String, dynamic>> items() => rest.tables['note_items']!;
+
+    test('each one is a new document, outside folders unless one is chosen', () async {
+      rest.addList('n1', 'Vecchia', type: 'note', folder: 'Progetti/Casa');
+      final c = await openOn(CaptureKind.note);
+      expect([for (final f in c.lists) f.id], ['Progetti', 'Progetti/Casa']);
+      expect(c.captureList, CaptureList.noFolder);
+      write(c, 'Idea\nprima riga\nseconda');
+      expect(await c.storeEntity(), isTrue);
+      final note = rest.documents.last;
+      expect((note['title'], note['document_type'], note['user_id'], note['metadata']),
+          ('Idea', 'note', 'user-1', null));
+      expect((items().single['document_id'], items().single['content'], items().single['position']),
+          (note['id'], 'prima riga\nseconda', 0));
+      expect(c.receipt!.message, 'Idea in Note');
+
+      await c.chooseList(const CaptureList(title: ' Viaggi / Estate '));
+      write(c, 'Mare');
+      await c.storeEntity();
+      expect(rest.documents.last['metadata'], {'folder': 'Viaggi/Estate'});
+      expect(c.captureList!.id, 'Viaggi/Estate', reason: 'remembered');
+      expect(rest.documents, hasLength(3));
+
+      await c.undoStored();
+      expect(rest.documents, hasLength(2));
+      expect(items(), hasLength(1));
+    });
+
+    test('folders made in the app and still empty are there', () async {
+      SharedPreferences.setMockInitialValues({
+        'solducci_notes_custom_folders': ['Ricette'],
+      });
+      final c = await openOn(CaptureKind.note);
+      expect(c.lists.single.id, 'Ricette');
+      await c.chooseList(const CaptureList(title: 'Ricette'));
+      expect(c.entity.list!.id, 'Ricette', reason: 'the same one, not a new one');
+    });
+
+    for (final table in ['documents', 'note_items']) {
+      test('answer lost while writing $table: one note, whole', () async {
+        final c = await openOn(CaptureKind.note);
+        rest.loseAnswers[table] = 1;
+        write(c, 'Idea\ntesto');
+        expect(await c.storeEntity(), isFalse);
+        expect(await c.storeEntity(), isTrue);
+        expect(rest.documents, hasLength(1));
+        expect(items().single['content'], 'testo');
+      });
+    }
+
+    test('changed after an attempt that stopped halfway: one note, as it is now', () async {
+      final c = await openOn(CaptureKind.note);
+      await c.chooseList(const CaptureList(title: 'Viaggi'));
+      rest.loseAnswers['documents'] = 1;
+      write(c, 'Idea\ntesto');
+      expect(await c.storeEntity(), isFalse);
+      await c.chooseList(CaptureList.noFolder);
+      write(c, 'Idea migliore\naltro');
+      expect(await c.storeEntity(), isTrue);
+      final note = rest.documents.single;
+      expect(note['title'], 'Idea migliore');
+      expect(note['metadata'], isEmpty);
+      expect(items().single['content'], 'altro');
+    });
+
+    test('without the folders it can be stored anyway', () async {
+      rest.before = (request) async {
+        if (request.method == 'GET' && request.url.queryParameters.containsKey('document_type')) {
+          throw Exception('no folders');
+        }
+      };
+      final c = await openOn(CaptureKind.note);
+      write(c, 'Idea');
+      expect(await c.storeEntity(), isTrue);
+      expect(items().single['content'], isEmpty);
+    });
+
+    test('undo keeps a note where something was added meanwhile', () async {
+      final c = await openOn(CaptureKind.note);
+      write(c, 'Idea\ntesto');
+      await c.storeEntity();
+      items().add({'id': 'x', 'document_id': rest.documents.single['id'], 'content': 'altro'});
+      await c.undoStored();
+      expect(rest.documents, hasLength(1));
+      expect(items().single['id'], 'x');
+    });
+  });
+
+  test('a list chosen for a kind stays with it, also through another one', () async {
+    rest.addList('l1', 'Da leggere');
+    rest.addList('l2', 'Video');
+    final c = await openOnLink();
+    await c.chooseList(const CaptureList(id: 'l2', title: 'Video'));
+    write(c, 'Spaghetti');
+    await c.changeKind(CaptureKind.product);
+    await settle();
+    expect(c.captureList, const CaptureList(title: 'Spesa'));
+    expect(c.draft.text, 'Spaghetti');
+    await c.closed();
+
+    final again = await open();
+    await again.changeKind(CaptureKind.resource);
+    await settle();
+    expect(again.captureList!.id, 'l2');
+  });
+
   group('drafts on the device', () {
     Future<CaptureDraft?> load(Map<String, Object?> draft) async {
       SharedPreferences.setMockInitialValues({
@@ -271,7 +434,15 @@ void main() {
     test('of a kind not known here keeps its text', () async {
       final draft = await load({
         ...old,
-        'entity': {'kind': 'future', 'links': [], 'ignored': [], 'list': null, 'plan': null},
+        'entity': {
+          'kind': 'future',
+          'links': [],
+          'ignored': [],
+          'lists': {
+            'future': {'id': 'x', 'title': 'X'},
+          },
+          'plan': null,
+        },
       });
       expect((draft!.text, draft.kind), ('pensiero', CaptureKind.seed));
       expect((await load({...old, 'entity': 'nonsense'}))!.text, 'pensiero');

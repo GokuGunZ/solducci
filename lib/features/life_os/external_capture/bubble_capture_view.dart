@@ -91,11 +91,9 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
   late final _spin = RingSpin(vsync: this, count: CaptureMode.values.length)
     ..addListener(_onTurned);
   late final _changes = Listenable.merge([_open, _pick, _flow, _spin]);
-  final _focusNode = FocusNode();
-
-  /// Apart from the seed's: a field built around a node that already has the
-  /// focus would not open the keyboard.
-  final _entityFocusNode = FocusNode();
+  /// One for each kind: a field taking the place of another with the same node
+  /// would find it focused already, and leave the keyboard closed.
+  final _focusNodes = {for (final kind in CaptureKind.values) kind: FocusNode()};
 
   late double _height = widget.anchor.height;
 
@@ -163,8 +161,9 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
     _pick.dispose();
     _flow.dispose();
     _spin.dispose();
-    _focusNode.dispose();
-    _entityFocusNode.dispose();
+    for (final node in _focusNodes.values) {
+      node.dispose();
+    }
     super.dispose();
   }
 
@@ -240,7 +239,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
     // Once the field accepts the focus again
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && !_inFlow && !_picking && _mode == CaptureMode.capture) {
-        (_controller.kind == CaptureKind.seed ? _focusNode : _entityFocusNode).requestFocus();
+        _focusNodes[_controller.kind]!.requestFocus();
       }
     });
   }
@@ -464,7 +463,11 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
         },
         child: stage(
           header: _buildKindHeader(),
-          bar: EntityCaptureBar(controller: _controller, focusNode: _entityFocusNode, below: below),
+          bar: EntityCaptureBar(
+            controller: _controller,
+            focusNode: _focusNodes[_controller.kind]!,
+            below: below,
+          ),
           notice: widget.notice,
         ),
       );
@@ -481,7 +484,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
       targetUserId: _controller.userId,
       targetGroupId: _controller.groupId,
       host: _controller,
-      focusNode: _focusNode,
+      focusNode: _focusNodes[CaptureKind.seed]!,
       openedEntity: _controller.opened,
       suggestionsBelow: below,
       // Beyond the margin the flow already has
@@ -512,50 +515,58 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
       children: [
         Row(
           children: [
-            Material(
-              key: const Key('capture_kind_pill'),
-              color: Color.alphaBlend(kind.color.withOpacity(0.18), const Color(0xFF18181B)),
-              borderRadius: BorderRadius.circular(20),
-              clipBehavior: Clip.antiAlias,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Semantics(
-                    button: true,
-                    label: 'Stai catturando: ${kind.label}. Tocca per cambiare.',
-                    excludeSemantics: true,
-                    child: InkWell(
-                      onTap: () => setState(() => _choosingKind = !_choosingKind),
-                      child: Container(
-                        constraints: const BoxConstraints(minHeight: 40),
-                        padding: const EdgeInsets.only(left: 12),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(kind.icon, color: kind.color, size: 16),
-                            const SizedBox(width: 6),
-                            Text(
-                              kind.label,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.bold,
-                              ),
+            Flexible(
+              child: Material(
+                key: const Key('capture_kind_pill'),
+                color: Color.alphaBlend(kind.color.withOpacity(0.18), const Color(0xFF18181B)),
+                borderRadius: BorderRadius.circular(20),
+                clipBehavior: Clip.antiAlias,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Semantics(
+                        button: true,
+                        label: 'Stai catturando: ${kind.label}. Tocca per cambiare.',
+                        excludeSemantics: true,
+                        child: InkWell(
+                          onTap: () => setState(() => _choosingKind = !_choosingKind),
+                          child: Container(
+                            constraints: const BoxConstraints(minHeight: 40),
+                            padding: const EdgeInsets.only(left: 12),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(kind.icon, color: kind.color, size: 16),
+                                const SizedBox(width: 6),
+                                Flexible(
+                                  child: Text(
+                                    kind.label,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.bold,
+                                    ),
+                                  ),
+                                ),
+                                const Icon(Icons.arrow_drop_down_rounded, color: Colors.white70),
+                              ],
                             ),
-                            const Icon(Icons.arrow_drop_down_rounded, color: Colors.white70),
-                          ],
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    onPressed: () => _pickKind(CaptureKind.seed),
-                    tooltip: 'Torna al seme',
-                    icon: const Icon(Icons.close_rounded, size: 16, color: Colors.white70),
-                    constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
-                    padding: EdgeInsets.zero,
-                  ),
-                ],
+                    IconButton(
+                      onPressed: () => _pickKind(CaptureKind.seed),
+                      tooltip: 'Torna al seme',
+                      icon: const Icon(Icons.close_rounded, size: 16, color: Colors.white70),
+                      constraints: const BoxConstraints(minWidth: 40, minHeight: 40),
+                      padding: EdgeInsets.zero,
+                    ),
+                  ],
+                ),
               ),
             ),
             const SizedBox(width: 8),

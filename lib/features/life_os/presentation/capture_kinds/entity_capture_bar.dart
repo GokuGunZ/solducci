@@ -2,16 +2,25 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:solducci/features/life_os/domain/capture_kinds/recipes/resource_recipe.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/entity_draft.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/recipes/capture_recipe.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/recipes/note_recipe.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/text_readers/link_reader.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/text_readers/product_reader.dart';
 import 'package:solducci/features/life_os/external_capture/capture_controller.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/capture_chip.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/capture_list_sheet.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/capture_receipt_strip.dart';
+import 'package:solducci/features/life_os/presentation/capture_kinds/quantity_stepper.dart';
+import 'package:solducci/features/life_os/presentation/capture_kinds/reading_text_controller.dart';
 import 'package:solducci/theme/app_theme.dart';
 
-/// The capture bar for a link: the address leaves the text for a chip right
-/// above it, and what remains is the title. Stays ready for the next one.
+/// The capture bar for everything but seeds: a text, and right above it a chip
+/// for each thing that can be said about it. Stays ready for the next one.
+///
+/// Links leave the text for their chip. The quantities of the products stay
+/// where they are written, underlined, and their chips only show them.
 class EntityCaptureBar extends StatefulWidget {
   final CaptureController controller;
   final FocusNode focusNode;
@@ -31,7 +40,7 @@ class EntityCaptureBar extends StatefulWidget {
 }
 
 class _EntityCaptureBarState extends State<EntityCaptureBar> {
-  late final TextEditingController _text;
+  late final ReadingTextController _text;
   late List<String> _links = List.of(_controller.entity.links);
   late List<String> _ignored = List.of(_controller.entity.ignored);
 
@@ -41,17 +50,34 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
   bool _moving = false;
   String? _problem;
 
+  /// The product whose quantity is being changed, by its place in the text.
+  int? _editing;
+
   CaptureController get _controller => widget.controller;
-  bool get _isEmpty => ResourceRecipe.read(_text.text, _links).isEmpty;
+  CaptureKind get _kind => _controller.kind;
+  bool get _isEmpty => CaptureRecipe.read(
+        _text.text,
+        EntityDraft(kind: _kind, links: _links, ignored: _ignored),
+      ).isEmpty;
+  List<ProductMatch> get _products => ProductReader.read(_text.text, _ignored);
 
   @override
   void initState() {
     super.initState();
     _previous = _controller.draft.text;
-    _text = TextEditingController.fromValue(TextEditingValue(
-      text: _previous,
-      selection: TextSelection.collapsed(offset: _previous.length),
-    ))
+    _text = ReadingTextController(
+      color: _kind.color,
+      read: () => [
+        if (_kind == CaptureKind.product)
+          for (final product in _products)
+            if (product.hasQuantity)
+              TextRange(start: product.quantityStart, end: product.quantityEnd),
+      ],
+    )
+      ..value = TextEditingValue(
+        text: _previous,
+        selection: TextSelection.collapsed(offset: _previous.length),
+      )
       ..addListener(_changed);
     // A text started as something else may already hold a link
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -75,14 +101,17 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
     _takeLinks(typedFrom: before);
     if (now == before) return; // only the cursor
     _ignored = _ignored.where(_text.text.contains).toList();
-    setState(() => _problem = null);
+    setState(() {
+      _problem = null;
+      _editing = null;
+    });
     _report();
   }
 
   /// Moves finished links to their chips: pasted ones at once, written ones
   /// when a space follows, or [all] of them when there is nothing more to wait for.
   void _takeLinks({bool all = false, String? typedFrom}) {
-    if (_controller.isStoring) return;
+    if (_controller.isStoring || _kind != CaptureKind.resource) return;
     final inserted = typedFrom == null ? null : _inserted(typedFrom, _text.text);
     final composing = _text.value.composing;
     var pastedUntil = inserted == null || inserted.length < 2 ? -1 : inserted.end;
@@ -197,6 +226,24 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
     widget.focusNode.requestFocus();
   }
 
+  /// Writes the quantity in the text, the only place where it is kept.
+  void _setAmount(ProductMatch product, double quantity, String? unit) {
+    if (_controller.isStoring) return;
+    HapticFeedback.selectionClick();
+    final written = ProductReader.write(product.name, quantity, unit);
+    final text = _text.text.replaceRange(product.start, product.end, written);
+    setState(() => _problem = null);
+    _set(text, text.length);
+    _report();
+  }
+
+  /// "It is part of the name": the text stays, and is no longer read.
+  void _ignoreAmount(ProductMatch product) {
+    if (_controller.isStoring) return;
+    setState(() => _ignored = [..._ignored, product.raw]);
+    _report();
+  }
+
   Future<void> _chooseList() async {
     if (_controller.isStoring) return;
     final list = await CaptureListSheet.show(context, _controller);
@@ -208,10 +255,16 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
     if (_controller.isStoring) return;
     _takeLinks(all: true);
     if (_isEmpty) {
-      setState(() => _problem = 'Incolla un link o scrivi un titolo.');
+      setState(() => _problem = switch (_kind) {
+            CaptureKind.product => 'Scrivi almeno un prodotto.',
+            CaptureKind.note => 'Scrivi il testo della nota.',
+            CaptureKind.asterisk => 'Scrivi di cosa si tratta.',
+            _ => 'Incolla un link o scrivi un titolo.',
+          });
       return;
     }
     HapticFeedback.mediumImpact();
+    setState(() => _editing = null);
     _report();
     if (!await _controller.storeEntity() || !mounted) return;
     setState(() {
@@ -276,7 +329,17 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
   }
 
   Widget _buildChips() {
-    final color = _controller.kind.color;
+    final color = _kind.color;
+    final products = _kind == CaptureKind.product ? _products : const <ProductMatch>[];
+    if (_editing case final i? when i < products.length) {
+      final product = products[i];
+      return QuantityStepper(
+        product: product,
+        color: color,
+        onChanged: (quantity, unit) => _setAmount(product, quantity, unit),
+        onDone: () => setState(() => _editing = null),
+      );
+    }
     final list = _controller.captureList;
     final chosen = _controller.entity.list != null;
     return SingleChildScrollView(
@@ -298,7 +361,7 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
                 removeTooltip: 'Rimetti nel testo ${LinkReader.display(link)}',
               ),
             ),
-          if (_links.isEmpty)
+          if (_kind == CaptureKind.resource && _links.isEmpty)
             CaptureChip(
               key: const Key('link_chip_empty'),
               icon: Icons.link_off_rounded,
@@ -312,7 +375,8 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
           _buildListChip(color, chosen),
           if (list == null && _controller.listsStatus == LoadStatus.failed)
             TextButton(onPressed: _controller.reloadLists, child: const Text('Riprova')),
-          if (!_text.text.contains('\n'))
+          for (final (i, product) in products.indexed) _buildProductChip(i, product),
+          if (_kind == CaptureKind.resource && !_text.text.contains('\n'))
             CaptureChip(
               key: const Key('add_description'),
               icon: Icons.notes_rounded,
@@ -327,9 +391,33 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
     );
   }
 
+  Widget _buildProductChip(int index, ProductMatch product) {
+    final amount = ProductReader.amount(product.quantity, product.unit);
+    final there = _controller.isToBuy(product.name);
+    return CaptureChip(
+      key: ValueKey('product_chip_$index'),
+      icon: there ? Icons.playlist_add_check_rounded : _kind.icon,
+      label: '${NoteRecipe.shorten(product.name, 16)} $amount${there ? ' · già in lista' : ''}',
+      description: '${product.name}, quantità ${ProductReader.number(product.quantity)}'
+          '${product.unit == null ? '' : ' ${product.unit}'}'
+          '${there ? ', già in lista' : ''}. Tocca per cambiare',
+      state: product.hasQuantity ? CaptureChipState.filled : CaptureChipState.preset,
+      color: _kind.color,
+      onTap: () => setState(() => _editing = index),
+      onRemove: product.hasQuantity ? () => _ignoreAmount(product) : null,
+      removeTooltip: 'Il numero fa parte del nome: ${product.raw}',
+    );
+  }
+
   Widget _buildListChip(Color color, bool chosen) {
     final list = _controller.captureList;
     final (label, description) = switch (list) {
+      CaptureList.noFolder => ('Nessuna cartella', 'Cartella, nessuna. Tocca per scegliere'),
+      _ when _kind.hasFolder => (
+          '${list!.id == null ? 'Nuova: ' : ''}${list.title}',
+          '${list.id == null ? 'Nuova cartella' : 'Cartella'} ${list.title}'
+              '${chosen ? '' : ', predefinita'}',
+        ),
       null when _controller.listsStatus == LoadStatus.loading => ('Lista…', 'Carico le liste'),
       null => ('Liste non disponibili', 'Liste non disponibili. Tocca per scegliere'),
       _ when list.id == null => ('Nuova: ${list.title}', 'Nuova lista ${list.title}'),
@@ -342,7 +430,7 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
           : Icons.folder_outlined,
       label: label,
       description: description,
-      state: list == null
+      state: list == null || list == CaptureList.noFolder
           ? CaptureChipState.empty
           : chosen
               ? CaptureChipState.filled
@@ -352,8 +440,17 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
     );
   }
 
+  bool get _writesLines => _kind == CaptureKind.note;
+
+  String get _hint => switch (_kind) {
+        CaptureKind.product => 'latte, 2 uova, 500 g farina',
+        CaptureKind.note => 'Titolo, poi a capo il testo',
+        CaptureKind.asterisk => 'Di cosa bisogna parlare?',
+        _ => _links.isEmpty ? 'Incolla un link o scrivi un titolo' : 'Titolo',
+      };
+
   Widget _buildField() {
-    final color = _controller.kind.color;
+    final color = _kind.color;
     final focused = widget.focusNode.hasFocus;
     return Container(
       key: const ValueKey('entity_capture_container'),
@@ -373,18 +470,20 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
               autofocus: true,
               minLines: 1,
               maxLines: 6,
-              // As in the seed bar: the send key always sends
-              keyboardType: TextInputType.text,
-              textInputAction: TextInputAction.send,
+              // As in the seed bar: the send key always sends. Not in a note, made of lines
+              keyboardType: _writesLines ? TextInputType.multiline : TextInputType.text,
+              textInputAction: _writesLines ? TextInputAction.newline : TextInputAction.send,
+              textCapitalization:
+                  _writesLines ? TextCapitalization.sentences : TextCapitalization.none,
               // Read-only would close the keyboard at every send
               inputFormatters: [
                 TextInputFormatter.withFunction((old, now) => _controller.isStoring ? old : now),
               ],
               onEditingComplete: () {},
-              onSubmitted: (_) => _submit(),
+              onSubmitted: _writesLines ? null : (_) => _submit(),
               style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.4),
               decoration: InputDecoration(
-                hintText: _links.isEmpty ? 'Incolla un link o scrivi un titolo' : 'Titolo',
+                hintText: _hint,
                 hintStyle: const TextStyle(color: Colors.white30, fontSize: 14),
                 border: InputBorder.none,
                 isDense: true,
@@ -404,7 +503,7 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
               child: IconButton(
                 key: const Key('entity_send'),
                 onPressed: _submit,
-                tooltip: 'Salva ${_controller.kind.label}',
+                tooltip: 'Salva ${_kind.label}',
                 icon: Container(
                   width: 32,
                   height: 32,
