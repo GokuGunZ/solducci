@@ -4,11 +4,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:solducci/core/context/context_query_specification.dart';
+import 'package:solducci/data/repositories/supabase_task_tag_repository.dart';
 import 'package:solducci/models/expense_view.dart';
 import 'package:solducci/models/tag.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/tag_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+class _NoTagService extends Fake implements TagService {}
 
 void main() {
   final personal = ExpenseContext.personal();
@@ -93,5 +96,32 @@ void main() {
       expect((await query(view(withPersonal: true)))['documents.or'],
           ['(group_id.in.(g1,g2),and(user_id.eq.me,group_id.is.null))']);
     });
+  });
+
+  test('a refused tag does not take the others off', () async {
+    final sent = <String>[];
+    final client = SupabaseClient(
+      'http://localhost',
+      'key',
+      authOptions: const AuthClientOptions(autoRefreshToken: false),
+      httpClient: MockClient((request) async {
+        sent.add(request.method);
+        final refused = request.method == 'POST';
+        return http.Response(
+          jsonEncode(refused
+              ? {'message': 'new row violates row-level security policy', 'code': '42501'}
+              : [{'tag_id': 'old'}]),
+          refused ? 403 : 200,
+          headers: {'content-type': 'application/json'},
+          request: request,
+        );
+      }),
+    );
+    await expectLater(
+      SupabaseTaskTagRepository(client, _NoTagService()).assignTags('task', ['new']),
+      throwsA(isA<PostgrestException>()),
+    );
+    expect(sent, ['GET', 'POST']);
+    await client.dispose();
   });
 }

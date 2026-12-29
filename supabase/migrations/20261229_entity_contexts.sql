@@ -114,28 +114,30 @@ CREATE TRIGGER check_tag_context
 -- ==============================================================================
 
 DROP POLICY IF EXISTS "Users can manage own or group wallets" ON public.wallets;
-CREATE POLICY "Users can manage own or group wallets"
-  ON public.wallets FOR ALL
-  USING (user_id = auth.uid() OR public.is_group_member(group_id))
-  WITH CHECK ((group_id IS NULL AND user_id = auth.uid()) OR public.is_group_member(group_id));
-
 DROP POLICY IF EXISTS "Users can manage own or group incomes" ON public.incomes;
-CREATE POLICY "Users can manage own or group incomes"
-  ON public.incomes FOR ALL
-  USING (user_id = auth.uid() OR public.is_group_member(group_id))
-  WITH CHECK ((group_id IS NULL AND user_id = auth.uid()) OR public.is_group_member(group_id));
-
 DROP POLICY IF EXISTS "Users can manage their own recurring transactions" ON public.recurring_transactions;
-CREATE POLICY "Users can manage their own recurring transactions"
-  ON public.recurring_transactions FOR ALL
-  USING (user_id = auth.uid() OR public.is_group_member(group_id))
-  WITH CHECK ((group_id IS NULL AND user_id = auth.uid()) OR public.is_group_member(group_id));
-
 DROP POLICY IF EXISTS "Access canvas_nodes based on user or group" ON public.canvas_nodes;
-CREATE POLICY "Access canvas_nodes based on user or group"
-  ON public.canvas_nodes FOR ALL
-  USING (user_id = auth.uid() OR public.is_group_member(group_id))
-  WITH CHECK ((group_id IS NULL AND user_id = auth.uid()) OR public.is_group_member(group_id));
+
+DO $$
+DECLARE
+  t TEXT;
+  writers CONSTANT TEXT := '((group_id IS NULL AND user_id = auth.uid()) OR public.is_group_member(group_id))';
+BEGIN
+  FOREACH t IN ARRAY ARRAY['wallets', 'incomes', 'recurring_transactions', 'canvas_nodes'] LOOP
+    EXECUTE format('DROP POLICY IF EXISTS "Users can view own or group rows" ON public.%I', t);
+    EXECUTE format('DROP POLICY IF EXISTS "Users can insert in their contexts" ON public.%I', t);
+    EXECUTE format('DROP POLICY IF EXISTS "Users can update in their contexts" ON public.%I', t);
+    EXECUTE format('DROP POLICY IF EXISTS "Users can delete in their contexts" ON public.%I', t);
+    EXECUTE format('CREATE POLICY "Users can view own or group rows" ON public.%I FOR SELECT
+      USING (user_id = auth.uid() OR public.is_group_member(group_id))', t);
+    EXECUTE format('CREATE POLICY "Users can insert in their contexts" ON public.%I FOR INSERT
+      WITH CHECK %s', t, writers);
+    EXECUTE format('CREATE POLICY "Users can update in their contexts" ON public.%I FOR UPDATE
+      USING %s WITH CHECK %s', t, writers, writers);
+    EXECUTE format('CREATE POLICY "Users can delete in their contexts" ON public.%I FOR DELETE
+      USING %s', t, writers);
+  END LOOP;
+END $$;
 
 DROP POLICY IF EXISTS "Users can manage own focus_sessions" ON public.focus_sessions;
 CREATE POLICY "Users can manage own focus_sessions"
@@ -151,8 +153,13 @@ CREATE POLICY "Users can insert own or group portfolios"
 DROP POLICY IF EXISTS "Users can update own or group portfolios" ON public.investment_portfolios;
 CREATE POLICY "Users can update own or group portfolios"
   ON public.investment_portfolios FOR UPDATE
-  USING (user_id::text = auth.uid()::text OR public.is_group_member(group_id))
+  USING ((group_id IS NULL AND user_id::text = auth.uid()::text) OR public.is_group_member(group_id))
   WITH CHECK ((group_id IS NULL AND user_id::text = auth.uid()::text) OR public.is_group_member(group_id));
+
+DROP POLICY IF EXISTS "Users can delete own portfolios" ON public.investment_portfolios;
+CREATE POLICY "Users can delete own portfolios"
+  ON public.investment_portfolios FOR DELETE
+  USING (user_id::text = auth.uid()::text AND (group_id IS NULL OR public.is_group_member(group_id)));
 
 -- ==============================================================================
 -- STEP 3: Rules of 2024 replaced by "Users can access documents" and

@@ -47,6 +47,7 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
   List<LifeEntity> _entities = [];
   Map<String, String> _childToParentMap = {};
   bool _isLoading = true;
+  int _request = 0;
   String? _errorMessage;
 
   String _searchQuery = '';
@@ -84,6 +85,7 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
   }
 
   Future<void> _loadEntities() async {
+    final request = ++_request;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
@@ -108,8 +110,7 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
         } catch (_) {}
       }
 
-      // The context changed meanwhile: another load is on its way.
-      if (activeContext != _contextManager.currentContext) return;
+      if (request != _request) return;
       if (mounted) {
         setState(() {
           _entities = items;
@@ -118,7 +119,7 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && request == _request) {
         setState(() {
           _errorMessage = 'Impossibile caricare le entità: $e';
           _isLoading = false;

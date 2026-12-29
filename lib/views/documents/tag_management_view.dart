@@ -22,6 +22,7 @@ class _TagManagementViewState extends State<TagManagementView> {
   List<Tag> _tags = [];
   bool _isLoading = true;
   String? _error;
+  int _request = 0;
 
   @override
   void initState() {
@@ -37,6 +38,7 @@ class _TagManagementViewState extends State<TagManagementView> {
   }
 
   Future<void> _loadTags() async {
+    final request = ++_request;
     try {
       setState(() {
         _isLoading = true;
@@ -45,14 +47,14 @@ class _TagManagementViewState extends State<TagManagementView> {
 
       final tags = await _tagService.getRootTags(ContextManager().currentContext);
 
-      if (mounted) {
+      if (mounted && request == _request) {
         setState(() {
           _tags = tags;
           _isLoading = false;
         });
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && request == _request) {
         setState(() {
           _error = e.toString();
           _isLoading = false;

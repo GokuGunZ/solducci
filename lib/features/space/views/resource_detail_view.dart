@@ -6,7 +6,6 @@ import 'package:solducci/models/space_items.dart';
 import 'package:solducci/models/tag.dart';
 import 'package:solducci/features/space/services/space_service.dart';
 import 'package:solducci/service/document_service.dart';
-import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/tag_service.dart';
 import 'package:solducci/widgets/solducci_app_bar.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -61,7 +60,7 @@ class _ResourceDetailViewState extends State<ResourceDetailView> {
     final doc = await _documentService.getDocumentById(widget.documentId);
     final readIds = await _spaceService.getReadResourceIds(widget.documentId);
     final tagIds = await _spaceService.getResourceTags(widget.documentId);
-    final allTags = await _tagService.getRootTags(ExpenseContext.owning(doc?.groupId));
+    final allTags = doc == null ? <Tag>[] : await _tagService.getTagsForDocument(doc.id);
 
     if (mounted) {
       setState(() {

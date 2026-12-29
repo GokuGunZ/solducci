@@ -56,18 +56,19 @@ class _ResourceQuickAddFormState extends State<ResourceQuickAddForm> {
     try {
       final tags = folderId == null ? <Tag>[] : await TagService().getTagsForDocument(folderId);
       if (!mounted || folderId != widget.selectedFolderId) return;
-      setState(() {
-        _allTags = tags;
-        // The tags picked for a folder of another context do not apply here.
-        _selectedTagIds.removeWhere((id) => !tags.any((t) => t.id == id));
-      });
+      setState(() => _allTags = tags);
     } catch (_) {}
   }
 
   @override
   void didUpdateWidget(ResourceQuickAddForm oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.selectedFolderId != widget.selectedFolderId) _loadTags();
+    if (oldWidget.selectedFolderId != widget.selectedFolderId) {
+      // The tags picked for a folder of another context do not apply here.
+      _allTags = [];
+      _selectedTagIds.clear();
+      _loadTags();
+    }
   }
 
   @override

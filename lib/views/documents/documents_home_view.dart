@@ -43,7 +43,7 @@ class _DocumentsHomeViewState extends State<DocumentsHomeView> {
 
   TodoDocument? _currentDocument;
   List<Tag> _tags = [];
-  ExpenseContext? _tagsContext;
+  String? _tagsDocumentId;
   bool _isLoadingTags = true;
   late CategoryScrollBarController<Task, Tag> _categoryController;
   final ValueNotifier<bool> _showAllTaskPropertiesNotifier =
@@ -64,7 +64,6 @@ class _DocumentsHomeViewState extends State<DocumentsHomeView> {
   void initState() {
     super.initState();
     _initializeController();
-    _loadTags();
     if (widget.documentId != null) {
       _loadSpecificDocument();
     }
@@ -92,13 +91,10 @@ class _DocumentsHomeViewState extends State<DocumentsHomeView> {
   }
 
   /// The tags shown are those of the list on screen, also when a view mixes contexts.
-  ExpenseContext get _documentContext => _currentDocument == null
-      ? ContextManager().currentContext
-      : ExpenseContext.owning(_currentDocument!.groupId);
-
   Future<void> _loadTags() async {
-    final tagsContext = _documentContext;
-    _tagsContext = tagsContext;
+    final document = _currentDocument;
+    if (document == null) return;
+    _tagsDocumentId = document.id;
     setState(() => _isLoadingTags = true);
 
     _tagsSubscription?.cancel();
@@ -107,7 +103,10 @@ class _DocumentsHomeViewState extends State<DocumentsHomeView> {
     final completer = Completer<void>();
     bool isFirstEmission = true;
 
-    _tagsSubscription = _tagService.stream(tagsContext).listen(
+    _tagsSubscription = _tagService
+        .stream(ExpenseContext.owning(document.groupId))
+        .asyncMap((tags) => _tagService.withTagsInUse(tags, document.id))
+        .listen(
       (tags) {
         if (mounted) {
           setState(() {
@@ -154,7 +153,7 @@ class _DocumentsHomeViewState extends State<DocumentsHomeView> {
       barrierColor: Colors.black54,
       transitionDuration: const Duration(milliseconds: 300),
       pageBuilder: (context, animation, secondaryAnimation) {
-        return TagFormDialog(groupId: _documentContext.groupId);
+        return TagFormDialog(groupId: _currentDocument?.groupId);
       },
       transitionBuilder: (context, animation, secondaryAnimation, child) {
         return FadeTransition(
@@ -307,9 +306,9 @@ class _DocumentsHomeViewState extends State<DocumentsHomeView> {
             }
           }
 
-          if (_tagsContext != _documentContext) {
+          if (_tagsDocumentId != _currentDocument!.id) {
             WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted && _tagsContext != _documentContext) _loadTags();
+              if (mounted && _tagsDocumentId != _currentDocument?.id) _loadTags();
             });
           }
 

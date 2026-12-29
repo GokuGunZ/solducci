@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:solducci/core/context/context_query_specification.dart';
 import 'package:solducci/models/tag.dart';
 import 'package:solducci/service/context_manager.dart';
@@ -107,6 +108,7 @@ class TagService {
 
   /// Tags that can be put on the items of a document: those of its own context,
   /// whatever the active one is.
+  /// Tags already on the items of a document are added, whatever context they are of.
   Future<List<Tag>> getTagsForDocument(String documentId) async {
     final document = await _supabase
         .from('documents')
@@ -114,7 +116,29 @@ class TagService {
         .eq('id', documentId)
         .maybeSingle();
     if (document == null) return [];
-    return getRootTags(ExpenseContext.owning(document['group_id'] as String?));
+    final ofContext =
+        await getRootTags(ExpenseContext.owning(document['group_id'] as String?));
+    return withTagsInUse(ofContext, documentId);
+  }
+
+  /// [tags] plus those already on the tasks and resources of a document.
+  Future<List<Tag>> withTagsInUse(List<Tag> tags, String documentId) async {
+    try {
+      final rows = await Future.wait([
+        _supabase
+            .from('tags')
+            .select('*, task_tags!inner(tasks!inner(document_id))')
+            .eq('task_tags.tasks.document_id', documentId),
+        _supabase
+            .from('tags')
+            .select('*, resource_item_tags!inner(resource_items!inner(document_id))')
+            .eq('resource_item_tags.resource_items.document_id', documentId),
+      ]);
+      return rows.fold<List<Tag>>(tags, (all, part) => tagsToOffer(all, _parseTags(part)));
+    } catch (e) {
+      debugPrint('Tags in use not loaded: $e');
+      return tags;
+    }
   }
 
   /// Get child tags of a specific parent tag

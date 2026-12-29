@@ -87,7 +87,16 @@ r = await as(MIA, `SELECT * FROM tags WHERE id = '${THAI}'`); check('tag of anot
 r = await as(ALICE, `UPDATE tags SET name = 'P' WHERE id = '${PRIV}' AND user_id = '${ALICE}'`); check('edit an own tag', r.n === 1, r);
 
 console.log('\n# Leaving and deleting a group');
+const kept = {};
+for (const t of Object.keys(foreign)) kept[t] = (await as(ALICE, row(t, ALICE, HOME), { keep: true })).rows?.[0]?.id;
 await db.exec(`DELETE FROM group_members WHERE group_id = '${HOME}' AND user_id = '${ALICE}'`);
+for (const t of Object.keys(foreign).filter((t) => t !== 'focus_sessions')) {
+  const own = `WHERE id = '${kept[t]}'`;
+  r = await as(ALICE, `SELECT id FROM ${t} ${own}`); check(`${t}: who left still reads what they wrote`, r.n === 1, r);
+  r = await as(ALICE, `UPDATE ${t} SET group_id = NULL ${own}`); check(`${t}: does not take it out`, refused(r), r);
+  r = await as(ALICE, `DELETE FROM ${t} ${own}`); check(`${t}: does not delete it`, refused(r), r);
+}
+r = await as(MIA, `UPDATE incomes SET description = 'x' WHERE id = '${kept.incomes}'`); check('members still edit it', r.n === 1, r);
 r = await as(ALICE, `SELECT * FROM tags WHERE id = '${GTAG}'`); check('who made a tag and left the group no longer sees it', r.n === 0, r);
 r = await as(ALICE, `DELETE FROM tags WHERE id = '${GTAG}'`); check('nor deletes it', r.n === 0, r);
 await db.exec(`DELETE FROM groups WHERE id = '${HOME}'`);

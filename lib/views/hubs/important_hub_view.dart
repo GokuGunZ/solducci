@@ -17,6 +17,7 @@ class ImportantHubView extends StatefulWidget {
 
 class _ImportantHubViewState extends State<ImportantHubView> {
   bool _isLoading = true;
+  int _request = 0;
   List<Task> _upcomingTasks = [];
   List<TimeScenario> _upcomingEvents = [];
   List<AsteriskItem> _unresolvedAsterisks = [];
@@ -36,6 +37,7 @@ class _ImportantHubViewState extends State<ImportantHubView> {
   }
 
   Future<void> _fetchData() async {
+    final request = ++_request;
     try {
       final supabase = Supabase.instance.client;
       final activeContext = ContextManager().currentContext;
@@ -86,8 +88,7 @@ class _ImportantHubViewState extends State<ImportantHubView> {
           .limit(3);
       final unboughtShopping = shoppingRes.map((e) => ShoppingListItem.fromMap(e)).toList();
 
-      // The context changed meanwhile: another load is on its way.
-      if (activeContext != ContextManager().currentContext) return;
+      if (request != _request) return;
       if (mounted) {
         setState(() {
           _upcomingTasks = upcomingTasks;
@@ -99,7 +100,7 @@ class _ImportantHubViewState extends State<ImportantHubView> {
       }
     } catch (e) {
       debugPrint('Error fetching important hub data: $e');
-      if (mounted) {
+      if (mounted && request == _request) {
         setState(() {
           _isLoading = false;
         });
