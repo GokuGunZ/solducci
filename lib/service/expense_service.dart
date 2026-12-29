@@ -176,10 +176,14 @@ class ExpenseService {
         .eq('id', updatedExpense.id)
         .single();
     final originalExpense = Expense.fromMap(originalData);
-    ExpenseAccess.checkCanEdit(originalExpense, _supabase.auth.currentUser?.id);
+
+    final steps = ExpenseSplitRules.updateSteps(originalExpense, updatedExpense);
+    if (steps.contains(ExpenseUpdateStep.deleteSplits)) {
+      await ExpenseAccess.checkCanEdit(_supabase, originalExpense);
+    }
 
     var splitsWritten = false;
-    for (final step in ExpenseSplitRules.updateSteps(originalExpense, updatedExpense)) {
+    for (final step in steps) {
       switch (step) {
         case ExpenseUpdateStep.updateExpense:
           try {

@@ -156,10 +156,12 @@ class ExpenseServiceCached extends PersistentCacheableService<Expense, int> {
         .eq('id', item.id)
         .single();
     final originalExpense = Expense.fromMap(originalData);
-    ExpenseAccess.checkCanEdit(originalExpense, _supabase.auth.currentUser?.id);
 
     final steps = ExpenseSplitRules.updateSteps(originalExpense, item);
-    if (steps.contains(ExpenseUpdateStep.deleteSplits)) await _checkSharesCanChange(item.id);
+    if (steps.contains(ExpenseUpdateStep.deleteSplits)) {
+      await ExpenseAccess.checkCanEdit(_supabase, originalExpense);
+      await _checkSharesCanChange(item.id);
+    }
 
     var splitsWritten = false;
     for (final step in steps) {

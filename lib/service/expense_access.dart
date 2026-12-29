@@ -7,11 +7,15 @@ class ExpenseAccess {
   const ExpenseAccess._();
 
   /// To call before touching the shares: every member may rewrite those, and
-  /// they would no longer match an expense that then stays as it is.
-  static void checkCanEdit(Expense stored, String? userId) {
-    if (userId == null || (stored.userId != userId && stored.paidBy != userId)) {
-      throw const ExpenseAccessException.edit();
-    }
+  /// they would no longer match an expense that then stays as it is. Asks the
+  /// database, with a write that changes nothing, so who may edit is decided there.
+  static Future<void> checkCanEdit(SupabaseClient client, Expense stored) async {
+    final rows = await client
+        .from('expenses')
+        .update({'description': stored.description})
+        .eq('id', stored.id)
+        .select('id');
+    if (rows.isEmpty) throw const ExpenseAccessException.edit();
   }
 
   static Future<void> update(SupabaseClient client, Expense expense) async {
@@ -31,7 +35,7 @@ class ExpenseAccess {
 
 class ExpenseAccessException implements Exception {
   const ExpenseAccessException.edit()
-      : message = "può modificare questa spesa solo chi l'ha inserita o pagata";
+      : message = 'non hai i permessi per modificare questa spesa';
   const ExpenseAccessException.delete()
       : message = "può eliminare questa spesa solo chi l'ha inserita";
 
