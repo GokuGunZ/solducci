@@ -1,9 +1,11 @@
+import 'package:solducci/features/life_os/presentation/widgets/capture_symbol_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_mention_picker.dart';
+import 'package:solducci/features/life_os/presentation/widgets/mention_text_field.dart';
 import 'package:solducci/features/life_os/presentation/widgets/seed_relation_switcher_sheet.dart';
 import 'package:solducci/features/life_os/presentation/widgets/structured_capture_sheet.dart';
 import 'package:solducci/theme/app_theme.dart';
@@ -89,6 +91,13 @@ class DynamicCaptureBar extends StatefulWidget {
   /// Puts errors and suggestions under the bar, where there is no room above it.
   final bool suggestionsBelow;
 
+  /// Shows the symbols of the capture syntax and, while writing, what the
+  /// text will create.
+  final bool showSyntaxHelp;
+
+  /// Collections whose schema is offered after `<Name`.
+  final List<LifeEntity> collections;
+
   const DynamicCaptureBar({
     super.key,
     this.onCapture,
@@ -116,6 +125,8 @@ class DynamicCaptureBar extends StatefulWidget {
     this.borderRadius = 16,
     this.minHeight = 0,
     this.suggestionsBelow = false,
+    this.showSyntaxHelp = true,
+    this.collections = const [],
   });
 
   @override
@@ -144,6 +155,9 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
   bool _showMentionPicker = false;
   String _mentionQuery = '';
   int _mentionStartIndex = -1;
+
+  /// `~` for `@~Name` (simple link), `!` for `@!Name` (blocker), else null.
+  String? _mentionModifier;
 
   // Animation controller for the slide-in "Raccogli seme " label
   late final AnimationController _labelAnimController;
@@ -243,27 +257,15 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
     }
 
     // 2. Mention trigger (@) detection
-    final selection = _controller.selection;
-    if (selection.isValid && selection.isCollapsed) {
-      final cursor = selection.baseOffset;
-      if (cursor > 0) {
-        final textBeforeCursor = text.substring(0, cursor);
-        final lastAt = textBeforeCursor.lastIndexOf('@');
-        if (lastAt >= 0) {
-          // Check if @ is preceded by whitespace or at line start
-          final isStart = lastAt == 0 || textBeforeCursor[lastAt - 1] == ' ' || textBeforeCursor[lastAt - 1] == '\n';
-          final query = textBeforeCursor.substring(lastAt + 1);
-          // Query should not contain spaces
-          if (isStart && !query.contains(' ') && !query.contains('\n')) {
-            setState(() {
-              _showMentionPicker = true;
-              _mentionQuery = query;
-              _mentionStartIndex = lastAt;
-            });
-            return;
-          }
-        }
-      }
+    final trigger = detectMentionTrigger(text, _controller.selection);
+    if (trigger != null) {
+      setState(() {
+        _showMentionPicker = true;
+        _mentionQuery = trigger.query;
+        _mentionStartIndex = trigger.start;
+        _mentionModifier = trigger.modifier;
+      });
+      return;
     }
 
     if (_showMentionPicker) {
@@ -276,8 +278,22 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
     final text = _controller.text;
     final cursor = _controller.selection.baseOffset;
 
+    final modifier = _mentionModifier;
+    final before0 = text.substring(0, _mentionStartIndex);
+    final after0 = cursor <= text.length ? text.substring(cursor) : '';
+    if (modifier == '!') {
+      // `@!Name` is a blocker: kept as text, linked when the seed is stored.
+      final inserted = '$before0@!${entity.title.contains(' ') ? '"${entity.title}"' : entity.title} ';
+      setState(() => _showMentionPicker = false);
+      _controller.text = '$inserted$after0';
+      _controller.selection = TextSelection.collapsed(offset: inserted.length);
+      _reportDraft();
+      return;
+    }
+
     // Determine if this mention is at the very start of the text
-    final isLeading = _mentionStartIndex == 0 || text.substring(0, _mentionStartIndex).trim().isEmpty;
+    final isLeading = modifier == null &&
+        (_mentionStartIndex == 0 || text.substring(0, _mentionStartIndex).trim().isEmpty);
 
     // Heuristic rule: Leading tag defaults to 'partOf', mid-text defaults to 'relatesTo'
     final relationType = isLeading ? RelationType.partOf : RelationType.relatesTo;
@@ -392,6 +408,11 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
     _labelAnimController.reverse();
   }
 
+  void _insertSymbol(CaptureSymbol symbol) {
+    _controller.value = CaptureSymbols.insert(_controller.value, symbol);
+    if (!_focusNode.hasFocus) _focusNode.requestFocus();
+  }
+
   Future<void> _handleLongPress() async {
     if (_isBusy) return;
     final text = _controller.text.trim();
@@ -472,6 +493,45 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
             query: _mentionQuery,
             status: widget.mentionStatus,
             onSelected: _selectMention,
+          ),
+
+        if (widget.showSyntaxHelp)
+          ListenableBuilder(
+            listenable: Listenable.merge([_controller, _focusNode]),
+            builder: (context, _) {
+              if (!_focusNode.hasFocus && _controller.text.trim().isEmpty) {
+                return const SizedBox.shrink();
+              }
+              final owner = _mentions
+                  .where((m) => m.relationType == RelationType.partOf)
+                  .firstOrNull
+                  ?.entityTitle;
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  CaptureFeedback(
+                    text: _controller.text,
+                    ownerName: owner,
+                    onEscape: _isBusy
+                        ? (_) {}
+                        : (offset) => _controller.value = CaptureSymbols.escape(_controller.value, offset),
+                    collections: widget.collections,
+                    onAddLines: _isBusy
+                        ? null
+                        : (lines) {
+                            _controller.value = CaptureSymbols.appendLines(_controller.value, lines);
+                            if (!_focusNode.hasFocus) _focusNode.requestFocus();
+                          },
+                  ),
+                  if (_focusNode.hasFocus && !_isBusy)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: CaptureSymbolBar(onInsert: _insertSymbol),
+                    ),
+                ],
+              );
+            },
           ),
 
         // 3. Dynamic Morphing Capture Container

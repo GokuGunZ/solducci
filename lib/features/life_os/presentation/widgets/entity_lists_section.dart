@@ -6,15 +6,15 @@ import 'package:solducci/features/life_os/presentation/controllers/entity_vitrin
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
 import 'package:solducci/theme/app_theme.dart';
 
-/// Groups and renders special collection connections (e.g. "Idee" on a Project)
-/// defined in "Personalizza LifeOS" as [PropertyType.collection].
-class EntityCollectionsSection extends StatelessWidget {
+/// Groups and renders list connections (e.g. "Idee" on a Project)
+/// defined in "Personalizza LifeOS" as [PropertyType.list].
+class EntityListsSection extends StatelessWidget {
   final List<ConnectedEntityItem> connections;
   final List<PropertyTemplate> roleTemplates;
   final void Function(String optionId)? onAddToCollection;
   final VoidCallback? onEntityReturned;
 
-  const EntityCollectionsSection({
+  const EntityListsSection({
     super.key,
     required this.connections,
     required this.roleTemplates,
@@ -22,8 +22,8 @@ class EntityCollectionsSection extends StatelessWidget {
     this.onEntityReturned,
   });
 
-  /// Connections that belong to a [PropertyType.collection] relation.
-  static bool isCollectionConnection(
+  /// Connections that belong to a [PropertyType.list] relation.
+  static bool isListConnection(
     ConnectedEntityItem item,
     Set<String> collectionKeys,
   ) {
@@ -37,7 +37,7 @@ class EntityCollectionsSection extends StatelessWidget {
   Widget build(BuildContext context) {
     final collectionTemplates = {
       for (final t in roleTemplates)
-        if (t.isCollection) t.key: t,
+        if (t.isList) t.key: t,
     };
 
     final grouped = <String, List<ConnectedEntityItem>>{};
@@ -45,7 +45,7 @@ class EntityCollectionsSection extends StatelessWidget {
     final roles = <String, SemanticRole?>{};
 
     for (final item in connections) {
-      if (!isCollectionConnection(item, collectionTemplates.keys.toSet())) {
+      if (!isListConnection(item, collectionTemplates.keys.toSet())) {
         continue;
       }
       final meta = item.relation.metadata;

@@ -70,6 +70,7 @@ class LifeEntity extends Equatable {
   bool get isPractice => semanticRole == SemanticRole.practice;
   bool get isConcept => semanticRole == SemanticRole.concept;
   bool get isEntity => semanticRole == SemanticRole.entity;
+  bool get isCollection => semanticRole == SemanticRole.collection;
 
   bool get isArchived => lifecycleState == LifecycleState.archived;
   bool get isActive => lifecycleState == LifecycleState.active;

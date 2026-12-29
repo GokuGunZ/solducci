@@ -1,15 +1,75 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:solducci/core/di/service_locator.dart';
+import 'package:solducci/features/life_os/data/repositories/task_service_entity_tasks.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_reader.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_search.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/services/collection_index.dart';
+import 'package:solducci/features/life_os/domain/services/collection_service.dart';
+import 'package:solducci/features/life_os/domain/services/hierarchy_index.dart';
+import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
+import 'package:solducci/features/life_os/presentation/widgets/capture_symbol_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_action_dialogs.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_entity_tile.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
+import 'package:solducci/features/life_os/presentation/widgets/meta_entity_access_row.dart';
+import 'package:solducci/service/context_manager.dart';
+import 'package:solducci/service/task_service.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:solducci/widgets/solducci_app_bar.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+
+/// "Radici": only what has no home collection and no parent, plus the Base
+/// collections. "In linea": every entity in one list, collections left out.
+enum ExplorerViewMode { roots, inline }
+
+/// One row of the explorer list.
+class _ExplorerRow {
+  final LifeEntity? entity;
+  final List<LifeEntity> children;
+  final Map<String, int> grandchildCounts;
+  final List<String> path;
+  final String? header;
+  final BaseCollection? base;
+  final SearchHit? hit;
+
+  const _ExplorerRow.entity(
+    LifeEntity this.entity, {
+    this.children = const [],
+    this.grandchildCounts = const {},
+    this.path = const [],
+  })  : header = null,
+        base = null,
+        hit = null;
+
+  const _ExplorerRow.header(String this.header)
+      : entity = null,
+        children = const [],
+        grandchildCounts = const {},
+        path = const [],
+        base = null,
+        hit = null;
+
+  const _ExplorerRow.base(BaseCollection this.base)
+      : entity = null,
+        children = const [],
+        grandchildCounts = const {},
+        path = const [],
+        header = null,
+        hit = null;
+
+  const _ExplorerRow.hit(SearchHit this.hit)
+      : entity = null,
+        children = const [],
+        grandchildCounts = const {},
+        path = const [],
+        header = null,
+        base = null;
+}
 
 enum ExplorerSortOption {
   newest('Più recenti'),
@@ -25,11 +85,15 @@ class LifeOsExplorerView extends StatefulWidget {
   final LifeEntityRepository? entityRepository;
   final EntityRelationRepository? relationRepository;
 
+  /// Reads the tasks for `[ ]` searches; defaults to the task module.
+  final EntityTaskGateway? taskGateway;
+
   const LifeOsExplorerView({
     super.key,
     this.initialRole,
     this.entityRepository,
     this.relationRepository,
+    this.taskGateway,
   });
 
   @override
@@ -39,13 +103,25 @@ class LifeOsExplorerView extends StatefulWidget {
 class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
   late final LifeEntityRepository _entityRepository;
   EntityRelationRepository? _relationRepository;
+  EntityTaskGateway? _taskGateway;
 
   List<LifeEntity> _entities = [];
-  Map<String, String> _childToParentMap = {};
+  HierarchyIndex _hierarchy = HierarchyIndex.empty;
+  CollectionIndex _collectionIndex = CollectionIndex.empty;
+  LifeSearch _search = LifeSearch(all: const []);
+
+  /// Tasks by entity, read the first time a search asks for them.
+  Map<String, List<EntityTaskItem>>? _tasks;
+  bool _loadingTasks = false;
+  bool _tasksFailed = false;
+  ExplorerViewMode _viewMode = ExplorerViewMode.roots;
+  bool _includeSeedsInline = true;
   bool _isLoading = true;
   String? _errorMessage;
 
   String _searchQuery = '';
+  SearchQuery _query = const SearchQuery();
+  final FocusNode _searchFocus = FocusNode();
   SemanticRole? _selectedRole;
   OperationMode? _selectedMode;
   bool _favoritesOnly = false;
@@ -59,6 +135,8 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
     _entityRepository = widget.entityRepository ?? getIt<LifeEntityRepository>();
     _relationRepository = widget.relationRepository ??
         (getIt.isRegistered<EntityRelationRepository>() ? getIt<EntityRelationRepository>() : null);
+    _taskGateway = widget.taskGateway ??
+        (getIt.isRegistered<TaskService>() ? TaskServiceEntityTasks(taskService: getIt<TaskService>()) : null);
     _selectedRole = widget.initialRole;
     _loadEntities();
   }
@@ -66,6 +144,7 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
   @override
   void dispose() {
     _searchController.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
@@ -85,26 +164,31 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
 
     try {
       final items = await _entityRepository.getEntities();
-      final Map<String, String> parentMap = {};
+      var hierarchy = HierarchyIndex.empty;
+      var collectionIndex = CollectionIndex.empty;
+      var relations = const <EntityRelation>[];
       if (_relationRepository != null && items.isNotEmpty) {
         try {
           final rels = await _relationRepository!.getRelationsForSources(
             items.map((e) => e.id).toList(),
           );
-          for (final rel in rels) {
-            if (rel.relationType == RelationType.partOf && rel.targetType == TargetType.entity) {
-              parentMap.putIfAbsent(rel.sourceId, () => rel.targetId);
-            }
-          }
+          relations = rels;
+          hierarchy = HierarchyIndex.fromRelations(rels);
+          collectionIndex = CollectionIndex.fromRelations(rels);
         } catch (_) {}
       }
 
       if (mounted) {
         setState(() {
           _entities = items;
-          _childToParentMap = parentMap;
+          _hierarchy = hierarchy;
+          _collectionIndex = collectionIndex;
+          _search = LifeSearch(all: items, relations: relations);
+          _tasks = null;
+          _tasksFailed = false;
           _isLoading = false;
         });
+        _loadTasksIfNeeded();
       }
     } catch (e) {
       if (mounted) {
@@ -116,9 +200,44 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
     }
   }
 
+  void _setSearch(String text) {
+    setState(() {
+      _searchQuery = text.trim();
+      _query = SearchQuery.parse(_searchQuery, now: DateTime.now());
+    });
+    _loadTasksIfNeeded();
+  }
+
+  Future<void> _loadTasksIfNeeded() async {
+    final gateway = _taskGateway;
+    if (gateway == null || !_query.wantsTasks || _tasks != null || _loadingTasks || _isLoading) return;
+    setState(() {
+      _loadingTasks = true;
+      _tasksFailed = false;
+    });
+    final asked = _entities;
+    Map<String, List<EntityTaskItem>>? loaded;
+    try {
+      loaded = await gateway.tasksForAll([for (final e in asked) e.id]);
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _loadingTasks = false;
+      _tasksFailed = loaded == null;
+      // Entities reloaded meanwhile: these tasks may be old.
+      if (identical(asked, _entities)) _tasks = loaded;
+    });
+    if (!identical(asked, _entities)) _loadTasksIfNeeded();
+  }
+
+  /// What the chips let through, before the search.
   List<LifeEntity> get _filteredEntities {
+    // `#Archiviato` (or any other state) in the search decides by itself.
+    final stateAsked = _query.lifecycle != null;
     return _entities.where((entity) {
-      if (_showArchived) {
+      if (stateAsked) {
+        // Left to the search.
+      } else if (_showArchived) {
         if (!entity.isArchived) return false;
       } else {
         if (entity.isArchived) return false;
@@ -136,16 +255,6 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
         return false;
       }
 
-      if (_searchQuery.isNotEmpty) {
-        final query = _searchQuery.toLowerCase();
-        final titleMatch = entity.title.toLowerCase().contains(query);
-        final descMatch = entity.description?.toLowerCase().contains(query) ?? false;
-        final blocksMatch = entity.blocks.any((b) => b.content.toLowerCase().contains(query));
-        if (!titleMatch && !descMatch && !blocksMatch) {
-          return false;
-        }
-      }
-
       return true;
     }).toList()
       ..sort((a, b) {
@@ -160,54 +269,141 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
       });
   }
 
-  /// Groups filtered entities into 1-level tiles when browsing without an active text search,
-  /// using the exact same visual hierarchy as Semi Recenti.
-  List<({LifeEntity root, List<LifeEntity> children, Map<String, int> grandchildCounts})>
-      _buildDisplayTiles(List<LifeEntity> filtered) {
-    if (_searchQuery.isNotEmpty || _showArchived || _favoritesOnly || _childToParentMap.isEmpty) {
-      return filtered
-          .map((e) => (root: e, children: const <LifeEntity>[], grandchildCounts: const <String, int>{}))
-          .toList();
+  /// Rows to show. With a search, favourites or archived on, a flat list
+  /// (with paths). Otherwise the chosen view: roots (each with what it
+  /// contains, then the Base collections and any orphans) or in linea.
+  List<_ExplorerRow> _buildRows(List<LifeEntity> filtered) {
+    final library = EntityLibrary(
+      entities: filtered,
+      hierarchy: _hierarchy,
+      collections: _collectionIndex,
+    );
+    final flat = _searchQuery.isNotEmpty || _showArchived || _favoritesOnly;
+    if (flat || _viewMode == ExplorerViewMode.inline) {
+      // What contains a result is shown even when it does not match itself.
+      final paths = flat
+          ? EntityLibrary(entities: _entities, hierarchy: _hierarchy, collections: _collectionIndex)
+          : library;
+      final entries = flat
+          ? [for (final e in filtered) InlineEntry(e, paths.pathOf(e.id))]
+          : library.inline(includeSeeds: _includeSeedsInline);
+      return [for (final entry in entries) _ExplorerRow.entity(entry.entity, path: entry.path)];
     }
 
-    final filteredIds = filtered.map((e) => e.id).toSet();
-    final Map<String, List<LifeEntity>> directChildren = {};
-    final Map<String, int> grandCounts = {};
-    final Set<String> nestedIds = {};
-
-    for (final entity in filtered) {
-      final parentId = _childToParentMap[entity.id];
-      if (parentId == null || !filteredIds.contains(parentId) || parentId == entity.id) {
-        continue;
-      }
-      final grandParentId = _childToParentMap[parentId];
-      if (grandParentId != null && filteredIds.contains(grandParentId) && grandParentId != parentId) {
-        // Level 2+: count on parent badge
-        grandCounts[parentId] = (grandCounts[parentId] ?? 0) + 1;
-        nestedIds.add(entity.id);
-      } else {
-        directChildren.putIfAbsent(parentId, () => []).add(entity);
-        nestedIds.add(entity.id);
-      }
+    final childrenOf = <String, List<LifeEntity>>{};
+    for (final e in filtered) {
+      final container = library.containerOf(e.id);
+      if (container != null) childrenOf.putIfAbsent(container, () => []).add(e);
     }
-
-    final result = <({LifeEntity root, List<LifeEntity> children, Map<String, int> grandchildCounts})>[];
-    for (final entity in filtered) {
-      if (nestedIds.contains(entity.id)) continue;
-      final kids = List<LifeEntity>.from(directChildren[entity.id] ?? const [])
+    _ExplorerRow tile(LifeEntity e) {
+      final kids = List<LifeEntity>.from(childrenOf[e.id] ?? const [])
         ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
-      final localGrand = <String, int>{};
-      for (final kid in kids) {
-        final gc = grandCounts[kid.id];
-        if (gc != null && gc > 0) localGrand[kid.id] = gc;
-      }
-      result.add((root: entity, children: kids, grandchildCounts: localGrand));
+      return _ExplorerRow.entity(
+        e,
+        children: kids,
+        grandchildCounts: {
+          for (final kid in kids)
+            if ((childrenOf[kid.id]?.length ?? 0) > 0) kid.id: childrenOf[kid.id]!.length,
+        },
+      );
     }
-    return result;
+
+    final rows = [for (final root in library.roots) tile(root)];
+    final orphans = library.orphans;
+    if (orphans.isNotEmpty) {
+      rows
+        ..add(const _ExplorerRow.header('Orfani: dentro un anello di collegamenti'))
+        ..addAll(orphans.map((e) => _ExplorerRow.entity(e, path: library.pathOf(e.id))));
+    }
+    if (_selectedRole == null) {
+      final bases = library.baseCollections;
+      if (bases.isNotEmpty) {
+        rows
+          ..add(const _ExplorerRow.header('Collezioni Base'))
+          ..addAll(bases.map(_ExplorerRow.base));
+      }
+    }
+    return rows;
+  }
+
+  String? get _currentGroupId {
+    try {
+      final context = ContextManager().currentContext;
+      return context.isGroup ? context.groupId : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _createCollection() async {
+    final relations = _relationRepository;
+    if (relations == null) return;
+    final controller = TextEditingController();
+    final title = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF18181B),
+        title: const Text('Nuova collezione', style: TextStyle(color: Colors.white)),
+        content: TextField(
+          key: const Key('new_collection_title'),
+          controller: controller,
+          autofocus: true,
+          style: const TextStyle(color: Colors.white),
+          decoration: const InputDecoration(
+            hintText: 'Es. Da leggere, Moduli, Persone',
+            hintStyle: TextStyle(color: Colors.white38),
+          ),
+          onSubmitted: (v) => Navigator.pop(ctx, v),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annulla')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, controller.text),
+            child: const Text('Crea'),
+          ),
+        ],
+      ),
+    );
+    if (title == null || title.trim().isEmpty) return;
+    try {
+      await CollectionService(
+        entityRepository: _entityRepository,
+        relationRepository: relations,
+      ).createCollection(title: title, userId: _currentUserId, groupId: _currentGroupId);
+      await _loadEntities();
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Impossibile creare la collezione.'),
+          backgroundColor: AppTheme.error,
+        ),
+      );
+    }
   }
 
   Future<void> _handleDropNode(LifeEntity dragged, LifeEntity target) async {
     if (_relationRepository == null) return;
+    if (target.isCollection) {
+      final result = await CollectionService(
+        entityRepository: _entityRepository,
+        relationRepository: _relationRepository!,
+      ).setHome(member: dragged, collection: target, userId: _currentUserId);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            result.success
+                ? '"${dragged.title}" ora vive in "${target.title}"'
+                : 'Impossibile: "${target.title}" è già dentro "${dragged.title}".',
+          ),
+          backgroundColor: result.success ? AppTheme.success : AppTheme.error,
+          duration: const Duration(seconds: 2),
+        ),
+      );
+      if (result.success) await _loadEntities();
+      return;
+    }
     final hierarchyService = ProjectHierarchyService(
       entityRepository: _entityRepository,
       relationRepository: _relationRepository!,
@@ -267,8 +463,18 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
 
   @override
   Widget build(BuildContext context) {
-    final filtered = _filteredEntities;
-    final displayTiles = _buildDisplayTiles(filtered);
+    final among = _filteredEntities;
+    final results = _query.isEmpty
+        ? SearchResults(entities: among)
+        : _search.run(_query, among: among, tasks: _tasks ?? const {});
+    final filtered = results.entities;
+    final rows = _query.kinds.isEmpty
+        ? _buildRows(filtered)
+        : [
+            for (final hit in results.hits) _ExplorerRow.hit(hit),
+            if (results.hits.isNotEmpty && _query.wantsTasks && (_loadingTasks || _tasksFailed))
+              _ExplorerRow.header(_emptyMessage(const SearchResults())),
+          ];
 
     return Scaffold(
       backgroundColor: const Color(0xFF09090B),
@@ -294,6 +500,13 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
           ],
         ),
         actions: [
+          if (_relationRepository != null)
+            IconButton(
+              key: const Key('explorer_new_collection'),
+              icon: const Icon(Icons.create_new_folder_outlined, color: Colors.white70),
+              onPressed: _createCollection,
+              tooltip: 'Nuova collezione',
+            ),
           IconButton(
             icon: const Icon(Icons.refresh_rounded, color: Colors.white70),
             onPressed: _loadEntities,
@@ -326,28 +539,46 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
                       const SizedBox(width: 8),
                       Expanded(
                         child: TextField(
+                          key: const Key('explorer_search'),
                           controller: _searchController,
+                          focusNode: _searchFocus,
                           style: const TextStyle(color: Colors.white, fontSize: 14),
                           decoration: const InputDecoration(
-                            hintText: 'Cerca per titolo, contenuto o pensieri...',
+                            hintText: 'Cerca, o filtra: <Moduli #InCorso, @Solducci ?',
                             hintStyle: TextStyle(color: Colors.white38, fontSize: 13),
                             border: InputBorder.none,
                             isDense: true,
                             contentPadding: EdgeInsets.symmetric(vertical: 10),
                           ),
-                          onChanged: (val) => setState(() => _searchQuery = val.trim()),
+                          onChanged: _setSearch,
                         ),
                       ),
                       if (_searchQuery.isNotEmpty)
                         GestureDetector(
                           onTap: () {
                             _searchController.clear();
-                            setState(() => _searchQuery = '');
+                            _setSearch('');
                           },
                           child: const Icon(Icons.close_rounded, color: Colors.white38, size: 18),
                         ),
                     ],
                   ),
+                ),
+                ListenableBuilder(
+                  listenable: _searchFocus,
+                  builder: (context, _) => _searchFocus.hasFocus
+                      ? Padding(
+                          padding: const EdgeInsets.only(top: 8),
+                          child: CaptureSymbolBar(
+                            symbols: CaptureSymbols.search,
+                            onInsert: (symbol) {
+                              _searchController.value =
+                                  CaptureSymbols.insert(_searchController.value, symbol);
+                              _setSearch(_searchController.text);
+                            },
+                          ),
+                        )
+                      : const SizedBox.shrink(),
                 ),
                 const SizedBox(height: 10),
 
@@ -371,6 +602,8 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
                       const SizedBox(width: 6),
                       _buildRoleFilterChip(label: 'Entità', role: SemanticRole.entity),
                       const SizedBox(width: 6),
+                      _buildRoleFilterChip(label: 'Collezioni', role: SemanticRole.collection),
+                      const SizedBox(width: 6),
                       _buildToggleFilterChip(
                         label: 'Preferiti',
                         icon: Icons.star_rounded,
@@ -391,12 +624,44 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
                 ),
                 const SizedBox(height: 8),
 
+                // View: roots or in linea
+                Row(
+                  children: [
+                    _buildToggleFilterChip(
+                      label: 'Radici',
+                      icon: Icons.account_tree_outlined,
+                      color: AppTheme.primary,
+                      isSelected: _viewMode == ExplorerViewMode.roots,
+                      onTap: () => setState(() => _viewMode = ExplorerViewMode.roots),
+                    ),
+                    const SizedBox(width: 6),
+                    _buildToggleFilterChip(
+                      label: 'In linea',
+                      icon: Icons.view_list_rounded,
+                      color: AppTheme.primary,
+                      isSelected: _viewMode == ExplorerViewMode.inline,
+                      onTap: () => setState(() => _viewMode = ExplorerViewMode.inline),
+                    ),
+                    if (_viewMode == ExplorerViewMode.inline) ...[
+                      const SizedBox(width: 6),
+                      _buildToggleFilterChip(
+                        label: 'Con i semi',
+                        icon: Icons.eco_outlined,
+                        color: const Color(0xFF10B981),
+                        isSelected: _includeSeedsInline,
+                        onTap: () => setState(() => _includeSeedsInline = !_includeSeedsInline),
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 8),
+
                 // Secondary Filter & Sort Row
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      '${filtered.length} ${filtered.length == 1 ? "risultato" : "risultati"}',
+                      '${results.length} ${results.length == 1 ? "risultato" : "risultati"}',
                       style: const TextStyle(color: Colors.white54, fontSize: 12, fontWeight: FontWeight.w500),
                     ),
                     DropdownButtonHideUnderline(
@@ -450,7 +715,7 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
                           ),
                         ),
                       )
-                    : displayTiles.isEmpty
+                    : rows.isEmpty
                         ? Center(
                             child: Padding(
                               padding: const EdgeInsets.all(32),
@@ -464,9 +729,7 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
                                   ),
                                   const SizedBox(height: 14),
                                   Text(
-                                    _searchQuery.isNotEmpty
-                                        ? 'Nessun elemento corrisponde a "$_searchQuery"'
-                                        : 'Nessuna entità trovata per questa categoria.',
+                                    _emptyMessage(results),
                                     textAlign: TextAlign.center,
                                     style: const TextStyle(color: Colors.white54, fontSize: 14),
                                   ),
@@ -483,14 +746,17 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
                               physics: const AlwaysScrollableScrollPhysics(
                                 parent: BouncingScrollPhysics(),
                               ),
-                              itemCount: displayTiles.length,
+                              itemCount: rows.length,
                               separatorBuilder: (_, __) => const SizedBox(height: 8),
                               itemBuilder: (context, index) {
-                                final tile = displayTiles[index];
-                                return LifeEntityTile(
-                                  entity: tile.root,
-                                  children: tile.children,
-                                  grandchildCounts: tile.grandchildCounts,
+                                final row = rows[index];
+                                if (row.header != null) return _buildSectionHeader(row.header!);
+                                if (row.hit != null) return _buildHitTile(row.hit!);
+                                if (row.base != null) return _buildBaseCollectionTile(row.base!);
+                                final tile = LifeEntityTile(
+                                  entity: row.entity!,
+                                  children: row.children,
+                                  grandchildCounts: row.grandchildCounts,
                                   showModeBadge: true,
                                   showBlockCount: true,
                                   enableDragAndDrop: _relationRepository != null && !_showArchived,
@@ -500,11 +766,145 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
                                   onDelete: _deleteEntity,
                                   onEntityReturned: _loadEntities,
                                 );
+                                if (row.path.isEmpty) return tile;
+                                return Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Padding(
+                                      padding: const EdgeInsets.only(left: 4, bottom: 3),
+                                      child: Text(
+                                        row.path.join(' › '),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(color: Colors.white38, fontSize: 11),
+                                      ),
+                                    ),
+                                    tile,
+                                  ],
+                                );
                               },
                             ),
                           ),
           ),
         ],
+      ),
+    );
+  }
+
+  String _emptyMessage(SearchResults results) {
+    if (results.unknownNames.isNotEmpty) {
+      return 'Nessuna entità o collezione si chiama "${results.unknownNames.join('", "')}"';
+    }
+    if (_query.wantsTasks) {
+      if (_loadingTasks) return 'Leggo i task...';
+      if (_tasksFailed) return 'Impossibile leggere i task. Aggiorna per riprovare.';
+      if (_taskGateway == null) return 'I task non sono disponibili qui.';
+    }
+    return _searchQuery.isNotEmpty
+        ? 'Nessun elemento corrisponde a "$_searchQuery"'
+        : 'Nessuna entità trovata per questa categoria.';
+  }
+
+  /// A question, decision, source or task: opens the entity it belongs to.
+  Widget _buildHitTile(SearchHit hit) {
+    final kind = switch (hit.kind) {
+      CaptureLineKind.question => MetaEntityKind.questions,
+      CaptureLineKind.decision => MetaEntityKind.decisions,
+      CaptureLineKind.source => MetaEntityKind.sources,
+      _ => MetaEntityKind.tasks,
+    };
+    final done = hit.kind == CaptureLineKind.doneTask;
+    final due = hit.dueDate;
+    final color = MetaEntityStyle.color(kind);
+    return InkWell(
+      key: Key('search_hit_${hit.id}'),
+      borderRadius: BorderRadius.circular(12),
+      onTap: () async {
+        await context.push('/life_os/entity/${hit.owner.id}', extra: hit.owner);
+        if (mounted) _loadEntities();
+      },
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.03),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: color.withValues(alpha: 0.25)),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(done ? Icons.check_box_rounded : MetaEntityStyle.icon(kind), color: color, size: 18),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(hit.text, style: const TextStyle(color: Colors.white, fontSize: 14)),
+                  const SizedBox(height: 3),
+                  Text(
+                    [
+                      hit.owner.title,
+                      if (due != null) 'entro il ${due.day}/${due.month}/${due.year}',
+                    ].join(' · '),
+                    style: const TextStyle(color: Colors.white38, fontSize: 11.5),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSectionHeader(String text) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 12, left: 4),
+      child: Text(
+        text.toUpperCase(),
+        style: const TextStyle(
+          color: Colors.white38,
+          fontSize: 11,
+          fontWeight: FontWeight.bold,
+          letterSpacing: 1.1,
+        ),
+      ),
+    );
+  }
+
+  /// A Base collection opens the "in linea" view filtered by its nature.
+  Widget _buildBaseCollectionTile(BaseCollection base) {
+    final color = LifeOsRoleStyle.roleColor(base.role);
+    return InkWell(
+      key: Key('base_collection_${base.role.name}'),
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => setState(() {
+        _selectedRole = base.role;
+        _viewMode = ExplorerViewMode.inline;
+        _includeSeedsInline = true;
+      }),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: Colors.white.withValues(alpha: 0.03),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: color.withValues(alpha: 0.25)),
+        ),
+        child: Row(
+          children: [
+            Icon(Icons.folder_outlined, color: color, size: 18),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Text(
+                LifeOsRoleStyle.rolePluralLabel(base.role),
+                style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+            ),
+            Text('${base.count}', style: TextStyle(color: color, fontSize: 12)),
+            const SizedBox(width: 4),
+            const Icon(Icons.chevron_right_rounded, color: Colors.white24, size: 18),
+          ],
+        ),
       ),
     );
   }

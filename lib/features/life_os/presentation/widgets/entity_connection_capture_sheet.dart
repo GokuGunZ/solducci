@@ -25,7 +25,7 @@ class ConnectionTypeOption {
     this.propertyTemplate,
   });
 
-  bool get isCollection => propertyTemplate?.isCollection ?? false;
+  bool get isList => propertyTemplate?.isList ?? false;
   SemanticRole? get targetRole => propertyTemplate?.targetRole;
 
   Map<String, dynamic> get metadata {
@@ -34,7 +34,7 @@ class ConnectionTypeOption {
     return {
       'property_key': prop.key,
       'property_label': prop.label,
-      'is_collection': prop.isCollection,
+      'is_collection': prop.isList,
       if (prop.targetRole != null) 'target_role': prop.targetRole!.name,
     };
   }
@@ -48,12 +48,12 @@ class ConnectionTypeOption {
         ConnectionTypeOption(
           id: 'prop:${t.key}',
           label: t.label,
-          subtitle: t.isCollection
-              ? 'Collezione${t.targetRole != null ? " di ${LifeOsRoleStyle.roleLabel(t.targetRole!)}" : ""}'
+          subtitle: t.isList
+              ? 'Lista${t.targetRole != null ? " di ${LifeOsRoleStyle.roleLabel(t.targetRole!)}" : ""}'
               : 'Proprietà di ${LifeOsRoleStyle.roleLabel(parentRole)}',
           icon: t.targetRole != null
               ? LifeOsRoleStyle.roleIcon(t.targetRole!)
-              : (t.isCollection ? Icons.collections_bookmark_rounded : Icons.label_outline_rounded),
+              : (t.isList ? Icons.collections_bookmark_rounded : Icons.label_outline_rounded),
           color: t.targetRole != null
               ? LifeOsRoleStyle.roleColor(t.targetRole!)
               : AppTheme.primary,

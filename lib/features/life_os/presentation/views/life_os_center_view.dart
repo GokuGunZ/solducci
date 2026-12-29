@@ -1,3 +1,5 @@
+import 'package:solducci/features/life_os/data/repositories/task_service_entity_tasks.dart';
+import 'package:solducci/service/task_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -38,6 +40,9 @@ class LifeOsCenterView extends StatelessWidget {
       create: (context) => LifeOsCenterCubit(
         entityRepository: getIt<LifeEntityRepository>(),
         relationRepository: getIt<EntityRelationRepository>(),
+        taskGateway: getIt.isRegistered<TaskService>()
+            ? TaskServiceEntityTasks(taskService: getIt<TaskService>())
+            : null,
       )..loadEntities(),
       child: _LifeOsCenterContent(showContextSwitcher: showContextSwitcher),
     );
@@ -144,6 +149,7 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
                     // 2. Redesigned Dynamic Capture Bar with Spatial Morphing & Mentions
                     DynamicCaptureBar(
                       availableEntities: allEntities,
+                      collections: state.collections,
                       isCapturing: state.isCapturing,
                       errorMessage: state.captureError,
                       groupId: cubit.captureGroupId,
@@ -229,8 +235,11 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
                   onSeedUpdated: (updated) => cubit.onSeedUpdated(updated),
                   onChildSeedAdded: (newSeed, parentId) =>
                       cubit.onSeedAdded(newSeed, parentId: parentId),
-                  onChildSeedMoved: (childId, _, parentId) =>
-                      cubit.onSeedMoved(childId, parentId: parentId),
+                  onChildSeedMoved: (childId, fromParentId, parentId) => cubit.onSeedMoved(
+                    childId,
+                    fromParentId: fromParentId,
+                    parentId: parentId,
+                  ),
                 ),
             ],
           );

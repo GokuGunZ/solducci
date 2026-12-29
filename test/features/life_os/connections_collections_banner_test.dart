@@ -5,7 +5,7 @@ import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_cubit.dart';
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
-import 'package:solducci/features/life_os/presentation/widgets/entity_collections_section.dart';
+import 'package:solducci/features/life_os/presentation/widgets/entity_lists_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connection_capture_sheet.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connections_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_genealogy_hero.dart';
@@ -102,7 +102,7 @@ void main() {
     });
   });
 
-  group('EntityCollectionsSection', () {
+  group('EntityListsSection', () {
     testWidgets('renders grouped collection card and triggers onAddToCollection',
         (tester) async {
       final idea = makeEntity('i1', 'App offline', role: SemanticRole.idea);
@@ -130,7 +130,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: EntityCollectionsSection(
+            body: EntityListsSection(
               connections: [item],
               roleTemplates: RolePropertyPacks.getSuggestionsForRole(SemanticRole.project),
               onAddToCollection: (opt) => triggeredOption = opt,
@@ -278,7 +278,7 @@ void main() {
       expect(result, isNotNull);
       expect(result!.newTitle, 'Nuova idea lampo');
       expect(result!.newRole, SemanticRole.idea);
-      expect(result!.option.isCollection, isTrue);
+      expect(result!.option.isList, isTrue);
       expect(result!.option.metadata['property_key'], 'ideas');
     });
   });

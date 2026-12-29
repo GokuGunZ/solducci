@@ -34,6 +34,8 @@ class EntityConnectionsPropertyRow extends StatelessWidget {
         return const Color(0xFFEC4899);
       case SemanticRole.seed:
         return const Color(0xFF10B981);
+      case SemanticRole.collection:
+        return const Color(0xFF14B8A6);
     }
   }
 
@@ -51,6 +53,8 @@ class EntityConnectionsPropertyRow extends StatelessWidget {
         return Icons.category_rounded;
       case SemanticRole.seed:
         return Icons.eco_outlined;
+      case SemanticRole.collection:
+        return Icons.folder_special_rounded;
     }
   }
 

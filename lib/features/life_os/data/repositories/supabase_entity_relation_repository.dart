@@ -28,18 +28,30 @@ class SupabaseEntityRelationRepository implements EntityRelationRepository {
     }
   }
 
+  /// Ids per request: the filter travels in the URL, which has a size limit.
+  static const int sourceIdsPerRequest = 100;
+
   @override
   Future<List<EntityRelation>> getRelationsForSources(List<String> sourceIds) async {
     if (sourceIds.isEmpty) return const [];
     try {
-      final response = await _supabase
+      final ids = sourceIds.toSet().toList();
+      final chunks = [
+        for (var i = 0; i < ids.length; i += sourceIdsPerRequest)
+          ids.sublist(i, (i + sourceIdsPerRequest).clamp(0, ids.length)),
+      ];
+      final responses = await Future.wait(chunks.map((chunk) => _supabase
           .from('entity_relations')
           .select()
-          .inFilter('source_id', sourceIds)
-          .order('created_at', ascending: false);
+          .inFilter('source_id', chunk)
+          .order('created_at', ascending: false)));
 
-      final List<dynamic> data = response as List<dynamic>;
-      return data.map((row) => EntityRelationMapper.fromMap(row as Map<String, dynamic>)).toList();
+      final relations = [
+        for (final response in responses)
+          for (final row in response as List<dynamic>)
+            EntityRelationMapper.fromMap(row as Map<String, dynamic>),
+      ]..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+      return relations;
     } catch (e, stackTrace) {
       AppLogger.error('Error fetching relations for sources (${sourceIds.length})', e, stackTrace);
       rethrow;

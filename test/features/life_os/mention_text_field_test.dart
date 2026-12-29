@@ -12,6 +12,14 @@ void main() {
     expect(t.query, 'sold');
   });
 
+  test('@~ and @! are mentions, without the symbol in the query', () {
+    final weak = detectMentionTrigger('vedi @~sol', at(10))!;
+    expect((weak.start, weak.query, weak.modifier), (5, 'sol', '~'));
+    final blocker = detectMentionTrigger('@!', at(2))!;
+    expect((blocker.query, blocker.modifier), ('', '!'));
+    expect(detectMentionTrigger('@sol', at(4))!.modifier, isNull);
+  });
+
   test('ignores emails, finished mentions and selections', () {
     expect(detectMentionTrigger('a@b', at(3)), isNull);
     expect(detectMentionTrigger('@sol ciao', at(9)), isNull);

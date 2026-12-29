@@ -7,12 +7,16 @@ import 'package:solducci/features/life_os/presentation/widgets/entity_mention_pi
 class MentionTrigger {
   final int start;
   final String query;
-  const MentionTrigger(this.start, this.query);
+
+  /// `~` (weak link) or `!` (blocked by), when written right after the '@'.
+  final String? modifier;
+  const MentionTrigger(this.start, this.query, {this.modifier});
 }
 
 /// The '@' mention the cursor is in, if any: the '@' starts the text or follows
 /// a space or a newline, and no space or newline comes between it and the cursor.
-/// Same rule as the capture bar ([DynamicCaptureBar]).
+/// `@~` and `@!` count too, with the symbol left out of the query. The capture
+/// bar ([DynamicCaptureBar]) uses this same rule.
 MentionTrigger? detectMentionTrigger(String text, TextSelection selection) {
   if (!selection.isValid || !selection.isCollapsed) return null;
   final cursor = selection.baseOffset;
@@ -21,9 +25,14 @@ MentionTrigger? detectMentionTrigger(String text, TextSelection selection) {
   final at = before.lastIndexOf('@');
   if (at < 0) return null;
   final isStart = at == 0 || before[at - 1] == ' ' || before[at - 1] == '\n';
-  final query = before.substring(at + 1);
+  var query = before.substring(at + 1);
   if (!isStart || query.contains(' ') || query.contains('\n')) return null;
-  return MentionTrigger(at, query);
+  String? modifier;
+  if (query.startsWith('~') || query.startsWith('!')) {
+    modifier = query[0];
+    query = query.substring(1);
+  }
+  return MentionTrigger(at, query, modifier: modifier);
 }
 
 /// Replaces the '@query' of [trigger] with '@Title ' and returns the new value.
@@ -43,7 +52,9 @@ TextEditingValue applyMention(TextEditingValue value, MentionTrigger trigger, St
 /// the one the user picks (usually: connect it to the entity being edited).
 class MentionEntitySource {
   final Future<List<LifeEntity>> Function() load;
-  final ValueChanged<LifeEntity> onSelected;
+
+  /// [blocker] when it was written `@!Name`.
+  final void Function(LifeEntity entity, {required bool blocker}) onSelected;
   const MentionEntitySource({required this.load, required this.onSelected});
 }
 
@@ -107,7 +118,8 @@ class _MentionTextFieldState extends State<MentionTextField> {
   void _onChanged() {
     if (widget.source == null) return;
     final trigger = detectMentionTrigger(widget.controller.text, widget.controller.selection);
-    if (trigger?.start != _trigger?.start || trigger?.query != _trigger?.query) {
+    if (trigger?.start != _trigger?.start || trigger?.query != _trigger?.query ||
+        trigger?.modifier != _trigger?.modifier) {
       setState(() => _trigger = trigger);
     }
     if (trigger != null) _ensureLoaded();
@@ -138,7 +150,7 @@ class _MentionTextFieldState extends State<MentionTextField> {
     HapticFeedback.lightImpact();
     widget.controller.value = applyMention(widget.controller.value, trigger, entity.title);
     setState(() => _trigger = null);
-    widget.source?.onSelected(entity);
+    widget.source?.onSelected(entity, blocker: trigger.modifier == '!');
   }
 
   @override

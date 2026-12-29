@@ -34,10 +34,20 @@ class RecentSeedGroup extends Equatable {
 class LifeOsCenterState extends Equatable {
   final LifeOsCenterStatus status;
   final List<LifeEntity> seeds;
+
+  /// Active collections, for `<Name` and their schemas in the capture bar.
+  final List<LifeEntity> collections;
   final List<LifeEntity> activeEntities;
   final List<LifeEntity> favoriteEntities;
   final List<RecentSeedGroup> recentSeedGroups;
+  /// childId → primary parent id (the one shown when a single path is needed).
   final Map<String, String> childToParentMap;
+
+  /// childId → every parent id, primary first.
+  final Map<String, List<String>> childToParentsMap;
+
+  /// Entities on a `partOf` loop: no view would show them as roots.
+  final Set<String> cyclicEntityIds;
   final Map<String, List<LifeEntity>> directChildrenMap;
   final Map<String, int> grandchildCountsMap;
   final bool isCapturing;
@@ -48,10 +58,13 @@ class LifeOsCenterState extends Equatable {
   const LifeOsCenterState({
     this.status = LifeOsCenterStatus.initial,
     this.seeds = const [],
+    this.collections = const [],
     this.activeEntities = const [],
     this.favoriteEntities = const [],
     this.recentSeedGroups = const [],
     this.childToParentMap = const {},
+    this.childToParentsMap = const {},
+    this.cyclicEntityIds = const {},
     this.directChildrenMap = const {},
     this.grandchildCountsMap = const {},
     this.isCapturing = false,
@@ -70,10 +83,13 @@ class LifeOsCenterState extends Equatable {
   LifeOsCenterState copyWith({
     LifeOsCenterStatus? status,
     List<LifeEntity>? seeds,
+    List<LifeEntity>? collections,
     List<LifeEntity>? activeEntities,
     List<LifeEntity>? favoriteEntities,
     List<RecentSeedGroup>? recentSeedGroups,
     Map<String, String>? childToParentMap,
+    Map<String, List<String>>? childToParentsMap,
+    Set<String>? cyclicEntityIds,
     Map<String, List<LifeEntity>>? directChildrenMap,
     Map<String, int>? grandchildCountsMap,
     bool? isCapturing,
@@ -84,10 +100,13 @@ class LifeOsCenterState extends Equatable {
     return LifeOsCenterState(
       status: status ?? this.status,
       seeds: seeds ?? this.seeds,
+      collections: collections ?? this.collections,
       activeEntities: activeEntities ?? this.activeEntities,
       favoriteEntities: favoriteEntities ?? this.favoriteEntities,
       recentSeedGroups: recentSeedGroups ?? this.recentSeedGroups,
       childToParentMap: childToParentMap ?? this.childToParentMap,
+      childToParentsMap: childToParentsMap ?? this.childToParentsMap,
+      cyclicEntityIds: cyclicEntityIds ?? this.cyclicEntityIds,
       directChildrenMap: directChildrenMap ?? this.directChildrenMap,
       grandchildCountsMap: grandchildCountsMap ?? this.grandchildCountsMap,
       isCapturing: isCapturing ?? this.isCapturing,
@@ -103,10 +122,13 @@ class LifeOsCenterState extends Equatable {
   List<Object?> get props => [
         status,
         seeds,
+        collections,
         activeEntities,
         favoriteEntities,
         recentSeedGroups,
         childToParentMap,
+        childToParentsMap,
+        cyclicEntityIds,
         directChildrenMap,
         grandchildCountsMap,
         isCapturing,

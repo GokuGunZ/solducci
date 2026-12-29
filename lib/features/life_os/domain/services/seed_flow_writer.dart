@@ -219,7 +219,12 @@ class SeedFlowWriter extends ChangeNotifier {
         await _entityRepository.updateEntity(updated);
         _stored[write.entityId] = updated;
       case _LinkMentions():
-        final links = await _service.linkMentions(_root, write.mentions, verifyFirst: true);
+        final links = await _service.linkMentions(
+          _root,
+          write.mentions,
+          verifyFirst: true,
+          guardCycles: true,
+        );
         write.mentions = links.failed;
         if (links.failed.isNotEmpty) throw StateError('Some links are still missing');
     }

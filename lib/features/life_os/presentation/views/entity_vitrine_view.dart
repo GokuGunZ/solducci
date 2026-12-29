@@ -8,7 +8,15 @@ import 'package:solducci/features/life_os/domain/services/user_property_pack_ser
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_cubit.dart';
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_action_dialogs.dart';
-import 'package:solducci/features/life_os/presentation/widgets/entity_collections_section.dart';
+import 'package:solducci/features/life_os/presentation/widgets/entity_lists_section.dart';
+import 'package:solducci/features/life_os/presentation/widgets/entity_membership_panel.dart';
+import 'package:solducci/features/life_os/presentation/widgets/collection_schema_panel.dart';
+import 'package:solducci/features/life_os/domain/services/collection_schema.dart';
+import 'package:solducci/features/life_os/presentation/widgets/meta_entity_access_row.dart';
+import 'package:solducci/features/life_os/presentation/views/meta_entity_view.dart';
+import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
+import 'package:solducci/features/life_os/data/repositories/task_service_entity_tasks.dart';
+import 'package:solducci/service/task_service.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connection_capture_sheet.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connections_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_copy_modal.dart';
@@ -46,6 +54,9 @@ class EntityVitrineView extends StatelessWidget {
         entityRepository: getIt<LifeEntityRepository>(),
         relationRepository: getIt<EntityRelationRepository>(),
         overlayRepository: getIt<UserEntityOverlayRepository>(),
+        taskGateway: getIt.isRegistered<TaskService>()
+            ? TaskServiceEntityTasks(taskService: getIt<TaskService>())
+            : null,
         initialEntity: initialEntity,
       )..load(),
       child: _EntityVitrineContent(showContextSwitcher: showContextSwitcher),
@@ -150,10 +161,7 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
         return all.where((e) => e.isActive && e.id != entity.id).toList()
           ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
       },
-      onSelected: (target) {
-        final already = cubit.state.connectedEntities.any((c) => c.entity.id == target.id);
-        if (!already) cubit.addConnection(target);
-      },
+      onSelected: (target, {required blocker}) => cubit.connectMention(target, blocker: blocker),
     );
   }
 
@@ -233,7 +241,7 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
             ? getIt<UserPropertyPackService>().getCachedTemplatesForRole(entity.semanticRole)
             : RolePropertyPacks.getSuggestionsForRole(entity.semanticRole);
         final suggestedTemplates = templateList
-            .where((t) => !t.isCollection && !entity.properties.any((p) => p.key == t.key))
+            .where((t) => !t.isList && !entity.properties.any((p) => p.key == t.key))
             .toList();
 
         final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
@@ -409,8 +417,14 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                             ),
                             const SizedBox(height: 10),
 
+                            // MetaEntità: questions, decisions, tasks, sources
+                            _buildMetaEntityRow(context, state),
+
+                            // Collections: where it lives, or its members
+                            _buildMembershipPanel(context, entity, state),
+
                             // Special Collection Connections (e.g. "Idee")
-                            EntityCollectionsSection(
+                            EntityListsSection(
                               connections: state.nonHierarchicalConnections,
                               roleTemplates: templateList,
                               onAddToCollection: (optionId) => _handleAddConnection(
@@ -425,9 +439,9 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                             // Base Property: Bilateral Connections (hidden when empty)
                             EntityConnectionsPropertyRow(
                               connections: state.nonHierarchicalConnections
-                                  .where((c) => !EntityCollectionsSection.isCollectionConnection(
+                                  .where((c) => !EntityListsSection.isListConnection(
                                         c,
-                                        {for (final t in templateList) if (t.isCollection) t.key},
+                                        {for (final t in templateList) if (t.isList) t.key},
                                       ))
                                   .toList(),
                               onAddConnection: () => _handleAddConnection(context, entity, state),
@@ -861,6 +875,87 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
     }
   }
 
+  Widget _buildMetaEntityRow(BuildContext context, EntityVitrineState state) {
+    final cubit = context.read<EntityVitrineCubit>();
+    return MetaEntityAccessRow(
+      summary: state.metaSummary,
+      addable: [
+        for (final k in MetaEntityKind.values)
+          if (k != MetaEntityKind.tasks || cubit.supportsTasks) k,
+      ],
+      onOpen: (kind) => MetaEntityView.open(context, kind),
+      onAdd: (kind) => MetaEntityView.open(context, kind),
+    );
+  }
+
+  Widget _buildMembershipPanel(
+    BuildContext context,
+    LifeEntity entity,
+    EntityVitrineState state,
+  ) {
+    final cubit = context.read<EntityVitrineCubit>();
+    final home = cubit.homeWithSchema;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        EntityMembershipPanel(
+          entity: entity,
+          memberships: state.collectionMemberships,
+          members: state.collectionMembers,
+          onCatalog: () => _pickCollection(context, cubit, hasHome: state.collectionMemberships.isNotEmpty),
+          onAddMember: () => _pickMember(context, cubit),
+          onRemove: (item) => cubit.removeMembership(item),
+          onEntityReturned: () => cubit.load(),
+        ),
+        if (entity.isCollection)
+          CollectionSchemaPanel(
+            schema: cubit.schema,
+            suggestions: cubit.suggestedFields,
+            onChanged: cubit.saveSchema,
+          )
+        else if (home != null)
+          SchemaFieldsToFill(
+            collection: home,
+            missing: CollectionSchema.of(home).missingFor(entity),
+            onFill: cubit.fillField,
+          ),
+      ],
+    );
+  }
+
+  Future<void> _pickCollection(
+    BuildContext context,
+    EntityVitrineCubit cubit, {
+    required bool hasHome,
+  }) async {
+    final candidates = await cubit.loadPickerCandidates(collections: true);
+    if (!context.mounted) return;
+    final pick = await showEntityPickerSheet(
+      context,
+      title: hasHome ? 'Sposta o aggiungi a una collezione' : 'Cataloga in una collezione',
+      candidates: candidates,
+      allowCreate: true,
+      offerSecondary: hasHome,
+    );
+    if (pick == null) return;
+    if (pick.newTitle != null) {
+      await cubit.createCollectionAndCatalog(pick.newTitle!);
+    } else if (pick.entity != null) {
+      await cubit.catalogIn(pick.entity!, asHome: pick.asHome);
+    }
+  }
+
+  Future<void> _pickMember(BuildContext context, EntityVitrineCubit cubit) async {
+    final candidates = await cubit.loadPickerCandidates(collections: false);
+    if (!context.mounted) return;
+    final pick = await showEntityPickerSheet(
+      context,
+      title: 'Aggiungi alla collezione',
+      candidates: candidates,
+    );
+    if (pick?.entity != null) await cubit.addCollectionMember(pick!.entity!);
+  }
+
   Future<void> _handleAddConnection(
     BuildContext context,
     LifeEntity currentEntity,
@@ -1161,6 +1256,13 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
           onToggleSiblingCarousel: _toggleSiblingCarousel,
           connections: state.nonHierarchicalConnections,
           roleTemplates: templateList,
+          collectionsPanel: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              _buildMetaEntityRow(context, state),
+              _buildMembershipPanel(context, entity, state),
+            ],
+          ),
           topHeaderHeight: headerHeight,
           bottomInset: floatingNavBottomOffset,
           onTapCurrentEntity: () => _openIdentityAndRoleSheet(context, entity),

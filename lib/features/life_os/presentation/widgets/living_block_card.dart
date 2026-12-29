@@ -1,3 +1,5 @@
+import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
+import 'package:solducci/features/life_os/presentation/widgets/meta_entity_access_row.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
@@ -70,6 +72,14 @@ class _LivingBlockCardState extends State<LivingBlockCard> {
     _editController.text = widget.block.content;
     setState(() => _isEditing = false);
   }
+
+  /// The MetaEntità this block belongs to, if it is typed.
+  MetaEntityKind? get _metaKind => switch (widget.block.kind) {
+        BlockKind.question => MetaEntityKind.questions,
+        BlockKind.decision => MetaEntityKind.decisions,
+        BlockKind.source => MetaEntityKind.sources,
+        BlockKind.text => null,
+      };
 
   @override
   Widget build(BuildContext context) {
@@ -200,6 +210,19 @@ class _LivingBlockCardState extends State<LivingBlockCard> {
                                                 style: TextStyle(
                                                   color: roleColor,
                                                   fontSize: 9.5,
+                                                  fontWeight: FontWeight.bold,
+                                                ),
+                                              ),
+                                            ),
+                                          if (_metaKind != null)
+                                            Padding(
+                                              key: Key('block_kind_${widget.block.kind.name}'),
+                                              padding: const EdgeInsets.only(right: 6),
+                                              child: Text(
+                                                _metaKind!.symbol,
+                                                style: TextStyle(
+                                                  color: MetaEntityStyle.color(_metaKind!),
+                                                  fontSize: 13,
                                                   fontWeight: FontWeight.bold,
                                                 ),
                                               ),

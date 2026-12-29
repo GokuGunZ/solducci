@@ -232,7 +232,7 @@ void main() {
     cubit.onSeedAdded(entity('a'), parentId: 'root');
     cubit.onSeedAdded(entity('b'), parentId: 'root');
     cubit.onSeedAdded(entity('b1'), parentId: 'b');
-    cubit.onSeedMoved('b', parentId: 'a');
+    cubit.onSeedMoved('b', fromParentId: 'root', parentId: 'a');
 
     expect(cubit.state.childToParentMap, {'a': 'root', 'b': 'a', 'b1': 'b'});
     List<String> children(String id) =>
@@ -240,6 +240,12 @@ void main() {
     expect(children('root'), ['a']);
     expect(children('a'), ['b']);
     expect(children('b'), ['b1']);
+
+    // In two places: only the one it was moved from is left
+    cubit.onSeedAdded(entity('c'), parentId: 'b');
+    cubit.onSeedAdded(entity('c'), parentId: 'root');
+    cubit.onSeedMoved('c', fromParentId: 'root', parentId: 'a');
+    expect(cubit.state.childToParentsMap['c'], unorderedEquals(['a', 'b']));
     await cubit.close();
   });
 }

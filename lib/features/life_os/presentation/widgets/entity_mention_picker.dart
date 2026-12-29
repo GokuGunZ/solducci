@@ -149,6 +149,8 @@ class EntityMentionPicker extends StatelessWidget {
         return Icons.category_rounded;
       case SemanticRole.seed:
         return Icons.eco_outlined;
+      case SemanticRole.collection:
+        return Icons.folder_special_rounded;
     }
   }
 
@@ -166,6 +168,8 @@ class EntityMentionPicker extends StatelessWidget {
         return const Color(0xFFEC4899);
       case SemanticRole.seed:
         return const Color(0xFFA1A1AA);
+      case SemanticRole.collection:
+        return const Color(0xFF14B8A6);
     }
   }
 }

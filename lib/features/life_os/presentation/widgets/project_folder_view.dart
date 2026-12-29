@@ -813,6 +813,8 @@ class _ProjectFolderViewState extends State<ProjectFolderView> {
         return Icons.hub_outlined;
       case SemanticRole.entity:
         return Icons.category_rounded;
+      case SemanticRole.collection:
+        return Icons.folder_special_rounded;
     }
   }
 }

@@ -1,3 +1,4 @@
+import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:flutter/material.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
@@ -52,6 +53,9 @@ class SeedCaptureFlow extends StatefulWidget {
 
   final SeedCaptureHost? host;
 
+  /// Stores `[ ]` lines as tasks when the flow stores the seed itself.
+  final EntityTaskGateway? taskGateway;
+
   /// Takes precedence over [initialText].
   final CaptureDraft? initialDraft;
 
@@ -85,6 +89,7 @@ class SeedCaptureFlow extends StatefulWidget {
     this.onSavedAfterClose,
     this.onOpenEntity,
     this.host,
+    this.taskGateway,
     this.initialDraft,
     this.destination,
     this.notice,
@@ -149,6 +154,7 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
         : await SeedCaptureService(
             entityRepository: widget.entityRepository,
             relationRepository: widget.relationRepository,
+            taskGateway: widget.taskGateway,
           ).capture(draft, isRetry: submission.isRetry);
 
     final seed = result.seed;
