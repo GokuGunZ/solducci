@@ -60,7 +60,7 @@ class _ResourceDetailViewState extends State<ResourceDetailView> {
     final doc = await _documentService.getDocumentById(widget.documentId);
     final readIds = await _spaceService.getReadResourceIds(widget.documentId);
     final tagIds = await _spaceService.getResourceTags(widget.documentId);
-    final allTags = await _tagService.getRootTags();
+    final allTags = doc == null ? <Tag>[] : await _tagService.getTagsForDocument(doc.id);
 
     if (mounted) {
       setState(() {
@@ -780,6 +780,7 @@ class _ResourceDetailViewState extends State<ResourceDetailView> {
                             final newTag = await _tagService.createTag(
                               Tag.create(
                                 userId: userId,
+                                groupId: _document?.groupId,
                                 name: newTagName.trim(),
                                 color: '#3B82F6',
                               ),
@@ -790,6 +791,10 @@ class _ResourceDetailViewState extends State<ResourceDetailView> {
                             });
                           } catch (e) {
                             debugPrint('Error creating tag: $e');
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context)
+                                  .showSnackBar(SnackBar(content: Text('Errore: $e')));
+                            }
                           }
                         }
                       },

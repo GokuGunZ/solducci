@@ -227,12 +227,7 @@ class AgendaSources {
 }
 
 /// Whether what belongs to [groupId] (null = personal) is part of [context].
-/// Same rule as the queries in `filterByContext`.
-bool contextCovers(ExpenseContext context, String? groupId) {
-  if (context.isPersonal) return groupId == null;
-  if (groupId == null) return context.isView && context.includesPersonal;
-  return context.groupIds.contains(groupId);
-}
+bool contextCovers(ExpenseContext context, String? groupId) => context.covers(groupId);
 
 /// Everything planned on [day], all-day items first, then by time.
 List<AgendaItem> buildDayAgenda(

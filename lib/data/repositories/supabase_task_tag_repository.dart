@@ -85,14 +85,7 @@ class SupabaseTaskTagRepository implements TaskTagRepository {
         tagIds,
       );
 
-      if (diff.toRemove.isNotEmpty) {
-        await _supabase
-            .from('task_tags')
-            .delete()
-            .eq('task_id', taskId)
-            .inFilter('tag_id', diff.toRemove);
-      }
-
+      // Added first: if a tag is refused, the item keeps the ones it had.
       if (diff.toAdd.isNotEmpty) {
         final entries = diff.toAdd
             .map((tagId) => {
@@ -102,6 +95,13 @@ class SupabaseTaskTagRepository implements TaskTagRepository {
             .toList();
 
         await _supabase.from('task_tags').insert(entries);
+      }
+      if (diff.toRemove.isNotEmpty) {
+        await _supabase
+            .from('task_tags')
+            .delete()
+            .eq('task_id', taskId)
+            .inFilter('tag_id', diff.toRemove);
       }
 
       AppLogger.debug('Assigned ${tagIds.length} tags to task: $taskId');

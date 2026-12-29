@@ -84,6 +84,7 @@ class LifeOsExplorerView extends StatefulWidget {
   final SemanticRole? initialRole;
   final LifeEntityRepository? entityRepository;
   final EntityRelationRepository? relationRepository;
+  final ContextManager? contextManager;
 
   /// Reads the tasks for `[ ]` searches; defaults to the task module.
   final EntityTaskGateway? taskGateway;
@@ -94,6 +95,7 @@ class LifeOsExplorerView extends StatefulWidget {
     this.entityRepository,
     this.relationRepository,
     this.taskGateway,
+    this.contextManager,
   });
 
   @override
@@ -102,6 +104,7 @@ class LifeOsExplorerView extends StatefulWidget {
 
 class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
   late final LifeEntityRepository _entityRepository;
+  late final ContextManager? _contextManager = widget.contextManager ?? _tryGetContextManager();
   EntityRelationRepository? _relationRepository;
   EntityTaskGateway? _taskGateway;
 
@@ -117,6 +120,7 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
   ExplorerViewMode _viewMode = ExplorerViewMode.roots;
   bool _includeSeedsInline = true;
   bool _isLoading = true;
+  int _request = 0;
   String? _errorMessage;
 
   String _searchQuery = '';
@@ -138,11 +142,13 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
     _taskGateway = widget.taskGateway ??
         (getIt.isRegistered<TaskService>() ? TaskServiceEntityTasks(taskService: getIt<TaskService>()) : null);
     _selectedRole = widget.initialRole;
+    _contextManager?.addListener(_loadEntities);
     _loadEntities();
   }
 
   @override
   void dispose() {
+    _contextManager?.removeListener(_loadEntities);
     _searchController.dispose();
     _searchFocus.dispose();
     super.dispose();
@@ -157,13 +163,17 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
   }
 
   Future<void> _loadEntities() async {
+    final request = ++_request;
     setState(() {
       _isLoading = true;
       _errorMessage = null;
     });
 
     try {
-      final items = await _entityRepository.getEntities();
+      final activeContext = _contextManager?.currentContext ?? ExpenseContext.personal();
+      final items = (await _entityRepository.getEntities())
+          .where((e) => activeContext.covers(e.groupId))
+          .toList();
       var hierarchy = HierarchyIndex.empty;
       var collectionIndex = CollectionIndex.empty;
       var relations = const <EntityRelation>[];
@@ -178,6 +188,7 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
         } catch (_) {}
       }
 
+      if (request != _request) return;
       if (mounted) {
         setState(() {
           _entities = items;
@@ -191,7 +202,7 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
         _loadTasksIfNeeded();
       }
     } catch (e) {
-      if (mounted) {
+      if (mounted && request == _request) {
         setState(() {
           _errorMessage = 'Impossibile caricare le entità: $e';
           _isLoading = false;
@@ -326,13 +337,17 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
     return rows;
   }
 
-  String? get _currentGroupId {
+  static ContextManager? _tryGetContextManager() {
     try {
-      final context = ContextManager().currentContext;
-      return context.isGroup ? context.groupId : null;
+      return ContextManager();
     } catch (_) {
       return null;
     }
+  }
+
+  String? get _currentGroupId {
+    final context = _contextManager?.currentContext;
+    return context != null && context.isGroup ? context.groupId : null;
   }
 
   Future<void> _createCollection() async {

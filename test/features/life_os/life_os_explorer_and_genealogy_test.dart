@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mocktail/mocktail.dart';
+import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/presentation/controllers/life_os_center_cubit.dart';
@@ -12,6 +13,8 @@ class MockEntityRelationRepository extends Mock implements EntityRelationReposit
 
 class FakeLifeEntity extends Fake implements LifeEntity {}
 class FakeEntityRelation extends Fake implements EntityRelation {}
+
+class MockContextManager extends Mock implements ContextManager {}
 
 void main() {
   setUpAll(() {
@@ -83,6 +86,7 @@ void main() {
   });
 
   group('LifeOsExplorerView Widget Tests', () {
+    late MockContextManager contextManager;
     late MockLifeEntityRepository entityRepo;
 
     final testEntities = [
@@ -126,12 +130,41 @@ void main() {
     setUp(() {
       entityRepo = MockLifeEntityRepository();
       when(() => entityRepo.getEntities()).thenAnswer((_) async => testEntities);
+      contextManager = MockContextManager();
+      when(() => contextManager.currentContext).thenReturn(ExpenseContext.personal());
+    });
+
+    testWidgets('Shows only the entities of the active context, and follows it', (tester) async {
+      LifeEntity entity(String title, String? groupId) => LifeEntity(
+            id: title,
+            title: title,
+            groupId: groupId,
+            semanticRole: SemanticRole.concept,
+            lifecycleState: LifecycleState.active,
+            createdAt: DateTime.now(),
+            updatedAt: DateTime.now(),
+          );
+      when(() => entityRepo.getEntities())
+          .thenAnswer((_) async => [entity('Mia', null), entity('Di casa', 'g1')]);
+      await tester.pumpWidget(
+        MaterialApp(home: LifeOsExplorerView(entityRepository: entityRepo, contextManager: contextManager)),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Mia'), findsOneWidget);
+      expect(find.text('Di casa'), findsNothing);
+
+      when(() => contextManager.currentContext).thenReturn(ExpenseContext.fromGroupId('g1'));
+      final reload = verify(() => contextManager.addListener(captureAny())).captured.single as VoidCallback;
+      reload();
+      await tester.pumpAndSettle();
+      expect(find.text('Mia'), findsNothing);
+      expect(find.text('Di casa'), findsOneWidget);
     });
 
     testWidgets('Renders all entities, search field and role filter chips', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
-          home: LifeOsExplorerView(entityRepository: entityRepo),
+          home: LifeOsExplorerView(entityRepository: entityRepo, contextManager: contextManager),
         ),
       );
 
@@ -148,7 +181,7 @@ void main() {
     testWidgets('Filtering by role displays only matching entities', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
-          home: LifeOsExplorerView(entityRepository: entityRepo),
+          home: LifeOsExplorerView(entityRepository: entityRepo, contextManager: contextManager),
         ),
       );
 
@@ -175,7 +208,7 @@ void main() {
     testWidgets('Searching dynamically filters results', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
-          home: LifeOsExplorerView(entityRepository: entityRepo),
+          home: LifeOsExplorerView(entityRepository: entityRepo, contextManager: contextManager),
         ),
       );
 

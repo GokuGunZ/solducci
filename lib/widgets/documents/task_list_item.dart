@@ -349,6 +349,7 @@ class _TaskListItemState extends State<TaskListItem> {
         TaskTagsRow(
           key: ValueKey('tags_${widget.task.id}'),
           taskId: widget.task.id,
+          documentId: widget.task.documentId,
           preloadedTags: _preloadedTags,
           compact: true, // Compact mode for trailing
         ),
