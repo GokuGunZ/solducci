@@ -26,6 +26,12 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
     on<UpdateDashboardTabInfo>(_onUpdateDashboardTabInfo);
   }
 
+  /// Old keypad sizes grow to 5 rows; the sizes the user can pick stay as they are.
+  static BentoWidgetSize migrateQuickExpenseSize(BentoWidgetSize size) {
+    if (DashboardWidgetFactory.getAllowedSizes('quick_expense').contains(size)) return size;
+    return BentoWidgetSize(size.crossAxisCellCount == 3 ? 3 : 2, 5);
+  }
+
   Future<void> _onLoadDashboard(LoadDashboard event, Emitter<DashboardState> emit) async {
     // Fast path: render cached dashboard immediately at 0ms latency
     final cached = await _dashboardService.getCachedDashboardConfig(deviceType: event.deviceType);
@@ -82,14 +88,11 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
         bool changed = false;
         final updatedTabs = currentTabs.map((tab) {
           final newLayout = tab.layout.map((def) {
-            if (def.type == 'quick_expense' && def.size.mainAxisCellCount < 5) {
+            if (def.type == 'quick_expense') {
+              final size = migrateQuickExpenseSize(def.size);
+              if (size == def.size) return def;
               changed = true;
-              return BentoWidgetDef(
-                id: def.id, 
-                type: def.type, 
-                size: BentoWidgetSize(def.size.crossAxisCellCount == 3 ? 3 : 2, 5),
-                customProps: def.customProps,
-              );
+              return def.copyWith(size: size);
             }
             if ((def.type == 'shopping_quick_list' || def.type == 'focus_tasks' || def.type == 'recent_notes') && def.size.mainAxisCellCount < 3) {
               changed = true;

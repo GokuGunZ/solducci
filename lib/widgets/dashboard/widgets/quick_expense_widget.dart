@@ -497,34 +497,30 @@ class _QuickExpenseWidgetState extends State<QuickExpenseWidget> {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
+          // No category selector: every preset has its own category
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  Container(
-                    padding: const EdgeInsets.all(5),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFFEF4444).withOpacity(0.18),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(Icons.bolt_rounded, color: Color(0xFFEF4444), size: 13),
-                  ),
-                  const SizedBox(width: 8),
-                  const Text(
-                    'SPESA RAPIDA',
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.bold,
-                      letterSpacing: 0.8,
-                    ),
-                  ),
-                ],
+              Container(
+                padding: const EdgeInsets.all(5),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFEF4444).withOpacity(0.18),
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.bolt_rounded, color: Color(0xFFEF4444), size: 13),
               ),
-              RadialCategorySelector(
-                selectedCategory: _selectedCategory,
-                onCategoryChanged: (cat) => setState(() => _selectedCategory = cat),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Text(
+                  'SPESA RAPIDA',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.bold,
+                    letterSpacing: 0.8,
+                  ),
+                ),
               ),
             ],
           ),
@@ -551,7 +547,7 @@ class _QuickExpenseWidgetState extends State<QuickExpenseWidget> {
                   onTap: () => UnifiedTransactionModal.show(context),
                   behavior: HitTestBehavior.opaque,
                   child: Container(
-                    height: 28,
+                    height: 32,
                     decoration: BoxDecoration(
                       color: const Color(0xFF6366F1).withOpacity(0.15),
                       borderRadius: BorderRadius.circular(8),
@@ -587,28 +583,29 @@ class _QuickExpenseWidgetState extends State<QuickExpenseWidget> {
       onTap: _isSaving ? null : onTap,
       behavior: HitTestBehavior.opaque,
       child: Container(
-        height: 28,
-        padding: const EdgeInsets.symmetric(horizontal: 6),
+        height: 32,
+        padding: const EdgeInsets.symmetric(horizontal: 4),
         decoration: BoxDecoration(
           color: Colors.white.withOpacity(0.06),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(color: Colors.white12),
         ),
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Flexible(
-              child: Text(
+        // On two lines: side by side the name would be cut on phones
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
                 label,
-                style: const TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w600),
-                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(color: Colors.white, fontSize: 10.5, height: 1.2, fontWeight: FontWeight.w600),
               ),
-            ),
-            Text(
-              price,
-              style: const TextStyle(color: Color(0xFF10B981), fontSize: 10, fontWeight: FontWeight.bold),
-            ),
-          ],
+              Text(
+                price,
+                style: const TextStyle(color: Color(0xFF10B981), fontSize: 10, height: 1.2, fontWeight: FontWeight.bold),
+              ),
+            ],
+          ),
         ),
       ),
     );

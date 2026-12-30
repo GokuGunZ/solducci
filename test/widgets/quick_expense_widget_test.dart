@@ -7,15 +7,14 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:solducci/blocs/dashboard/dashboard_bloc.dart';
 import 'package:solducci/models/dashboard_config.dart';
 import 'package:solducci/widgets/dashboard/dashboard_widget_factory.dart';
 import 'package:solducci/widgets/dashboard/gallery/bento_widget_preview_factory.dart';
 import 'package:solducci/widgets/dashboard/widgets/quick_expense_widget.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// The other size, 2x2, shows quick presets instead of the keypad.
-final _keypadSizes = DashboardWidgetFactory.getAllowedSizes('quick_expense')
-    .where((size) => size.mainAxisCellCount > 2);
+final _sizes = DashboardWidgetFactory.getAllowedSizes('quick_expense');
 
 final _inserted = <Map<String, dynamic>>[];
 
@@ -103,16 +102,25 @@ void main() {
 
   setUp(_inserted.clear);
 
-  testWidgets('the keypad has the description and fits its tile', (tester) async {
-    for (final size in _keypadSizes) {
+  testWidgets('every size fits its tile, and only the keypad has the description', (tester) async {
+    for (final size in _sizes) {
       await _pump(tester, size);
       expect(tester.takeException(), isNull, reason: '$size');
-      expect(find.byType(TextField), findsOneWidget);
+      expect(find.byType(TextField), size.mainAxisCellCount > 2 ? findsOneWidget : findsNothing);
     }
   });
 
+  test('loading keeps the sizes the user can pick and grows the old keypads', () {
+    for (final size in _sizes) {
+      expect(DashboardBloc.migrateQuickExpenseSize(size), size);
+    }
+    expect(DashboardBloc.migrateQuickExpenseSize(const BentoWidgetSize(2, 3)), const BentoWidgetSize(2, 5));
+    expect(DashboardBloc.migrateQuickExpenseSize(const BentoWidgetSize(2, 4)), const BentoWidgetSize(2, 5));
+    expect(DashboardBloc.migrateQuickExpenseSize(const BentoWidgetSize(3, 4)), const BentoWidgetSize(3, 5));
+  });
+
   testWidgets('the gallery preview fits', (tester) async {
-    for (final size in _keypadSizes) {
+    for (final size in _sizes) {
       await tester.pumpWidget(MaterialApp(
         home: Material(
           child: Center(
