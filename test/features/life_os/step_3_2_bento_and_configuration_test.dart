@@ -286,6 +286,33 @@ void main() {
       expect(entities.any((e) => e.title == 'Idea fulminea in 2x1' && e.isSeed), isTrue);
     });
 
+    testWidgets('a symbol opens the full bar, with its chips', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: DashboardContextScope(
+              tabContext: ExpenseContext.personal(),
+              child: LifeOsCaptureWidget(
+                def: BentoWidgetDef(
+                  id: 'cap_symbols',
+                  type: 'life_os_capture',
+                  size: const BentoWidgetSize(2, 1),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), 'Corsa');
+      await tester.pumpAndSettle();
+      expect(find.text('Cattura LifeOS'), findsNothing);
+      await tester.enterText(find.byType(TextField), 'Corsa #Alta');
+      await tester.pumpAndSettle();
+      expect(find.text('Cattura LifeOS'), findsOneWidget);
+      expect(find.byKey(const Key('capture_mark_6')), findsOneWidget);
+    });
+
     testWidgets('4x1 renders wide pure composer row with zero chrome', (tester) async {
       await tester.pumpWidget(
         MaterialApp(

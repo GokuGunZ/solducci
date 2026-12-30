@@ -4,6 +4,7 @@ import 'package:solducci/features/life_os/data/mappers/life_entity_mapper.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/domain/services/flow_tree.dart';
+import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
 import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
 import 'package:uuid/uuid.dart';
@@ -31,6 +32,9 @@ class SeedFlowWriter extends ChangeNotifier {
   /// Keeps the given snapshot on the device; null when nothing is left to write.
   final Future<void> Function(Map<String, dynamic>? snapshot)? onPersist;
 
+  /// Told of each [capture] once stored: what it created is known only then.
+  void Function(SeedCaptureResult result)? onCaptured;
+
   /// Entities known only from a restored snapshot. They may have changed since,
   /// so they are read again before being written.
   final Set<String> _stale = {};
@@ -41,6 +45,7 @@ class SeedFlowWriter extends ChangeNotifier {
     required LifeEntity root,
     required LifeEntityRepository entityRepository,
     EntityRelationRepository? relationRepository,
+    CapturedTaskStore? taskStore,
     this.onPersist,
   })  : _root = root,
         _entityRepository = entityRepository,
@@ -48,6 +53,7 @@ class SeedFlowWriter extends ChangeNotifier {
         _service = SeedCaptureService(
           entityRepository: entityRepository,
           relationRepository: relationRepository,
+          taskGateway: taskStore,
         ) {
     _stored[root.id] = root;
   }
@@ -58,12 +64,14 @@ class SeedFlowWriter extends ChangeNotifier {
     Map<String, dynamic> snapshot, {
     required LifeEntityRepository entityRepository,
     EntityRelationRepository? relationRepository,
+    CapturedTaskStore? taskStore,
     Future<void> Function(Map<String, dynamic>? snapshot)? onPersist,
   }) {
     final writer = SeedFlowWriter(
       root: _entityFromJson(snapshot['root']),
       entityRepository: entityRepository,
       relationRepository: relationRepository,
+      taskStore: taskStore,
       onPersist: onPersist,
     );
     for (final json in snapshot['stored'] as List) {
@@ -89,6 +97,10 @@ class SeedFlowWriter extends ChangeNotifier {
   /// Whether something the user did on [entityId] is not stored.
   bool hasFailed(String entityId) => _writes.any((w) => w.failed && w.entityId == entityId);
 
+  /// Whether something is missing on an entity that is not among [shown].
+  bool hasFailedOutside(Set<String> shown) =>
+      _writes.any((w) => w.failed && !shown.contains(w.entityId));
+
   /// Stores [child] under [parentId], with its links and its living block.
   void addChild(
     LifeEntity child, {
@@ -110,6 +122,10 @@ class SeedFlowWriter extends ChangeNotifier {
   }) {
     _add(_MoveChild(childId, fromParentId, parentId, siblings));
   }
+
+  /// Stores a text with symbols: a thought with what it contains, an addition
+  /// to an entity of the flow, or a change to its title.
+  void capture(SeedDraft draft) => _add(_Capture(draft));
 
   void updateTitle(String entityId, String title) => _add(_UpdateTitle(entityId, title));
 
@@ -228,6 +244,26 @@ class SeedFlowWriter extends ChangeNotifier {
         );
         await _entityRepository.updateEntity(updated);
         _stored[write.entityId] = updated;
+      case _Capture(:final draft):
+        // Read again: it may have been written to by this very capture
+        final known = [draft.into, draft.parentId].nonNulls;
+        for (final id in known) {
+          if (_stored.containsKey(id) && await _current(id) == null) return; // deleted since
+        }
+        final result = await _service.capture(draft, isRetry: verifyFirst);
+        _stale.addAll([
+          ...known,
+          for (final p in result.updatedParents) p.id,
+          if (result.appendedTo case final target?) target.id,
+        ]);
+        for (final entity in result.created) {
+          _stored[entity.id] = entity;
+          _stale.add(entity.id);
+        }
+        if (result.seed == null || result.isIncomplete || result.failedMentions.isNotEmpty) {
+          throw StateError('Part of the text is still missing');
+        }
+        onCaptured?.call(result);
       case _LinkMentions():
         final links = await _service.linkMentions(
           _root,
@@ -380,6 +416,7 @@ sealed class _Write {
             (json['siblings'] as List).cast<String>(),
           ),
         'title' => _UpdateTitle(json['entity_id'] as String, json['title'] as String),
+        'capture' => _Capture(SeedDraft.fromJson(json['draft'] as Map<String, dynamic>)),
         'links' => _LinkMentions(json['entity_id'] as String, _mentionsFromJson(json['mentions'])),
         _ => throw FormatException('Unknown write ${json['type']}'),
       };
@@ -397,7 +434,8 @@ class _AddChild extends _Write {
       later.entityId == entityId || (later is _AddChild && later.parentId == entityId) ||
       // Also as a sibling: the order given by the move counts it as there
       (later is _MoveChild &&
-          (later.parentId == entityId || later.siblings.contains(entityId)));
+          (later.parentId == entityId || later.siblings.contains(entityId))) ||
+      (later is _Capture && later.draft.parentId == entityId);
 
   @override
   Map<String, dynamic> toJson() => {
@@ -430,12 +468,36 @@ class _MoveChild extends _Write {
       };
 }
 
+class _Capture extends _Write {
+  final SeedDraft draft;
+  _Capture(this.draft) : super(draft.into ?? draft.seedId);
+
+  @override
+  bool blocks(_Write later) {
+    // A change waits for the previous one to the same text
+    if (draft.into != null) {
+      return later.entityId == entityId &&
+          (later is _UpdateTitle || later is _Capture && later.draft.change != null);
+    }
+    return later.entityId == entityId ||
+        (later is _AddChild && later.parentId == entityId) ||
+        (later is _MoveChild &&
+            (later.parentId == entityId || later.siblings.contains(entityId))) ||
+        (later is _Capture && later.draft.parentId == entityId);
+  }
+
+  @override
+  Map<String, dynamic> toJson() => {'type': 'capture', 'draft': draft.toJson()};
+}
+
 class _UpdateTitle extends _Write {
   final String title;
   _UpdateTitle(super.entityId, this.title);
 
   @override
-  bool blocks(_Write later) => later is _UpdateTitle && later.entityId == entityId;
+  bool blocks(_Write later) =>
+      later.entityId == entityId &&
+      (later is _UpdateTitle || later is _Capture && later.draft.change != null);
 
   @override
   Map<String, dynamic> toJson() => {'type': 'title', 'entity_id': entityId, 'title': title};

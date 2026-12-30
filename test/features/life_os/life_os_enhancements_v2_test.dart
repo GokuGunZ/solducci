@@ -636,7 +636,7 @@ void main() {
                     block: flowBlock,
                     linkedEntity: _makeEntity(id: 'b1', title: 'Blocco Figlio'),
                     children: [blockSubChild],
-                    onUpdate: (_) {},
+                    onSave: (_) async => true,
                     onDelete: () {},
                   ),
                 ],

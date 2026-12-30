@@ -1,5 +1,4 @@
 import 'package:solducci/features/life_os/data/repositories/task_service_entity_tasks.dart';
-import 'package:solducci/service/task_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
@@ -40,9 +39,7 @@ class LifeOsCenterView extends StatelessWidget {
       create: (context) => LifeOsCenterCubit(
         entityRepository: getIt<LifeEntityRepository>(),
         relationRepository: getIt<EntityRelationRepository>(),
-        taskGateway: getIt.isRegistered<TaskService>()
-            ? TaskServiceEntityTasks(taskService: getIt<TaskService>())
-            : null,
+        taskGateway: TaskServiceEntityTasks.registered,
       )..loadEntities(),
       child: _LifeOsCenterContent(showContextSwitcher: showContextSwitcher),
     );
@@ -231,6 +228,8 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
                   availableEntities: allEntities,
                   entityRepository: getIt<LifeEntityRepository>(),
                   relationRepository: getIt<EntityRelationRepository>(),
+                  collections: state.collections,
+                  taskStore: TaskServiceEntityTasks.registered,
                   onDismiss: () => setState(() => _activeChainRootSeed = null),
                   onSeedUpdated: (updated) => cubit.onSeedUpdated(updated),
                   onChildSeedAdded: (newSeed, parentId) =>

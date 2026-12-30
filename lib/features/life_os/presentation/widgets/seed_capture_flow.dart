@@ -232,6 +232,8 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
               key: ValueKey('chained_${_submittedRootSeed!.id}'),
               initialSeed: _submittedRootSeed!,
               initialMentions: _submittedMentions,
+              collections: widget.collections,
+              taskStore: widget.taskGateway,
               failedMentions: _failedMentions,
               onOpenEntity: widget.onOpenEntity,
               writerFor: widget.host?.writerFor,
@@ -393,6 +395,7 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
       mentionStatus: widget.mentionStatus,
       entityRepository: widget.entityRepository,
       relationRepository: widget.relationRepository,
+      taskStore: widget.taskGateway,
       userId: widget.targetUserId,
     );
   }

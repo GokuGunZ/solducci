@@ -113,7 +113,7 @@ void main() {
           kind: BlockKind.question,
           createdAt: DateTime(2026),
         ),
-        onUpdate: (_) {},
+        onSave: (_) async => true,
         onDelete: () {},
       ),
     );

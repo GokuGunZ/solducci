@@ -1,16 +1,20 @@
 import 'package:flutter/material.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
-import 'package:solducci/features/life_os/presentation/widgets/mention_text_field.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_reader.dart';
+import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
+import 'package:solducci/features/life_os/presentation/widgets/symbol_input.dart';
 
 /// Combined modal sheet triggered when tapping the central Current Entity Hero Chip:
 /// displays an inline Name/Title editor at the top AND the full Nature (SemanticRole) selector below.
 class EntityIdentityAndRoleSheet extends StatefulWidget {
   final String currentTitle;
   final SemanticRole currentRole;
-  final ValueChanged<String> onRename;
+
+  /// Stores the new name; false keeps the sheet open.
+  final Future<bool> Function(SeedSubmission submission) onRename;
   final ValueChanged<SemanticRole> onSelectRole;
-  final MentionEntitySource? mentionSource;
+  final SymbolSource? source;
 
   const EntityIdentityAndRoleSheet({
     super.key,
@@ -18,16 +22,16 @@ class EntityIdentityAndRoleSheet extends StatefulWidget {
     required this.currentRole,
     required this.onRename,
     required this.onSelectRole,
-    this.mentionSource,
+    this.source,
   });
 
   static Future<void> show(
     BuildContext context, {
     required String currentTitle,
     required SemanticRole currentRole,
-    required ValueChanged<String> onRename,
+    required Future<bool> Function(SeedSubmission submission) onRename,
     required ValueChanged<SemanticRole> onSelectRole,
-    MentionEntitySource? mentionSource,
+    SymbolSource? source,
   }) {
     return showModalBottomSheet<void>(
       context: context,
@@ -38,7 +42,7 @@ class EntityIdentityAndRoleSheet extends StatefulWidget {
         currentRole: currentRole,
         onRename: onRename,
         onSelectRole: onSelectRole,
-        mentionSource: mentionSource,
+        source: source,
       ),
     );
   }
@@ -48,25 +52,30 @@ class EntityIdentityAndRoleSheet extends StatefulWidget {
 }
 
 class _EntityIdentityAndRoleSheetState extends State<EntityIdentityAndRoleSheet> {
-  late final TextEditingController _nameController;
+  late final SymbolInput _name;
+  bool _failed = false;
 
   @override
   void initState() {
     super.initState();
-    _nameController = TextEditingController(text: widget.currentTitle);
+    _name = SymbolInput.edit(widget.source, CaptureField.title, widget.currentTitle);
   }
 
   @override
   void dispose() {
-    _nameController.dispose();
+    _name.dispose();
     super.dispose();
   }
 
-  void _commitTitleIfChanged() {
-    final clean = _nameController.text.trim();
-    if (clean.isNotEmpty && clean != widget.currentTitle.trim()) {
-      widget.onRename(clean);
+  /// Stores the name if it changed, then goes on with [then] and closes.
+  Future<void> _commit([VoidCallback? then]) async {
+    final nothing = _name.isUnchanged || _name.text.text.trim().isEmpty;
+    if (!nothing && !await _name.send(widget.onRename)) {
+      if (mounted) setState(() => _failed = !_name.mustChoose);
+      return;
     }
+    then?.call();
+    if (mounted) Navigator.pop(context);
   }
 
   @override
@@ -111,9 +120,9 @@ class _EntityIdentityAndRoleSheetState extends State<EntityIdentityAndRoleSheet>
             Row(
               children: [
                 Expanded(
-                  child: MentionTextField(
-                    controller: _nameController,
-                    source: widget.mentionSource,
+                  child: SymbolField(
+                    input: _name,
+                    targetName: widget.currentTitle,
                     style: const TextStyle(
                       color: Colors.white,
                       fontSize: 16,
@@ -139,10 +148,7 @@ class _EntityIdentityAndRoleSheetState extends State<EntityIdentityAndRoleSheet>
                       ),
                     ),
                     textInputAction: TextInputAction.done,
-                    onSubmitted: (_) {
-                      _commitTitleIfChanged();
-                      Navigator.pop(context);
-                    },
+                    onSubmitted: (_) => _commit(),
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -153,14 +159,19 @@ class _EntityIdentityAndRoleSheetState extends State<EntityIdentityAndRoleSheet>
                     padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
                   ),
-                  onPressed: () {
-                    _commitTitleIfChanged();
-                    Navigator.pop(context);
-                  },
+                  onPressed: _commit,
                   child: const Text('Salva', style: TextStyle(fontWeight: FontWeight.bold)),
                 ),
               ],
             ),
+            if (_failed)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text(
+                  'Non salvato. Il testo è ancora qui: riprova.',
+                  style: TextStyle(color: Colors.redAccent, fontSize: 12.5),
+                ),
+              ),
             const SizedBox(height: 20),
 
             // 2. Nature (SemanticRole) Selector below
@@ -182,10 +193,7 @@ class _EntityIdentityAndRoleSheetState extends State<EntityIdentityAndRoleSheet>
             HumanRoleActionSheet(
               currentRole: widget.currentRole,
               embedded: true,
-              onSelectRole: (role) {
-                _commitTitleIfChanged();
-                widget.onSelectRole(role);
-              },
+              onSelectRole: (role) => _commit(() => widget.onSelectRole(role)),
             ),
           ],
         ),
@@ -343,7 +351,8 @@ class HumanRoleActionSheet extends StatelessWidget {
 
     return InkWell(
       onTap: () {
-        Navigator.pop(context);
+        // Inside another sheet, that one closes when it has stored the rest
+        if (!embedded) Navigator.pop(context);
         onSelectRole(role);
       },
       borderRadius: BorderRadius.circular(14),

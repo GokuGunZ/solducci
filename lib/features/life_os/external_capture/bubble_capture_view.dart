@@ -502,6 +502,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
       targetUserId: _controller.userId,
       targetGroupId: _controller.groupId,
       host: _controller,
+      taskGateway: _controller.taskStore,
       focusNode: _focusNodes[CaptureKind.seed]!,
       openedEntity: _controller.opened,
       suggestionsBelow: below,

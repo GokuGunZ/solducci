@@ -78,6 +78,7 @@ void main() {
 
     testWidgets('Submitting creates root entity and part_of relations for all sub-ideas', (tester) async {
       when(() => entityRepo.createEntity(any())).thenAnswer((inv) async => inv.positionalArguments[0] as LifeEntity);
+      when(() => entityRepo.getEntityById(any())).thenAnswer((_) async => null);
       when(() => relationRepo.createRelation(any())).thenAnswer((inv) async => inv.positionalArguments[0] as EntityRelation);
 
       LifeEntity? createdResult;

@@ -380,6 +380,35 @@ void main() {
     expect(find.text('“Manca il preventivo”'), findsOneWidget);
   });
 
+  testWidgets('riprendi da qui: the symbols of a note go on the project, the old ones stay text',
+      (tester) async {
+    server.entities['p'] = entity('p', title: 'Casa').copyWith(
+      semanticRole: SemanticRole.project,
+      customMetadata: ResumeNote.writeInto(const {}, ResumeNote('Visto #Alta', DateTime(2026), 'x')),
+    );
+    await open(tester);
+    await choose(tester, CaptureMode.resume);
+    Future<void> openNote() async {
+      await tester.tap(find.text('Casa').hitTestable());
+      await tester.pumpAndSettle();
+    }
+
+    await openNote();
+    server.log.clear();
+    await tester.tap(find.text('Lascia il segno'));
+    await tester.pumpAndSettle();
+    expect(server.log, isEmpty);
+
+    await openNote();
+    await tester.enterText(find.byKey(const Key('resume_note_field')), 'Visto #Alta\n? Quanto costa');
+    await tester.tap(find.text('Lascia il segno'));
+    await tester.pumpAndSettle();
+    final saved = server.entities['p']!;
+    expect(ResumeNote.readFrom(saved.customMetadata)!.text, 'Visto #Alta');
+    expect(saved.blocks.single.content, 'Quanto costa');
+    expect(saved.properties, isEmpty);
+  });
+
   testWidgets('settimana: the chosen focuses, and a new one', (tester) async {
     server.entities['p'] = entity('p', title: 'Casa').copyWith(semanticRole: SemanticRole.project);
     server.entities['q'] = entity('q', title: 'Corsa').copyWith(semanticRole: SemanticRole.practice);

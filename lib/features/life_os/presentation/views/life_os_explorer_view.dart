@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:solducci/features/life_os/presentation/widgets/symbol_dialog.dart';
+import 'package:solducci/features/life_os/presentation/widgets/symbol_input.dart';
+import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_symbol.dart';
 import 'package:solducci/features/life_os/presentation/widgets/keyboard_dock.dart';
 import 'package:solducci/core/di/service_locator.dart';
@@ -355,48 +358,38 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
   Future<void> _createCollection() async {
     final relations = _relationRepository;
     if (relations == null) return;
-    final controller = TextEditingController();
-    final title = await showDialog<String>(
+    final source = SymbolSource.of(_entityRepository, relations, groupId: _currentGroupId);
+    final service = SeedCaptureService(
+      entityRepository: _entityRepository,
+      relationRepository: relations,
+      taskGateway: TaskServiceEntityTasks.registered,
+    );
+    final created = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF18181B),
-        title: const Text('Nuova collezione', style: TextStyle(color: Colors.white)),
-        content: TextField(
-          key: const Key('new_collection_title'),
-          controller: controller,
-          autofocus: true,
-          style: const TextStyle(color: Colors.white),
-          decoration: const InputDecoration(
-            hintText: 'Es. Da leggere, Moduli, Persone',
-            hintStyle: TextStyle(color: Colors.white38),
-          ),
-          onSubmitted: (v) => Navigator.pop(ctx, v),
-        ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annulla')),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, controller.text),
-            child: const Text('Crea'),
-          ),
-        ],
+      builder: (_) => SymbolDialog(
+        title: 'Nuova collezione',
+        input: () => SymbolInput.create(source)..role = SemanticRole.collection,
+        store: (submission) async {
+          final result = await service.capture(
+            SeedDraft(
+              seedId: submission.seedId,
+              title: submission.text,
+              userId: _currentUserId,
+              groupId: _currentGroupId,
+              mentions: submission.mentions,
+              role: SemanticRole.collection,
+            ),
+            isRetry: submission.isRetry,
+          );
+          return result.isDone && result.failedMentions.isEmpty;
+        },
+        hint: 'Es. Da leggere, Moduli, Persone',
+        saveLabel: 'Crea',
+        fieldKey: const Key('new_collection_title'),
+        saveKey: const Key('new_collection_save'),
       ),
     );
-    if (title == null || title.trim().isEmpty) return;
-    try {
-      await CollectionService(
-        entityRepository: _entityRepository,
-        relationRepository: relations,
-      ).createCollection(title: title, userId: _currentUserId, groupId: _currentGroupId);
-      await _loadEntities();
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Impossibile creare la collezione.'),
-          backgroundColor: AppTheme.error,
-        ),
-      );
-    }
+    if (created == true && mounted) await _loadEntities();
   }
 
   Future<void> _handleDropNode(LifeEntity dragged, LifeEntity target) async {

@@ -4,6 +4,7 @@ import 'package:solducci/features/life_os/domain/capture/capture_plan.dart';
 import 'package:solducci/features/life_os/domain/capture/capture_reader.dart';
 import 'package:solducci/features/life_os/domain/capture/collection_match.dart';
 import 'package:solducci/features/life_os/domain/capture/tag_resolver.dart';
+import 'package:solducci/features/life_os/domain/capture/written_text.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/domain/services/collection_schema.dart';
@@ -12,7 +13,71 @@ import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
 import 'package:uuid/uuid.dart';
 
-/// Everything needed to create one seed.
+/// A saved text being changed: which one, and what in it was written now.
+class TextChange {
+  final CaptureField field;
+
+  /// The block of [CaptureField.block] and [CaptureField.answer].
+  final String? blockId;
+  final WrittenText written;
+
+  const TextChange(this.field, this.written, {this.blockId});
+
+  /// What it means.
+  CaptureEdit get edit => CaptureEdit.of(written.text, field, written: written.isNew);
+
+  factory TextChange.fromJson(Map<String, dynamic> json) => TextChange(
+        CaptureField.values.byName(json['field'] as String),
+        WrittenText.fromJson(json['written'] as Map<String, dynamic>),
+        blockId: json['block_id'] as String?,
+      );
+
+  Map<String, dynamic> toJson() => {
+        'field': field.name,
+        'block_id': blockId,
+        'written': written.toJson(),
+      };
+}
+
+/// What was confirmed in a field with the capture symbols.
+class SeedSubmission {
+  /// Identity of the seed (or of the addition), the same for every attempt to
+  /// store it.
+  final String seedId;
+  final String text;
+  final List<SeedMention> mentions;
+
+  /// True when an earlier attempt failed and may still have reached the server.
+  final bool isRetry;
+
+  /// See [SeedDraft.lineKind] and [SeedDraft.change].
+  final CaptureLineKind? lineKind;
+  final TextChange? change;
+
+  const SeedSubmission({
+    required this.seedId,
+    required this.text,
+    required this.mentions,
+    required this.isRetry,
+    this.lineKind,
+    this.change,
+  });
+
+  /// To be stored on the open entity [into].
+  SeedDraft draftInto(LifeEntity into, {String? userId}) => SeedDraft(
+        seedId: seedId,
+        title: text,
+        userId: userId ?? into.userId,
+        groupId: into.groupId,
+        mentions: mentions,
+        into: into.id,
+        lineKind: lineKind,
+        change: change,
+      );
+}
+
+/// Everything needed to store what was written: a new seed or, with [into], an
+/// addition or a [change] to an entity that is already there.
 ///
 /// [seedId] is chosen once and reused by every attempt, so that retrying after
 /// a lost response completes the same seed instead of creating a second one.
@@ -24,6 +89,23 @@ class SeedDraft {
   final String? description;
   final List<SeedMention> mentions;
 
+  /// The open entity that receives everything the text says.
+  final String? into;
+
+  /// With [into]: what a line without a symbol is.
+  final CaptureLineKind? lineKind;
+
+  /// With [into]: the saved text this one replaces.
+  final TextChange? change;
+
+  /// What a new seed is part of, besides those in [mentions]. A text without a
+  /// title that names nobody is added to it.
+  final String? parentId;
+  final Map<String, dynamic> parentMetadata;
+
+  /// What is created, when the text does not say.
+  final SemanticRole role;
+
   const SeedDraft({
     required this.seedId,
     required this.title,
@@ -31,7 +113,67 @@ class SeedDraft {
     this.groupId,
     this.description,
     this.mentions = const [],
+    this.into,
+    this.lineKind,
+    this.change,
+    this.parentId,
+    this.parentMetadata = const {},
+    this.role = SemanticRole.seed,
   });
+
+  factory SeedDraft.fromJson(Map<String, dynamic> json) => SeedDraft(
+        seedId: json['seed_id'] as String,
+        title: json['title'] as String,
+        userId: json['user_id'] as String?,
+        groupId: json['group_id'] as String?,
+        mentions: [
+          for (final m in json['mentions'] as List)
+            CaptureDraft.mentionFromJson(m as Map<String, dynamic>),
+        ],
+        into: json['into'] as String?,
+        change: json['change'] == null
+            ? null
+            : TextChange.fromJson(json['change'] as Map<String, dynamic>),
+        parentId: json['parent_id'] as String?,
+        parentMetadata: Map<String, dynamic>.from(json['parent_metadata'] as Map? ?? const {}),
+      );
+
+  /// For the flow of a seed, whose drafts have no [description], [lineKind]
+  /// nor [role].
+  Map<String, dynamic> toJson() => {
+        'seed_id': seedId,
+        'title': title,
+        'user_id': userId,
+        'group_id': groupId,
+        'mentions': mentions.map(CaptureDraft.mentionToJson).toList(),
+        'into': into,
+        'change': change?.toJson(),
+        'parent_id': parentId,
+        'parent_metadata': parentMetadata,
+      };
+
+  /// What the text says, part by part.
+  List<CapturePlan> plans({required DateTime now}) {
+    final change = this.change;
+    if (change != null) return [CapturePlan.ofEdit(change.edit, now: now)];
+    final text = into == null ? title : _withoutLoneMentions;
+    return [
+      for (final r in CaptureReader.readAll(text, into: into != null, lineKind: lineKind))
+        CapturePlan.of(r, now: now),
+    ];
+  }
+
+  /// Without the lines that only name a chosen entity: they are its link.
+  String get _withoutLoneMentions {
+    final names = {for (final m in mentions) '@${m.entityTitle}'};
+    return title.split('\n').where((l) => !names.contains(l.trim())).join('\n');
+  }
+
+  /// Whether [link] is the start of a name that was chosen (`@Life OS` is read
+  /// as `@Life`), which is linked already.
+  bool isChosen(CaptureLink link) => mentions.any((m) =>
+      TagResolver.normalize(m.entityTitle) == TagResolver.normalize(link.name) ||
+      (m.entityTitle.startsWith('${link.name} ') && title.contains('@${m.entityTitle}')));
 
   /// The text to store: the typed one, or a generated one when the seed
   /// consists of mentions only.
@@ -59,6 +201,7 @@ class SeedCaptureResult extends Equatable {
   final SeedCaptureStatus status;
 
   /// The stored seed; null only when [status] is [SeedCaptureStatus.failed].
+  /// For an addition or a change, the entity it was made to.
   final LifeEntity? seed;
   final List<SeedMention> failedMentions;
 
@@ -68,6 +211,9 @@ class SeedCaptureResult extends Equatable {
   /// A structured capture: every entity it created (seeds of each `---`
   /// part, child seeds), in order.
   final List<LifeEntity> created;
+
+  /// What each of [created] was put in, by its id.
+  final Map<String, String> parentOf;
 
   /// A capture without a title: the existing entity it added to, as stored.
   /// [seed] is then that entity.
@@ -94,6 +240,7 @@ class SeedCaptureResult extends Equatable {
     this.failedMentions = const [],
     this.updatedParents = const [],
     this.created = const [],
+    this.parentOf = const {},
     this.appendedTo,
     this.unresolvedNames = const [],
     this.createdCollections = const [],
@@ -118,6 +265,7 @@ class SeedCaptureResult extends Equatable {
         failedMentions,
         updatedParents,
         created,
+        parentOf,
         appendedTo,
         unresolvedNames,
         createdCollections,
@@ -163,12 +311,12 @@ class SeedCaptureService {
   Future<SeedCaptureResult> capture(SeedDraft draft, {bool isRetry = false}) async {
     final now = DateTime.now();
     if (draft.description == null) {
-      final plans = [
-        for (final reading in CaptureReader.readAll(draft.title)) CapturePlan.of(reading, now: now),
-      ];
+      final plans = draft.plans(now: now);
       // The schema of a chosen collection says what the tags are
-      final plain = plans.isEmpty ||
+      final plain = draft.into == null && plans.isEmpty ||
           (plans.length == 1 &&
+              draft.parentId == null &&
+              draft.role == SemanticRole.seed &&
               plans.single.isPlain &&
               !draft.mentions.any((m) => m.isHomeCollection));
       if (!plain) return _captureStructured(draft, plans, now: now, isRetry: isRetry);
@@ -208,9 +356,9 @@ class SeedCaptureService {
   /// tags is kept as written, so nothing typed is lost.
   static LifeEntity withTags(LifeEntity entity, {List<PropertyTemplate> templates = const []}) {
     final reading = CaptureReader.read(entity.title);
-    if (reading.tags.isEmpty) return entity;
-    final title = CaptureReader.withoutTags(entity.title).trim();
-    if (title.isEmpty) return entity;
+    // `\#foo` is stored as `#foo`: the backslash was only for the reader
+    final title = CaptureReader.unescape(CaptureReader.withoutTags(entity.title).trim());
+    if (title.isEmpty || title == entity.title) return entity;
     final resolution = TagResolver(templates: templates).resolve(reading.tags);
     return resolution.applyTo(entity.copyWith(title: title));
   }
@@ -274,6 +422,11 @@ class SeedCaptureService {
     required DateTime now,
     required bool isRetry,
   }) async {
+    final intoId = draft.into;
+    final change = draft.change;
+    final edit = change?.edit;
+    // An addition can be made of links alone
+    if (plans.isEmpty) plans = [CapturePlan.of(CaptureReading.empty, now: now)];
     final resolver = _NameResolver(
       () => _nameCandidates?.call() ??
           _entities.getEntities(groupId: draft.groupId, isPersonal: draft.groupId == null),
@@ -292,11 +445,61 @@ class SeedCaptureService {
 
     final createdCollections = <LifeEntity>[];
     final created = <LifeEntity>[];
+    final parentOf = <String, String>{};
+    LifeEntity? first;
     final updatedParents = <LifeEntity>[];
     final failedMentions = <SeedMention>[];
     final unresolved = <String>{};
     LifeEntity? appendedTo;
     var problems = false;
+
+    /// The home collection (`<Moduli`, `@Solducci/Moduli`), or the one to
+    /// create for it, [inside] an entity.
+    Future<({LifeEntity? found, _NewCollection? toCreate})> homeOf(
+      CaptureReading reading,
+      LifeEntity? inside,
+    ) async {
+      if (chosenHome != null) {
+        return (found: await _entities.getEntityById(chosenHome.entityId), toCreate: null);
+      }
+      final ref = reading.collections.firstOrNull;
+      if (ref == null) return (found: null, toCreate: null);
+      final owner = ref.ownerName == null ? inside : resolver.entity(ref.ownerName!);
+      // The same for every part, and for every attempt
+      final newId = _idFor(draft, 'col/${TagResolver.normalize(ref.name)}/${owner?.id ?? ''}');
+      final match = await resolver.collection(ref, reading, owner, newId, _relations);
+      if (match.kind == CollectionMatchKind.ambiguous) unresolved.add(ref.name);
+      // Ours from an earlier attempt may still miss its owner
+      final ours = match.kind == CollectionMatchKind.creates || match.collection?.id == newId;
+      return (
+        found: match.collection,
+        toCreate: !ours
+            ? null
+            : (
+                collection: CollectionService.newCollection(
+                  id: newId,
+                  title: ref.name,
+                  userId: draft.userId,
+                  groupId: draft.groupId,
+                ),
+                owner: owner,
+              ),
+      );
+    }
+
+    Future<LifeEntity> createCollection(_NewCollection wanted) async {
+      final done = createdCollections.where((c) => c.id == wanted.collection.id).firstOrNull;
+      if (done != null) return done;
+      final collection = await ensureEntity(wanted.collection, verifyFirst: true);
+      final inside = wanted.owner;
+      if (inside != null) {
+        await _link(collection, inside.id, RelationType.partOf,
+            verifyFirst: true, livingBlock: false);
+      }
+      createdCollections.add(collection);
+      resolver.add(collection);
+      return collection;
+    }
 
     for (var i = 0; i < plans.length; i++) {
       var plan = plans[i];
@@ -307,13 +510,24 @@ class SeedCaptureService {
         // The owner: a "figlio di" chip, else the first `@` of the header.
         final ownerLink = reading.owner;
         LifeEntity? owner;
-        if (ownerChip != null) {
+
+        /// Added to what was open, not to an entity the text names.
+        var toOpen = false;
+        if (intoId != null) {
+          toOpen = true;
+          owner = await _entities.getEntityById(intoId);
+          if (owner == null) throw StateError('The entity to change is not there');
+        } else if (ownerChip != null) {
           owner = await _entities.getEntityById(ownerChip.entityId);
         } else if (ownerLink != null) {
           owner = resolver.entity(ownerLink.name);
           if (owner == null) unresolved.add(ownerLink.name);
         }
 
+        if (plan.isAddition && owner == null && draft.parentId != null) {
+          toOpen = true;
+          owner = await _entities.getEntityById(draft.parentId!);
+        }
         if (plan.isAddition && owner == null) plan = plan.withTitleFromBody(now: now);
         if (plan.title == null && plan.items.isEmpty && owner == null) continue;
 
@@ -321,47 +535,56 @@ class SeedCaptureService {
         if (plan.isAddition) {
           // No title: the blocks go to the owner.
           final ownerEntity = owner!;
-          final blocks = _blocksFor(draft, plan.items, path, ownerEntity.blocks, now);
-          final updated = plan.applyTo(ownerEntity).copyWith(blocks: blocks, updatedAt: now);
-          target = updated == ownerEntity ? ownerEntity : await _entities.updateEntity(updated);
-          appendedTo = target;
-          final others = [
-            for (final m in draft.mentions)
-              if (m.entityId != target.id && !m.isHomeCollection) m,
+          final lost = [
+            // A line that is only a name nobody has: kept as it was written
+            if (toOpen && change == null)
+              for (final l in reading.links)
+                if (l.scope == CaptureScope.header &&
+                    !draft.isChosen(l) &&
+                    resolver.entity(l.name) == null)
+                  PlannedBlock(BlockKind.text, '@${l.name}'),
           ];
-          final links = await linkMentions(target, others, verifyFirst: isRetry, guardCycles: true);
+          final blocks =
+              _blocksFor(draft, [...plan.items, ...lost], path, ownerEntity.blocks, now);
+          var updated = plan
+              .applyTo(ownerEntity, templates: await _homeTemplates(ownerEntity, reading))
+              .copyWith(blocks: blocks);
+          if (change != null) updated = _changed(updated, change, edit!, draft.userId, now);
+          target = updated == ownerEntity
+              ? ownerEntity
+              : await _entities.updateEntity(updated.copyWith(updatedAt: now));
+          appendedTo = target;
+          first ??= target;
+          final others = <SeedMention>[];
+          for (final m in draft.mentions) {
+            if (m.entityId == target.id || m.isHomeCollection) continue;
+            final known = toOpen &&
+                m.relationType == RelationType.relatesTo &&
+                await _areLinked(target.id, m.entityId);
+            if (!known) others.add(m);
+          }
+          final links = await linkMentions(target, others,
+              verifyFirst: toOpen || isRetry, guardCycles: true);
           failedMentions.addAll(links.failed);
           updatedParents.addAll(links.updatedParents);
+          final relations = _relations;
+          if (toOpen && relations != null && (chosenHome != null || reading.collections.isNotEmpty)) {
+            final home = await homeOf(reading, null);
+            final collection =
+                home.toCreate != null ? await createCollection(home.toCreate!) : home.found;
+            if (collection != null) {
+              final member = await CollectionService(
+                entityRepository: _entities,
+                relationRepository: relations,
+              ).addMember(member: target, collection: collection, userId: draft.userId);
+              if (!member.success) unresolved.add(collection.title);
+            }
+          }
         } else {
           // Home collection (`<Moduli`, `@Solducci/Moduli`): its schema
           // says which `#Key:value` are its fields.
-          final ref = reading.collections.firstOrNull;
-          LifeEntity? collection;
-          ({LifeEntity collection, LifeEntity? owner})? toCreate;
-          if (chosenHome != null) {
-            collection = await _entities.getEntityById(chosenHome.entityId);
-          } else if (ref != null) {
-            final inside =
-                ref.ownerName == null ? owner : resolver.entity(ref.ownerName!);
-            // The same for every part, and for every attempt
-            final newId =
-                _idFor(draft, 'col/${TagResolver.normalize(ref.name)}/${inside?.id ?? ''}');
-            final match = await resolver.collection(ref, reading, inside, newId, _relations);
-            collection = match.collection;
-            if (match.kind == CollectionMatchKind.ambiguous) unresolved.add(ref.name);
-            // Ours from an earlier attempt may still miss its owner
-            if (match.kind == CollectionMatchKind.creates || collection?.id == newId) {
-              toCreate = (
-                collection: CollectionService.newCollection(
-                  id: newId,
-                  title: ref.name,
-                  userId: draft.userId,
-                  groupId: draft.groupId,
-                ),
-                owner: inside,
-              );
-            }
-          }
+          final home = await homeOf(reading, owner);
+          var collection = home.found;
           final schema = collection == null ? CollectionSchema.empty : CollectionSchema.of(collection);
 
           final id = i == 0 ? draft.seedId : _idFor(draft, path);
@@ -370,9 +593,10 @@ class SeedCaptureService {
             userId: draft.userId,
             groupId: draft.groupId,
             title: plan.title!,
-            semanticRole: SemanticRole.seed,
+            semanticRole: draft.role,
             lifecycleState: LifecycleState.active,
-            currentMode: OperationMode.exploration,
+            currentMode:
+                draft.role == SemanticRole.collection ? null : OperationMode.exploration,
             createdAt: now,
             updatedAt: now,
           ));
@@ -381,29 +605,30 @@ class SeedCaptureService {
             verifyFirst: isRetry || i > 0,
           );
           created.add(target);
-          final links = await linkMentions(target, draft.mentions, verifyFirst: isRetry);
+          first ??= target;
+          final openParent = draft.parentId;
+          final parentId = openParent ?? owner?.id;
+          if (parentId != null) parentOf[target.id] = parentId;
+          if (openParent != null) {
+            final parent = await _link(target, openParent, RelationType.partOf,
+                metadata: draft.parentMetadata, verifyFirst: isRetry);
+            if (parent != null) updatedParents.add(parent);
+          }
+          final mentions = [
+            for (final m in draft.mentions)
+              if (m.entityId != openParent) m,
+          ];
+          final links = await linkMentions(target, mentions, verifyFirst: isRetry);
           failedMentions.addAll(links.failed);
           updatedParents.addAll(links.updatedParents);
 
           // A typed owner (`@Solducci` in the header) when there is no chip.
-          if (ownerChip == null && owner != null) {
+          if (ownerChip == null && owner != null && owner.id != openParent) {
             final parent = await _link(target, owner.id, RelationType.partOf, verifyFirst: isRetry);
             if (parent != null) updatedParents.add(parent);
           }
-          if (toCreate != null && _relations != null) {
-            collection = createdCollections
-                .where((c) => c.id == toCreate!.collection.id)
-                .firstOrNull;
-            if (collection == null) {
-              collection = await ensureEntity(toCreate.collection, verifyFirst: true);
-              final inside = toCreate.owner;
-              if (inside != null) {
-                await _link(collection, inside.id, RelationType.partOf,
-                    verifyFirst: true, livingBlock: false);
-              }
-              createdCollections.add(collection);
-              resolver.add(collection);
-            }
+          if (home.toCreate != null && _relations != null) {
+            collection = await createCollection(home.toCreate!);
           }
           if (collection != null && chosenHome == null) {
             await _link(target, collection.id, RelationType.memberOf,
@@ -413,24 +638,38 @@ class SeedCaptureService {
 
         // `@~Name`, `@!Name` and `@Name` written inside the text.
         for (final link in reading.links) {
-          if (link.isOwner) continue;
+          if (link.isOwner || draft.isChosen(link)) continue;
           final other = resolver.entity(link.name);
           if (other == null) {
             unresolved.add(link.name);
             continue;
           }
           if (other.id == target.id || draft.mentions.any((m) => m.entityId == other.id)) continue;
+          final blocker = link.modifier == LinkModifier.blocker;
+          if (toOpen && !blocker && await _areLinked(target.id, other.id)) continue;
           await _link(
             target,
             other.id,
             RelationType.relatesTo,
-            blocker: link.modifier == LinkModifier.blocker,
-            verifyFirst: isRetry,
+            blocker: blocker,
+            verifyFirst: toOpen || isRetry,
           );
         }
 
-        final ok = await _storeItems(draft, target, plan.items, path, now, created);
-        if (!ok) problems = true;
+        final ok = await _storeItems(draft, target, plan.items, path, now, created, parentOf);
+        if (!ok) {
+          problems = true;
+        } else if (change != null && edit!.isGone) {
+          // It is a task now: gone only once that is stored
+          final stored = await _entities.getEntityById(target.id) ?? target;
+          final kept = [
+            for (final b in stored.blocks)
+              if (b.id != change.blockId || b.linkedEntityId != null || b.answer != null) b,
+          ];
+          if (kept.length != stored.blocks.length) {
+            appendedTo = first = await _entities.updateEntity(stored.copyWith(blocks: kept));
+          }
+        }
       } catch (e, stackTrace) {
         AppLogger.error('Structured capture not stored', e, stackTrace);
         if (i == 0 && created.isEmpty && appendedTo == null) return const SeedCaptureResult.failed();
@@ -438,7 +677,7 @@ class SeedCaptureService {
       }
     }
 
-    final seed = created.firstOrNull ?? appendedTo;
+    final seed = first;
     if (seed == null) return const SeedCaptureResult.failed();
     return SeedCaptureResult(
       status: problems || failedMentions.isNotEmpty ? SeedCaptureStatus.partial : SeedCaptureStatus.saved,
@@ -446,11 +685,97 @@ class SeedCaptureService {
       failedMentions: failedMentions,
       updatedParents: updatedParents,
       created: created,
+      parentOf: parentOf,
       appendedTo: appendedTo,
       unresolvedNames: unresolved.toList(),
       createdCollections: createdCollections,
       isIncomplete: problems,
     );
+  }
+
+  /// [entity] with the saved text of [change] as it is now.
+  static LifeEntity _changed(
+    LifeEntity entity,
+    TextChange change,
+    CaptureEdit edit,
+    String? userId,
+    DateTime now,
+  ) {
+    final text = edit.text;
+    switch (change.field) {
+      case CaptureField.title:
+        return text == null || text.isEmpty ? entity : entity.copyWith(title: text);
+      case CaptureField.description:
+        return entity.copyWith(description: text);
+      case CaptureField.note:
+        final empty = text == null || text.isEmpty;
+        return entity.copyWith(
+          customMetadata: ResumeNote.writeInto(
+            entity.customMetadata,
+            empty ? null : ResumeNote(text, now, userId),
+          ),
+        );
+      case CaptureField.answer:
+        final empty = text == null || text.isEmpty;
+        return entity.copyWith(blocks: [
+          for (final b in entity.blocks)
+            b.id != change.blockId
+                ? b
+                : b.copyWith(
+                    answer: () => empty ? null : text,
+                    status: () => empty ? BlockStatus.open : BlockStatus.answered,
+                    updatedAt: now,
+                  ),
+        ]);
+      case CaptureField.block:
+        final kind = edit.kind;
+        EntityBlock changed(EntityBlock b) {
+          final next = b.copyWith(
+            content: text == null || text.isEmpty ? null : text,
+            kind: kind,
+            status: kind == BlockKind.question ? () => b.status ?? BlockStatus.open : null,
+          );
+          return next == b ? b : next.copyWith(updatedAt: now);
+        }
+
+        if (entity.blocks.any((b) => b.id == change.blockId)) {
+          return entity.copyWith(blocks: [
+            for (final b in entity.blocks) b.id == change.blockId ? changed(b) : b,
+          ]);
+        }
+        // Removed elsewhere meanwhile: what was written is not thrown away
+        if (text == null || text.isEmpty) return entity;
+        return entity.copyWith(blocks: [
+          ...entity.blocks,
+          changed(EntityBlock(
+            id: change.blockId!,
+            content: text,
+            position: entity.blocks.length,
+            createdAt: now,
+          )),
+        ]);
+    }
+  }
+
+  /// The fields of the collection [entity] lives in, which say what the
+  /// `#Key:value` of [reading] are.
+  Future<List<PropertyTemplate>> _homeTemplates(LifeEntity entity, CaptureReading reading) async {
+    final relations = _relations;
+    if (relations == null || reading.tags.every((t) => t.key == null)) return const [];
+    final home = (await relations.getRelationsForSource(entity.id))
+        .where((r) => r.relationType == RelationType.memberOf && r.metadata['home'] == true)
+        .firstOrNull;
+    final collection = home == null ? null : await _entities.getEntityById(home.targetId);
+    if (collection == null) return const [];
+    return [for (final f in CollectionSchema.of(collection).fields) f.template];
+  }
+
+  /// Whether there is any link between the two, in either direction.
+  Future<bool> _areLinked(String a, String b) async {
+    final relations = _relations;
+    if (relations == null) return false;
+    if ((await relations.getRelationsForSource(a)).any((r) => r.targetId == b)) return true;
+    return (await relations.getRelationsForSource(b)).any((r) => r.targetId == a);
   }
 
   /// [existing] blocks followed by the planned blocks not stored yet (and,
@@ -549,6 +874,7 @@ class SeedCaptureService {
     String path,
     DateTime now,
     List<LifeEntity> created,
+    Map<String, String> parentOf,
   ) async {
     var ok = true;
     var c = 0;
@@ -586,8 +912,9 @@ class SeedCaptureService {
               verifyFirst: true,
             );
             created.add(child);
+            parentOf[child.id] = owner.id;
             await _link(child, owner.id, RelationType.partOf, verifyFirst: true);
-            if (!await _storeItems(draft, child, item.items, childPath, now, created)) {
+            if (!await _storeItems(draft, child, item.items, childPath, now, created, parentOf)) {
               ok = false;
             }
         }
@@ -687,11 +1014,20 @@ class SeedCaptureService {
     if (relations == null) return;
     if (verifyFirst) {
       final stored = await relations.getRelationsForSource(relation.sourceId);
-      final exists = stored.any((r) =>
-          r.targetId == relation.targetId &&
-          r.targetType == relation.targetType &&
-          r.relationType == relation.relationType);
-      if (exists) return;
+      final existing = stored
+          .where((r) =>
+              r.targetId == relation.targetId &&
+              r.targetType == relation.targetType &&
+              r.relationType == relation.relationType)
+          .firstOrNull;
+      if (existing != null) {
+        if (relation.isBlocker && !existing.isBlocker) {
+          await relations.updateRelation(
+            existing.copyWith(contextStatus: () => ContextStatus.blocker),
+          );
+        }
+        return;
+      }
     }
     await relations.createRelation(relation);
   }
@@ -727,6 +1063,9 @@ class SeedCaptureService {
     );
   }
 }
+
+/// A collection to create, and the entity it goes in.
+typedef _NewCollection = ({LifeEntity collection, LifeEntity? owner});
 
 /// Finds the entity a name written in a capture stands for: the only one
 /// with that title (case and accents aside). Loads the candidates once.

@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:solducci/features/life_os/presentation/widgets/symbol_input.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_reader.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/external_capture/capture_controller.dart';
@@ -168,7 +170,7 @@ class _CaptureModePanelState extends State<CaptureModePanel> {
 
   /// Riprendi da qui: the entity whose note is being written.
   LifeEntity? _noting;
-  final _note = TextEditingController();
+  SymbolInput? _note;
 
   /// Settimana: choosing a new focus.
   bool _choosingFocus = false;
@@ -178,7 +180,7 @@ class _CaptureModePanelState extends State<CaptureModePanel> {
 
   @override
   void dispose() {
-    _note.dispose();
+    _note?.dispose();
     super.dispose();
   }
 
@@ -322,7 +324,12 @@ class _CaptureModePanelState extends State<CaptureModePanel> {
           subtitle: note == null ? 'Nessun segno' : '“${note.text}”',
           onTap: () => setState(() {
             _noting = entity;
-            _note.text = note?.text ?? '';
+            _note?.dispose();
+            _note = SymbolInput.edit(
+              _controller.symbolsFor(entity),
+              CaptureField.note,
+              note?.text ?? '',
+            );
             _failure = null;
           }),
         );
@@ -345,9 +352,10 @@ class _CaptureModePanelState extends State<CaptureModePanel> {
             style: TextStyle(color: _mode.color, fontSize: 13, fontWeight: FontWeight.w600),
           ),
           const SizedBox(height: 6),
-          TextField(
-            key: const Key('resume_note_field'),
-            controller: _note,
+          SymbolField(
+            fieldKey: const Key('resume_note_field'),
+            input: _note!,
+            targetName: entity.title,
             autofocus: true,
             minLines: 2,
             maxLines: 4,
@@ -374,12 +382,12 @@ class _CaptureModePanelState extends State<CaptureModePanel> {
               ),
               if (hadNote)
                 TextButton(
-                  onPressed: busy ? null : () => _saveNote(entity, ''),
+                  onPressed: busy ? null : () => _storeNote(entity, () => _controller.removeResumeNote(entity)),
                   child: const Text('Togli il segno'),
                 ),
               FilledButton(
                 style: FilledButton.styleFrom(backgroundColor: _mode.color),
-                onPressed: busy ? null : () => _saveNote(entity, _note.text),
+                onPressed: busy ? null : () => _saveNote(entity),
                 child: Text(busy ? 'Salvo…' : 'Lascia il segno'),
               ),
             ],
@@ -389,18 +397,28 @@ class _CaptureModePanelState extends State<CaptureModePanel> {
     );
   }
 
-  Future<void> _saveNote(LifeEntity entity, String text) async {
+  Future<void> _saveNote(LifeEntity entity) {
+    final note = _note!;
+    return _storeNote(
+      entity,
+      () async =>
+          note.isUnchanged ||
+          await note.send((submission) => _controller.saveResumeNote(entity, submission)),
+    );
+  }
+
+  Future<void> _storeNote(LifeEntity entity, Future<bool> Function() store) async {
     setState(() {
       _working.add(entity.id);
       _failure = null;
     });
-    final saved = await _controller.saveResumeNote(entity, text);
+    final saved = await store();
     if (!mounted) return;
     setState(() {
       _working.remove(entity.id);
       if (saved) {
         _noting = null;
-      } else {
+      } else if (!(_note?.mustChoose ?? false)) {
         _failure = 'Segno non salvato: controlla la connessione. Il testo è ancora qui.';
       }
     });

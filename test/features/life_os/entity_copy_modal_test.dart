@@ -99,7 +99,7 @@ void main() {
           home: Scaffold(
             body: LivingBlockCard(
               block: sampleEntity.blocks.first,
-              onUpdate: (_) {},
+              onSave: (_) async => true,
               onDelete: () {},
             ),
           ),
@@ -123,7 +123,7 @@ void main() {
             body: LivingBlockCard(
               block: sampleEntity.blocks.first,
               linkedEntity: sampleEntity,
-              onUpdate: (_) {},
+              onSave: (_) async => true,
               onDelete: () {},
             ),
           ),

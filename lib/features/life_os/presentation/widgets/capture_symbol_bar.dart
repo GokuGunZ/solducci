@@ -40,6 +40,12 @@ class CaptureSymbols {
     CaptureSymbol('^'),
   ];
 
+  /// In a title, which has no lines of its own.
+  static final title = [
+    for (final s in all)
+      if (!s.atLineStart) s,
+  ];
+
   /// The same symbols in a search, where they filter.
   static const search = [
     CaptureSymbol('@', help: 'Dentro a: @Solducci. @~ collegati, @! bloccati da'),
@@ -398,7 +404,18 @@ class _SymbolKeyState extends State<_SymbolKey> {
 /// symbol read; tapping a chip turns that symbol back into text.
 class CaptureFeedback extends StatelessWidget {
   final String text;
+
+  /// How [text] is read and what it will do, when it is not a capture of its
+  /// own: an addition to an open entity, or a change to a saved text.
+  final CaptureReading? reading;
+  final String? summary;
+
+  /// The names chosen in the text.
+  final List<SeedMention> mentions;
   final String? ownerName;
+
+  /// What is created when the text does not say.
+  final SemanticRole role;
   final ValueChanged<int> onEscape;
   final DateTime? now;
 
@@ -433,7 +450,11 @@ class CaptureFeedback extends StatelessWidget {
     super.key,
     required this.text,
     required this.onEscape,
+    this.reading,
+    this.summary,
+    this.mentions = const [],
     this.ownerName,
+    this.role = SemanticRole.seed,
     this.now,
     this.collections = const [],
     this.onAddLines,
@@ -451,17 +472,19 @@ class CaptureFeedback extends StatelessWidget {
     if (text.trim().isEmpty) return const SizedBox.shrink();
     final match = this.match;
     final creates = match?.kind == CollectionMatchKind.creates;
-    final summary = CapturePreview.describe(
+    final reading = this.reading ?? CaptureReader.read(text);
+    final summary = this.reading != null ? this.summary : CapturePreview.describe(
       text,
       ownerName: ownerName,
       homeName: chosenCollection?.title,
       newCollection: creates ? match!.name : null,
       newCollectionOwner: matchOwner,
+      role: role,
       now: now ?? DateTime.now(),
     );
-    final newRef = creates ? CaptureReader.read(text).collections.firstOrNull : null;
+    final newRef = creates ? reading.collections.firstOrNull : null;
     final marks = [
-      for (final m in CapturePreview.marks(text))
+      for (final m in CapturePreview.marksOf(reading, text, mentions: mentions))
         // Its place is taken by the chip of the new collection
         if (m.symbol != '<' || m.offset != newRef?.start) m,
     ];

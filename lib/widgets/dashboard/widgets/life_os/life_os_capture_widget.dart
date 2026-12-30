@@ -1,10 +1,10 @@
 import 'package:solducci/features/life_os/data/repositories/task_service_entity_tasks.dart';
-import 'package:solducci/service/task_service.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/theme/app_theme.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_preview.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/external_capture/external_seed_changes.dart';
@@ -99,9 +99,7 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
     _collections = all.where((e) => e.isCollection && !e.isArchived).toList();
   }
 
-  EntityTaskGateway? get _tasks => getIt.isRegistered<TaskService>()
-      ? TaskServiceEntityTasks(taskService: getIt<TaskService>())
-      : null;
+  EntityTaskGateway? get _tasks => TaskServiceEntityTasks.registered;
 
   void _onTextChanged() {
     if (_isExpandedOverlayOpen || _isSaving) return;
@@ -135,7 +133,9 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
       }
     }
 
-    if (hasNewline || exceedsSingleLine || hasAtTrigger) {
+    // A symbol: there are its chips and what it will do
+    final hasSymbol = CapturePreview.marks(text).isNotEmpty;
+    if (hasNewline || exceedsSingleLine || hasAtTrigger || hasSymbol) {
       _openSeamlessCaptureOverlay();
     }
   }
@@ -382,6 +382,10 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
             context,
             initialSeed: createdSeed,
             availableEntities: availableEntities,
+            collections: currentContext?.isView == true && targetGroupId != null
+                ? null
+                : _collections,
+            taskStore: _tasks,
             entityRepository: repository,
             relationRepository: getIt<EntityRelationRepository>(),
           );

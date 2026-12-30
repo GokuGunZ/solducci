@@ -96,6 +96,17 @@ class CapturePlan extends Equatable {
     );
   }
 
+  /// What changing a saved text adds to its entity, besides the text itself.
+  factory CapturePlan.ofEdit(CaptureEdit edit, {required DateTime now}) {
+    final entityDate = edit.reading.entityDate;
+    return CapturePlan(
+      title: null,
+      reading: edit.reading,
+      items: _items(edit.reading.tree, now: now, textIsSeed: false, root: true),
+      deadline: entityDate == null ? null : CaptureDates.parse(entityDate, now),
+    );
+  }
+
   /// No title and no owner to add to: the first line becomes the title.
   CapturePlan withTitleFromBody({required DateTime now}) {
     if (title != null) return this;

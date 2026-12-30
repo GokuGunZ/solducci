@@ -3,12 +3,18 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_preview.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_reader.dart';
+import 'package:solducci/features/life_os/domain/capture/tag_resolver.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/domain/services/flow_tree.dart';
+import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
+import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
 import 'package:solducci/features/life_os/domain/services/seed_flow_writer.dart';
 import 'package:solducci/features/life_os/presentation/widgets/dynamic_capture_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
+import 'package:solducci/features/life_os/presentation/widgets/symbol_input.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:uuid/uuid.dart';
 
@@ -25,6 +31,12 @@ class ChainedCaptureOverlay extends StatefulWidget {
   /// Links of [initialSeed] that could not be stored, offered here for retry.
   final List<SeedMention> failedMentions;
   final List<LifeEntity> availableEntities;
+
+  /// The collections for `<Name`, null while they are not known.
+  final List<LifeEntity>? collections;
+
+  /// Stores the `[ ]` lines as tasks. Not used with [writerFor].
+  final CapturedTaskStore? taskStore;
   final LifeEntityRepository entityRepository;
   final EntityRelationRepository relationRepository;
   final VoidCallback onDismiss;
@@ -58,6 +70,8 @@ class ChainedCaptureOverlay extends StatefulWidget {
     this.initialMentions = const [],
     this.failedMentions = const [],
     this.availableEntities = const [],
+    this.collections,
+    this.taskStore,
     required this.entityRepository,
     required this.relationRepository,
     required this.onDismiss,
@@ -80,6 +94,8 @@ class ChainedCaptureOverlay extends StatefulWidget {
     required LifeEntity initialSeed,
     List<SeedMention> initialMentions = const [],
     List<LifeEntity> availableEntities = const [],
+    List<LifeEntity>? collections,
+    CapturedTaskStore? taskStore,
     required LifeEntityRepository entityRepository,
     required EntityRelationRepository relationRepository,
     void Function(LifeEntity updatedSeed)? onSeedUpdated,
@@ -102,6 +118,8 @@ class ChainedCaptureOverlay extends StatefulWidget {
                 initialSeed: initialSeed,
                 initialMentions: initialMentions,
                 availableEntities: availableEntities,
+                collections: collections,
+                taskStore: taskStore,
                 entityRepository: entityRepository,
                 relationRepository: relationRepository,
                 onDismiss: () {
@@ -160,7 +178,11 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
 
   // Editing state for any item
   String? _editingEntityId;
-  final TextEditingController _editController = TextEditingController();
+  SymbolInput? _edit;
+
+  /// What was last added to an entity of the flow without a thought of its own,
+  /// by its id: nothing else on the screen would tell.
+  final Map<String, String> _additions = {};
 
   final ScrollController _scrollController = ScrollController();
   late final SeedFlowWriter _writer;
@@ -175,8 +197,10 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
           root: widget.initialSeed,
           entityRepository: widget.entityRepository,
           relationRepository: widget.relationRepository,
+          taskStore: widget.taskStore,
         )..reportFailedLinks(widget.failedMentions));
     _writer.addListener(_onWriterChanged);
+    _writer.onCaptured = _onCaptured;
     _loadGenealogy();
     if (widget.continuing) {
       _writer.adopt([widget.initialSeed]);
@@ -231,9 +255,10 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
   void dispose() {
     // Not disposed: it may still be writing. It is collected once idle.
     _writer.removeListener(_onWriterChanged);
+    if (_writer.onCaptured == _onCaptured) _writer.onCaptured = null;
     _autoScroll?.cancel();
     _place.dispose();
-    _editController.dispose();
+    _edit?.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -286,28 +311,49 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
 
   void _startEditing(LifeEntity entity) {
     HapticFeedback.selectionClick();
+    final before = _edit;
     setState(() {
       _editingEntityId = entity.id;
-      _editController.text = entity.title;
+      _edit = SymbolInput.edit(
+        SymbolSource.of(
+          widget.entityRepository,
+          widget.relationRepository,
+          groupId: entity.groupId,
+          except: entity.id,
+        ),
+        CaptureField.title,
+        entity.title,
+      );
     });
+    WidgetsBinding.instance.addPostFrameCallback((_) => before?.dispose());
   }
 
-  void _saveEdit(LifeEntity entity) {
-    final clean = _editController.text.trim();
-    if (clean.isEmpty) return;
-
+  Future<void> _saveEdit(LifeEntity entity) async {
+    final input = _edit;
+    if (input == null || input.text.text.trim().isEmpty) return;
     HapticFeedback.lightImpact();
-    final updated = entity.copyWith(
-      title: clean,
-      updatedAt: DateTime.now(),
-    );
+    if (!input.isUnchanged) {
+      final sent = await input.send((submission) async {
+        _changeTitle(entity.id, submission);
+        return true;
+      });
+      if (!sent) return;
+    }
+    if (mounted && _edit == input) setState(() => _editingEntityId = null);
+  }
 
-    setState(() {
-      _replaceEntity(updated);
-      _editingEntityId = null;
-    });
+  void _changeTitle(String id, SeedSubmission submission) {
+    final entity = _entityOf(id);
+    final edit = submission.change!.edit;
+    final title = edit.text ?? entity.title;
+    final updated = entity.copyWith(title: title, updatedAt: DateTime.now());
+    setState(() => _replaceEntity(updated));
     widget.onSeedUpdated?.call(updated);
-    _writer.updateTitle(entity.id, clean);
+    if (edit.hasSymbols || submission.mentions.isNotEmpty) {
+      _writer.capture(submission.draftInto(entity));
+    } else {
+      _writer.updateTitle(id, title);
+    }
   }
 
   LifeEntity _entityOf(String id) =>
@@ -343,9 +389,43 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
     final now = DateTime.now();
     final activeTargetId = _targetParentId ?? _rootSeed.id;
     final newChildId = _uuid.v4();
+    SeedDraft draftFor({String? into}) => SeedDraft(
+          seedId: newChildId,
+          userId: _rootSeed.userId,
+          groupId: _rootSeed.groupId,
+          title: clean.isNotEmpty ? clean : 'Seme collegato',
+          mentions: mentions,
+          into: into,
+          parentId: into == null ? activeTargetId : null,
+          parentMetadata: into == null
+              ? {'chain_root_id': _rootSeed.id, 'order_index': _childSeeds.length + 1}
+              : const {},
+        );
+    final plans = draftFor().plans(now: now);
+    final first = plans.firstOrNull;
+    if (first != null && plans.every((p) => p.isAddition)) {
+      // No thought of its own: it is something of the target, or of whom it names
+      final chip = SeedMention.ownerAmong(mentions)?.entityTitle;
+      final names = chip != null || plans.any((p) => p.reading.owner != null);
+      final summary = CapturePreview.describe(
+        clean,
+        ownerName: chip ?? (names ? null : _titleOf(activeTargetId)),
+        now: now,
+      );
+      setState(() {
+        if (summary != null) _additions[activeTargetId] = summary;
+        _targetParentId = null;
+        _targetParentTitle = null;
+      });
+      HapticFeedback.lightImpact();
+      _writer.capture(draftFor(into: names ? null : activeTargetId));
+      return;
+    }
+    final isPlain = (first == null || (plans.length == 1 && first.isPlain)) &&
+        !mentions.any((m) => m.isHomeCollection);
 
     // 1. Create child entity object locally
-    final newChild = LifeEntity(
+    final bare = LifeEntity(
       id: newChildId,
       userId: _rootSeed.userId,
       groupId: _rootSeed.groupId,
@@ -355,6 +435,19 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
       createdAt: now,
       updatedAt: now,
     );
+    final titled = plans.where((p) => !p.isAddition).firstOrNull;
+    if (!isPlain && (titled == null || first!.isAddition)) {
+      // Shown once stored: its parts are not all thoughts
+      setState(() {
+        _targetParentId = null;
+        _targetParentTitle = null;
+      });
+      _writer.capture(draftFor());
+      return;
+    }
+    final newChild = isPlain
+        ? SeedCaptureService.withTags(bare)
+        : titled!.applyTo(bare.copyWith(title: titled.title));
 
     // 2. Create block for the parent's evolution stream (linked to the child entity ID)
     final parent = _entityOf(activeTargetId);
@@ -363,7 +456,7 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
         ...parent.blocks,
         EntityBlock(
           id: _uuid.v4(),
-          content: clean.isNotEmpty ? clean : 'Seme collegato',
+          content: newChild.title,
           position: parent.blocks.length,
           createdAt: now,
           linkedEntityId: newChild.id,
@@ -380,6 +473,7 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
       _mentionedParents[newChild.id] = [
         for (final m in mentions)
           if (m.relationType == RelationType.partOf) m.entityId,
+        ..._idsNamed(first?.reading.owner?.name),
       ];
       _targetParentId = null;
       _targetParentTitle = null;
@@ -391,11 +485,83 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
     widget.onChildSeedAdded?.call(newChild, activeTargetId);
 
     // 4. Ordered background persistence, without blocking the UI
+    if (!isPlain) {
+      _writer.capture(draftFor());
+      return;
+    }
     _writer.addChild(
       newChild,
       parentId: activeTargetId,
       orderIndex: _childSeeds.length,
       mentions: mentions,
+    );
+  }
+
+  /// The entities a typed `@Name` can stand for.
+  List<String> _idsNamed(String? name) {
+    if (name == null) return const [];
+    final key = TagResolver.normalize(name);
+    return [
+      for (final e in [_rootSeed, ..._childSeeds, ...widget.availableEntities])
+        if (TagResolver.normalize(e.title) == key) e.id,
+    ];
+  }
+
+  /// Something with symbols was stored: what it created or changed is known now.
+  void _onCaptured(SeedCaptureResult result) {
+    if (!mounted) return;
+    final changed = <LifeEntity>[];
+    final added = <(LifeEntity, String)>[];
+    setState(() {
+      for (final entity in result.created) {
+        if (_childSeeds.any((c) => c.id == entity.id)) {
+          changed.add(entity);
+          continue;
+        }
+        final parent = result.parentOf[entity.id];
+        if (parent == null || !_isShown(parent)) continue;
+        _childSeeds.add(entity);
+        _parentMap[entity.id] = parent;
+        added.add((entity, parent));
+      }
+      changed.addAll([...result.updatedParents, if (result.appendedTo case final e?) e]);
+      final latest = {for (final e in changed) if (_isShown(e.id)) e.id: _merged(e)};
+      latest.values.forEach(_replaceEntity);
+      changed
+        ..clear()
+        ..addAll(latest.values);
+      if (result.unresolvedNames.isNotEmpty) {
+        final id = [result.appendedTo?.id, result.seed?.id, _rootSeed.id]
+            .nonNulls
+            .firstWhere(_isShown);
+        _additions[id] = 'Non collegato: ${result.unresolvedNames.join(', ')}. '
+            'Il nome non è di una sola entità.';
+      }
+    });
+    for (final (entity, parent) in added) {
+      widget.onSeedAdded?.call(entity);
+      widget.onChildSeedAdded?.call(entity, parent);
+    }
+    for (final entity in changed) {
+      widget.onSeedUpdated?.call(entity);
+    }
+  }
+
+  bool _isShown(String id) => id == _rootSeed.id || _childSeeds.any((c) => c.id == id);
+
+  /// [stored] with what was done here meanwhile, which is still to be written:
+  /// its title and the thoughts added to it.
+  LifeEntity _merged(LifeEntity stored) {
+    final shown = _entityOf(stored.id);
+    final ids = {for (final b in shown.blocks) b.id};
+    final children = {for (final b in shown.blocks) b.linkedEntityId}.nonNulls.toSet();
+    return stored.copyWith(
+      title: shown.title,
+      blocks: [
+        ...shown.blocks,
+        for (final b in stored.blocks)
+          if (!ids.contains(b.id) && !children.contains(b.linkedEntityId)) b,
+      ],
     );
   }
 
@@ -759,6 +925,9 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
                     minHeight: widget.composerInset == null ? 0 : 48,
                     onCaptureWithMentions: _handleThoughtCapture,
                     availableEntities: widget.availableEntities,
+                    collections: widget.collections,
+                    taskStore: widget.taskStore,
+                    parentName: _targetParentTitle ?? _rootSeed.title,
                     groupId: _rootSeed.groupId,
                     onOpenEntity: widget.onOpenEntity,
                     mentionStatus: widget.mentionStatus,
@@ -1053,8 +1222,9 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
 
           // Main Seed Text
           if (isEditing)
-            TextField(
-              controller: _editController,
+            SymbolField(
+              input: _edit!,
+              targetName: _rootSeed.title,
               autofocus: true,
               maxLines: null,
               style: const TextStyle(color: Colors.white, fontSize: 14.5, fontWeight: FontWeight.w600),
@@ -1074,10 +1244,22 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
                 height: 1.35,
               ),
             ),
-          if (_writer.hasFailed(_rootSeed.id))
+          _buildAddition(_rootSeed.id),
+          if (_writer.hasFailed(_rootSeed.id) ||
+              _writer.hasFailedOutside({_rootSeed.id, for (final c in _childSeeds) c.id}))
             _buildUnsavedNotice('Seme salvato, ma una modifica o un collegamento manca.'),
         ],
       ),
+    );
+  }
+
+  Widget _buildAddition(String entityId) {
+    final text = _additions[entityId];
+    if (text == null) return const SizedBox.shrink();
+    return Padding(
+      key: Key('flow_addition_$entityId'),
+      padding: const EdgeInsets.only(top: 6),
+      child: Text(text, style: const TextStyle(color: Color(0xFFA78BFA), fontSize: 11.5)),
     );
   }
 
@@ -1385,8 +1567,9 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
 
           // Thought content
           if (isEditing)
-            TextField(
-              controller: _editController,
+            SymbolField(
+              input: _edit!,
+              targetName: entity.title,
               autofocus: true,
               maxLines: null,
               style: const TextStyle(color: Colors.white, fontSize: 13.5),
@@ -1405,6 +1588,7 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
                 height: 1.35,
               ),
             ),
+          _buildAddition(entity.id),
           if (_writer.hasFailed(entity.id)) _buildUnsavedNotice('Non salvato.'),
         ],
       ),

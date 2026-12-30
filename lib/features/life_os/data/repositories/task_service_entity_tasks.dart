@@ -1,3 +1,4 @@
+import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/features/life_os/data/repositories/supabase_captured_tasks.dart';
 import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/models/task.dart';
@@ -11,6 +12,11 @@ class TaskServiceEntityTasks implements EntityTaskGateway {
   final TaskService _tasks;
 
   TaskServiceEntityTasks({TaskService? taskService}) : _tasks = taskService ?? TaskService();
+
+  /// That of the app; null where there is no task module.
+  static TaskServiceEntityTasks? get registered => getIt.isRegistered<TaskService>()
+      ? TaskServiceEntityTasks(taskService: getIt<TaskService>())
+      : null;
 
   @override
   Future<List<EntityTaskItem>> tasksFor(String entityId) async {

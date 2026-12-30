@@ -18,6 +18,7 @@ import 'package:solducci/features/life_os/domain/repositories/repositories.dart'
 import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
 import 'package:solducci/features/life_os/domain/services/seed_flow_writer.dart';
+import 'package:solducci/features/life_os/presentation/widgets/symbol_input.dart';
 import 'package:solducci/features/life_os/external_capture/capture_bridge.dart';
 import 'package:solducci/features/life_os/external_capture/capture_destinations.dart';
 import 'package:solducci/features/life_os/external_capture/capture_session.dart';
@@ -284,6 +285,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
             snapshot,
             entityRepository: entityRepository,
             relationRepository: relationRepository,
+            taskStore: taskStore,
             onPersist: _keeperOf(rootId),
           ));
         } catch (e) {
@@ -369,15 +371,35 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
 
   /// Leaves on [entity] where the user stopped, the first thing shown when it
   /// is opened again. An empty [text] removes it.
-  Future<bool> saveResumeNote(LifeEntity entity, String text) async {
+  /// Stores the note written on [entity], and what its symbols say of it.
+  Future<bool> saveResumeNote(LifeEntity entity, SeedSubmission note) async {
+    final result = await _service.capture(
+      note.draftInto(entity, userId: userId),
+      isRetry: note.isRetry,
+    );
+    final updated = result.appendedTo;
+    if (updated != null) {
+      entities = [for (final e in entities) e.id == entity.id ? updated : e];
+      notifyListeners();
+      if (result.createdCollections.isNotEmpty) unawaited(_loadEntities());
+    }
+    return result.isDone && result.failedMentions.isEmpty;
+  }
+
+  /// The names a field of [entity] can use.
+  SymbolSource symbolsFor(LifeEntity entity) => SymbolSource.of(
+        entityRepository,
+        relationRepository,
+        groupId: entity.groupId,
+        except: entity.id,
+      );
+
+  Future<bool> removeResumeNote(LifeEntity entity) async {
     final LifeEntity updated;
     try {
       final current = await entityRepository.getEntityById(entity.id) ?? entity;
       updated = current.copyWith(
-        customMetadata: ResumeNote.writeInto(
-          current.customMetadata,
-          text.trim().isEmpty ? null : ResumeNote(text.trim(), DateTime.now(), userId),
-        ),
+        customMetadata: ResumeNote.writeInto(current.customMetadata, null),
       );
       await entityRepository.updateEntity(updated);
     } catch (_) {
@@ -521,6 +543,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
         root: root,
         entityRepository: entityRepository,
         relationRepository: relationRepository,
+        taskStore: taskStore,
         onPersist: _keeperOf(root.id),
       ));
 

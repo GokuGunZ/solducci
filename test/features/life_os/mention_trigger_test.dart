@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:solducci/features/life_os/presentation/widgets/mention_text_field.dart';
+import 'package:solducci/features/life_os/presentation/widgets/mention_trigger.dart';
 
 void main() {
   TextSelection at(int i) => TextSelection.collapsed(offset: i);

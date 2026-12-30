@@ -6,22 +6,27 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
+import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/external_capture/capture_controller.dart';
 import 'package:solducci/features/life_os/external_capture/capture_session.dart';
 import 'package:solducci/features/life_os/external_capture/capture_store.dart';
 import 'package:solducci/features/life_os/external_capture/fixed_infinity.dart';
+import 'package:solducci/features/life_os/presentation/views/entity_vitrine_view.dart';
 import 'package:solducci/features/life_os/presentation/widgets/capture_symbol_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/dynamic_capture_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/keyboard_dock.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_guide.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_symbol.dart';
+import 'package:solducci/features/life_os/presentation/widgets/living_block_card.dart';
 import 'package:solducci/features/life_os/presentation/widgets/meta_entity_access_row.dart';
 import 'package:solducci/theme/app_theme.dart';
 
 import '../external_capture_fakes.dart';
 import '../seed_capture_fakes.dart';
+import 'in_memory_repos.dart';
 
 class _Entities extends FakeEntityRepository {
   _Entities(super.server);
@@ -46,6 +51,14 @@ class _User implements CaptureIdentity {
 
   @override
   void reset() {}
+}
+
+class _NoOverlays implements UserEntityOverlayRepository {
+  @override
+  Future<UserEntityOverlay?> getOverlay(String entityId) async => null;
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 /// Draws the symbols without a phone. Not a test: run it by hand, with
@@ -166,6 +179,65 @@ void main() {
         '<Viaggi\nGrecia\n[ ] Prenotare ^ven\n  [ ] Volo';
     tester.view.viewInsets = const FakeViewPadding(bottom: 480);
     await save(tester, 'barra_fissa');
+  });
+
+  testWidgets('page of an entity', (tester) async {
+    final entities = InMemoryEntities();
+    EntityBlock block(String id, String text, {BlockKind kind = BlockKind.text}) =>
+        EntityBlock(id: id, content: text, createdAt: DateTime(2026), kind: kind);
+    entities.store['x'] = LifeEntity(
+      id: 'x',
+      userId: 'u',
+      title: 'Orto',
+      description: 'Dietro casa',
+      semanticRole: SemanticRole.idea,
+      createdAt: DateTime(2026),
+      updatedAt: DateTime(2026),
+      blocks: [block('a', 'Serve più acqua'), block('b', 'Provare i pomodori')],
+    );
+    await getIt.reset();
+    addTearDown(getIt.reset);
+    getIt
+      ..registerSingleton<LifeEntityRepository>(entities)
+      ..registerSingleton<EntityRelationRepository>(InMemoryRelations())
+      ..registerSingleton<UserEntityOverlayRepository>(_NoOverlays());
+    await show(
+      tester,
+      const Size(412, 920),
+      const EntityVitrineView(entityId: 'x', showContextSwitcher: false),
+    );
+    await tester.pumpAndSettle();
+    final composer = find.widgetWithText(TextField, 'Aggiungi qualcosa a questa entità...');
+    await tester.tap(composer);
+    tester.view.viewInsets = const FakeViewPadding(bottom: 600);
+    await tester.pumpAndSettle();
+    tester.widget<TextField>(composer).controller!.text = '?Quando seminare\n[ ] Comprare la terra ^ven';
+    await save(tester, 'vetrina_aggiungi');
+
+    tester.widget<TextField>(composer).controller!.clear();
+    FocusManager.instance.primaryFocus!.unfocus();
+    tester.view.viewInsets = FakeViewPadding.zero;
+    await tester.pumpAndSettle();
+    final menu = find
+        .descendant(
+          of: find.byType(LivingBlockCard),
+          matching: find.byIcon(Icons.more_vert_rounded),
+        )
+        .first;
+    await tester.ensureVisible(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(menu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Modifica blocco'));
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 600);
+    await tester.pumpAndSettle();
+    tester.widget<TextField>(find.widgetWithText(TextField, 'Serve più acqua')).controller!.value =
+        const TextEditingValue(
+      text: '?Serve più acqua',
+      selection: TextSelection.collapsed(offset: 1),
+    );
+    await save(tester, 'vetrina_blocco');
   });
 
   testWidgets('guide', (tester) async {

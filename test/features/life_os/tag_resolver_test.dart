@@ -139,6 +139,13 @@ void main() {
       expect(out.properties.single.value, 'Importante');
     });
 
+    test('withTags: the backslash of an escaped symbol is not stored', () {
+      final plain = SeedCaptureService.withTags(_seed(r'\#1 in classifica'));
+      expect((plain.title, plain.properties.length), ('#1 in classifica', 0));
+      final tagged = SeedCaptureService.withTags(_seed(r'\#1 in classifica #Alta'));
+      expect((tagged.title, tagged.properties.length), ('#1 in classifica', 1));
+    });
+
     test('withTags: a title made only of tags is kept as written', () {
       final entity = _seed('#Importante');
       expect(identical(SeedCaptureService.withTags(entity), entity), isTrue);

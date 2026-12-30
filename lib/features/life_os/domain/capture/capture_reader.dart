@@ -2,6 +2,9 @@ import 'package:equatable/equatable.dart';
 import 'package:solducci/features/life_os/domain/capture/capture_dates.dart';
 import 'package:solducci/features/life_os/domain/capture/tag_resolver.dart';
 import 'package:solducci/features/life_os/domain/models/enums.dart';
+import 'package:solducci/features/life_os/domain/models/entity_block.dart';
+
+part 'capture_edit.dart';
 
 /// Where a symbol was written in a capture.
 enum CaptureScope {
@@ -318,7 +321,8 @@ class CaptureReading extends Equatable {
 ///   `@X/Y` is `@X` followed by `<Y`. `<` binds to the last `@` before it.
 ///   `@~X` is a simple link and `@!X` a blocker, never the owner.
 ///   `!natura`, `~postura`, `%40` and `^data` must be known values, or the
-///   line is not a header line.
+///   line is not a header line. Words after the symbols (`!idea Un timer`) are
+///   the first line of what follows.
 /// - **Title**: the first line after the header, if it starts with no symbol.
 ///   Its tags and dates are taken out of it. When the first line is typed
 ///   (`?`, `=`, `[ ]`...) there is no title: the capture adds to the owner.
@@ -330,6 +334,12 @@ class CaptureReading extends Equatable {
 ///   space), `##` and `~~` are Markdown; `a@b.com` and `C#` are not symbols.
 /// - A line `---` splits the text into several captures that share the
 ///   header ([readAll]).
+///
+/// With `into` the text is added to an entity that is already open: there is no
+/// title, and a `@Name` is a link, never the owner. `lineKind` is what a line
+/// without a symbol is there (the page of the questions writes questions).
+///
+/// A saved text being changed is read by [CaptureEdit] instead.
 class CaptureReader {
   const CaptureReader._();
 
@@ -375,7 +385,11 @@ class CaptureReader {
 
   /// [text] split at the lines `---`: one reading per part, each with the
   /// header of the first part. Empty parts are left out.
-  static List<CaptureReading> readAll(String text) {
+  static List<CaptureReading> readAll(
+    String text, {
+    bool into = false,
+    CaptureLineKind? lineKind,
+  }) {
     final lines = text.split('\n');
     final parts = <List<String>>[[]];
     for (final line in lines) {
@@ -386,28 +400,34 @@ class CaptureReader {
       }
     }
     if (parts.length == 1) {
-      final reading = read(text);
+      final reading = read(text, into: into, lineKind: lineKind);
       return reading.isEmpty ? const [] : [reading];
     }
 
     final header = <String>[];
     for (final line in parts.first) {
       if (line.trim().isEmpty) continue;
-      if (_headerLine(line, 0) == null) break;
-      header.add(line);
+      final symbols = _headerLine(line, 0, into: into);
+      if (symbols == null) break;
+      header.add(line.substring(0, symbols.rest));
+      if (symbols.rest != null) break;
     }
     final out = <CaptureReading>[];
     for (var i = 0; i < parts.length; i++) {
       final part = parts[i];
       if (part.every((l) => l.trim().isEmpty)) continue;
-      final reading = read([if (i > 0) ...header, ...part].join('\n'));
+      final reading = read(
+        [if (i > 0) ...header, ...part].join('\n'),
+        into: into,
+        lineKind: lineKind,
+      );
       if (i > 0 && reading.title == null && reading.body.isEmpty) continue;
       out.add(reading);
     }
     return out;
   }
 
-  static CaptureReading read(String text) {
+  static CaptureReading read(String text, {bool into = false, CaptureLineKind? lineKind}) {
     if (text.trim().isEmpty) return CaptureReading.empty;
 
     final links = <CaptureLink>[];
@@ -421,19 +441,19 @@ class CaptureReader {
     OperationMode? posture;
     int? progress;
     var inHeader = true;
-    var titleOpen = true;
+    var titleOpen = !into;
     String? lastHeaderLink;
 
     var offset = 0;
     for (final rawLine in text.split('\n')) {
       final lineOffset = offset;
       offset += rawLine.length + 1;
-      final line = rawLine.endsWith('\r') ? rawLine.substring(0, rawLine.length - 1) : rawLine;
+      var line = rawLine.endsWith('\r') ? rawLine.substring(0, rawLine.length - 1) : rawLine;
       if (line.trim().isEmpty) continue;
 
-      final headerTokens = inHeader ? _headerLine(line, lineOffset) : null;
-      if (headerTokens != null) {
-        for (final token in headerTokens) {
+      final header = inHeader ? _headerLine(line, lineOffset, into: into) : null;
+      if (header != null) {
+        for (final token in header.tokens) {
           if (const {'!', '~', '%'}.contains(token.symbol)) {
             values.add(CaptureToken(
               symbol: token.symbol,
@@ -449,7 +469,7 @@ class CaptureReader {
               final name = slash > 0 ? value.substring(0, slash).trim() : value;
               if (name.isEmpty) continue;
               final isOwner =
-                  modifier == LinkModifier.none && !links.any((l) => l.isOwner);
+                  !into && modifier == LinkModifier.none && !links.any((l) => l.isOwner);
               links.add(CaptureLink(
                 name: name,
                 scope: CaptureScope.header,
@@ -487,13 +507,16 @@ class CaptureReader {
               dates.add(_date(token, CaptureScope.header, onEntity: true));
           }
         }
-        continue;
+        final rest = header.rest;
+        if (rest == null) continue;
+        // What was read becomes blank, so that the offsets stay the same
+        line = line.replaceRange(0, rest, ' ' * rest);
       }
       inHeader = false;
 
-      final indent = _indentOf(line);
+      final indent = header != null ? 0 : _indentOf(line);
       final content = line.trimLeft();
-      final (kind, marker) = _kindOf(content);
+      var (kind, marker) = _kindOf(content);
       final isTitle = titleOpen && kind == CaptureLineKind.text;
       titleOpen = false;
       final scope = isTitle ? CaptureScope.title : CaptureScope.body;
@@ -505,6 +528,9 @@ class CaptureReader {
           tokens.isNotEmpty &&
           tokens.every((t) => t.symbol != '@') &&
           _plainText(line, tokens, lineOffset).trim().isEmpty;
+      if (lineKind != null && !isTitle && !metaOnly && indent == 0 && kind == CaptureLineKind.text) {
+        kind = lineKind;
+      }
       for (final token in tokens) {
         switch (token.symbol) {
           case '@':
@@ -635,12 +661,44 @@ class CaptureReader {
 
   /// The tokens of a header line, or null when [line] is not one: it must
   /// start with a symbol and every `! ~ % ^` on it must be a known value.
-  static List<_Token>? _headerLine(String line, int lineOffset) {
-    final trimmed = line.trimLeft();
-    final start = lineOffset + line.length - trimmed.length;
-    final tokens = _headerTokens(line, lineOffset);
+  ///
+  /// With words after the symbols, only the symbols before them count, and
+  /// `rest` is where the words start in [line]. [into] an entity a `@` followed
+  /// by words is part of the sentence. [counts] leaves out symbols, by offset.
+  static ({List<_Token> tokens, int? rest})? _headerLine(
+    String line,
+    int lineOffset, {
+    bool into = false,
+    bool Function(int offset)? counts,
+  }) {
+    final start = lineOffset + line.length - line.trimLeft().length;
+    final tokens = [
+      for (final t in into
+          ? _scan(line, lineOffset, _headerSymbols)
+          : _headerTokens(line, lineOffset))
+        if (counts == null || counts(t.start)) t,
+    ];
     if (tokens.isEmpty || tokens.first.start != start) return null;
-    return tokens.every(_isKnown) ? tokens : null;
+
+    final run = <_Token>[];
+    var end = start;
+    for (final t in tokens) {
+      if (line.substring(end - lineOffset, t.start - lineOffset).trim().isNotEmpty) break;
+      run.add(t);
+      end = t.end;
+    }
+    final after = line.substring(end - lineOffset);
+    if (after.trim().isEmpty) return tokens.every(_isKnown) ? (tokens: run, rest: null) : null;
+    if (into) {
+      final link = run.indexWhere((t) => t.symbol == '@');
+      if (link >= 0) run.removeRange(link, run.length);
+    }
+    if (run.isEmpty || !run.every(_isKnown)) return null;
+    var rest = run.last.end - lineOffset;
+    while (rest < line.length && _isSpace(line[rest])) {
+      rest++;
+    }
+    return (tokens: run, rest: rest);
   }
 
   static int? _progress(String value) {

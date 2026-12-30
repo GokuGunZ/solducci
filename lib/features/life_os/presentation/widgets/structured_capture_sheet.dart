@@ -3,15 +3,20 @@ import 'package:flutter/services.dart';
 import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/data/repositories/task_service_entity_tasks.dart';
+import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
+import 'package:solducci/features/life_os/presentation/widgets/symbol_input.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:uuid/uuid.dart';
 
 /// Modal BottomSheet for rapid structured creation of a Project (or other container entity)
 /// with immediate nested child thoughts/ideas connected via 'part_of' relations.
 class StructuredCaptureSheet extends StatefulWidget {
   final String? initialTitle;
+
+  /// The names already chosen for it.
+  final List<SeedMention> initialMentions;
 
   /// Group that owns the project and its children; null means personal.
   final String? groupId;
@@ -21,22 +26,29 @@ class StructuredCaptureSheet extends StatefulWidget {
   final LifeEntityRepository? entityRepository;
   final EntityRelationRepository? relationRepository;
 
+  /// Stores the `[ ]` lines; defaults to the tasks of the app.
+  final CapturedTaskStore? taskStore;
+
   const StructuredCaptureSheet({
     super.key,
     this.initialTitle,
+    this.initialMentions = const [],
     this.groupId,
     this.userId,
     this.entityRepository,
     this.relationRepository,
+    this.taskStore,
   });
 
   static Future<LifeEntity?> show(
     BuildContext context, {
     String? initialTitle,
+    List<SeedMention> initialMentions = const [],
     String? groupId,
     String? userId,
     LifeEntityRepository? entityRepository,
     EntityRelationRepository? relationRepository,
+    CapturedTaskStore? taskStore,
   }) {
     return showModalBottomSheet<LifeEntity>(
       context: context,
@@ -44,10 +56,12 @@ class StructuredCaptureSheet extends StatefulWidget {
       backgroundColor: Colors.transparent,
       builder: (context) => StructuredCaptureSheet(
         initialTitle: initialTitle,
+        initialMentions: List.of(initialMentions),
         groupId: groupId,
         userId: userId,
         entityRepository: entityRepository,
         relationRepository: relationRepository,
+        taskStore: taskStore,
       ),
     );
   }
@@ -57,17 +71,20 @@ class StructuredCaptureSheet extends StatefulWidget {
 }
 
 class _StructuredCaptureSheetState extends State<StructuredCaptureSheet> {
-  final _uuid = const Uuid();
-  late final TextEditingController _titleController;
-  final TextEditingController _subIdeaController = TextEditingController();
-  final FocusNode _subIdeaFocusNode = FocusNode();
+  late final LifeEntityRepository _entities =
+      widget.entityRepository ?? getIt<LifeEntityRepository>();
+  late final EntityRelationRepository _relations =
+      widget.relationRepository ?? getIt<EntityRelationRepository>();
+  late final SymbolSource _source =
+      SymbolSource.of(_entities, _relations, groupId: widget.groupId);
+  late final SymbolInput _title;
+  late final SymbolInput _subIdea = SymbolInput.create(_source);
 
   SemanticRole _selectedRole = SemanticRole.project;
-  final List<({String id, String text})> _subIdeas = [];
 
-  // Fixed identities, so that retrying after a partial failure completes the
-  // same project instead of creating a second one.
-  late final String _rootId = _uuid.v4();
+  /// Each keeps its identity, as the title does, so that retrying after a
+  /// partial failure completes the same project instead of creating a second one.
+  final List<SeedSubmission> _subIdeas = [];
   bool _hasAttempted = false;
   bool _isSaving = false;
   String? _errorMessage;
@@ -75,26 +92,27 @@ class _StructuredCaptureSheetState extends State<StructuredCaptureSheet> {
   @override
   void initState() {
     super.initState();
-    _titleController = TextEditingController(text: widget.initialTitle ?? '');
+    _title = SymbolInput.create(_source, initial: widget.initialTitle ?? '');
+    _title.mentions.addAll(widget.initialMentions);
   }
 
   @override
   void dispose() {
-    _titleController.dispose();
-    _subIdeaController.dispose();
-    _subIdeaFocusNode.dispose();
+    _title.dispose();
+    _subIdea.dispose();
     super.dispose();
   }
 
-  void _addSubIdea() {
-    final text = _subIdeaController.text.trim();
-    if (text.isEmpty) return;
-    HapticFeedback.lightImpact();
-    setState(() {
-      _subIdeas.add((id: _uuid.v4(), text: text));
-      _subIdeaController.clear();
+  Future<void> _addSubIdea() async {
+    if (_isSaving) return;
+    final added = await _subIdea.send((submission) async {
+      _subIdeas.add(submission);
+      return true;
     });
-    _subIdeaFocusNode.requestFocus();
+    if (!mounted) return;
+    if (added) HapticFeedback.lightImpact();
+    setState(() {});
+    _subIdea.focus.requestFocus();
   }
 
   void _removeSubIdea(int index) {
@@ -105,101 +123,87 @@ class _StructuredCaptureSheetState extends State<StructuredCaptureSheet> {
   }
 
   Future<void> _submit() async {
-    final title = _titleController.text.trim();
-    if (title.isEmpty) {
+    if (_isSaving) return;
+    if (_title.isEmpty) {
       setState(() => _errorMessage = 'Inserisci un titolo per il progetto.');
       return;
     }
-    if (_isSaving) return;
 
     HapticFeedback.mediumImpact();
     setState(() {
       _isSaving = true;
       _errorMessage = null;
     });
-
-    try {
-      final entityRepo = widget.entityRepository ?? getIt<LifeEntityRepository>();
-      final relationRepo = widget.relationRepository ?? getIt<EntityRelationRepository>();
-      final service = SeedCaptureService(
-        entityRepository: entityRepo,
-        relationRepository: relationRepo,
-      );
-      final verifyFirst = _hasAttempted;
-      _hasAttempted = true;
-
-      String targetUserId = widget.userId ?? 'local-user';
-      if (widget.userId == null) {
-        try {
-          final currentId = Supabase.instance.client.auth.currentUser?.id;
-          if (currentId != null) targetUserId = currentId;
-        } catch (_) {}
-      }
-
-      final now = DateTime.now();
-
-      // 1. Create root Project entity
-      final rootEntity = LifeEntity(
-        id: _rootId,
-        userId: targetUserId,
-        groupId: widget.groupId,
-        title: title,
-        semanticRole: _selectedRole,
-        lifecycleState: LifecycleState.active,
-        currentMode: OperationMode.exploration,
-        createdAt: now,
-        updatedAt: now,
-      );
-
-      final createdRoot = await service.ensureEntity(rootEntity, verifyFirst: verifyFirst);
-
-      // 2. Create child sub-ideas and link via 'part_of' relations
-      for (int i = 0; i < _subIdeas.length; i++) {
-        final subIdea = _subIdeas[i];
-
-        final childEntity = LifeEntity(
-          id: subIdea.id,
-          userId: targetUserId,
-          groupId: widget.groupId,
-          title: subIdea.text,
-          semanticRole: SemanticRole.seed,
-          lifecycleState: LifecycleState.active,
-          currentMode: OperationMode.exploration,
-          createdAt: now.add(Duration(milliseconds: (i + 1) * 10)),
-          updatedAt: now.add(Duration(milliseconds: (i + 1) * 10)),
-        );
-
-        final createdChild = await service.ensureEntity(childEntity, verifyFirst: verifyFirst);
-
-        final relation = EntityRelation(
-          id: _uuid.v4(),
-          userId: targetUserId,
-          sourceId: createdChild.id,
-          targetType: TargetType.entity,
-          targetId: createdRoot.id,
-          relationType: RelationType.partOf,
-          metadata: {'order_index': i},
-          createdAt: now.add(Duration(milliseconds: (i + 1) * 10)),
-        );
-
-        await service.ensureRelation(relation, verifyFirst: verifyFirst);
-      }
-
-      if (mounted) {
-        Navigator.of(context).pop(createdRoot);
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isSaving = false;
-          _errorMessage = 'Errore durante la creazione: $e';
-        });
-      }
+    LifeEntity? created;
+    final done = await _title.send((submission) async {
+      final root = await _store(submission);
+      created = root;
+      return root != null;
+    });
+    if (!mounted) return;
+    if (done) {
+      Navigator.of(context).pop(created);
+      return;
     }
+    setState(() {
+      _isSaving = false;
+      _errorMessage = _title.mustChoose
+          ? null
+          : 'Non salvato del tutto: verifica la connessione. È ancora tutto qui, riprova.';
+    });
+  }
+
+  /// The project with everything in it, or null when something is missing.
+  Future<LifeEntity?> _store(SeedSubmission title) async {
+    final service = SeedCaptureService(
+      entityRepository: _entities,
+      relationRepository: _relations,
+      taskGateway: widget.taskStore ?? TaskServiceEntityTasks.registered,
+    );
+    var userId = widget.userId ?? 'local-user';
+    if (widget.userId == null) {
+      try {
+        userId = Supabase.instance.client.auth.currentUser?.id ?? userId;
+      } catch (_) {}
+    }
+    final isRetry = _hasAttempted;
+    _hasAttempted = true;
+    bool isStored(SeedCaptureResult r) => r.isDone && r.failedMentions.isEmpty;
+
+    final root = await service.capture(
+      SeedDraft(
+        seedId: title.seedId,
+        userId: userId,
+        groupId: widget.groupId,
+        title: title.text,
+        mentions: title.mentions,
+        role: _selectedRole,
+      ),
+      isRetry: isRetry,
+    );
+    final project = root.seed;
+    if (project == null || !isStored(root)) return null;
+    for (final (i, idea) in _subIdeas.indexed) {
+      final child = await service.capture(
+        SeedDraft(
+          seedId: idea.seedId,
+          userId: userId,
+          groupId: widget.groupId,
+          title: idea.text,
+          mentions: idea.mentions,
+          parentId: project.id,
+          parentMetadata: {'order_index': i},
+        ),
+        isRetry: isRetry,
+      );
+      if (!isStored(child)) return null;
+    }
+    return project;
   }
 
   @override
   Widget build(BuildContext context) {
+    _title.role = _selectedRole;
     final bottomInset = MediaQuery.of(context).viewInsets.bottom;
 
     return Container(
@@ -282,8 +286,12 @@ class _StructuredCaptureSheetState extends State<StructuredCaptureSheet> {
             const SizedBox(height: 16),
 
             // Title Input Field
-            TextField(
-              controller: _titleController,
+            SymbolField(
+              input: _title,
+              minLines: 1,
+              maxLines: 4,
+              keyboardType: TextInputType.text,
+              textInputAction: TextInputAction.done,
               autofocus: widget.initialTitle == null || widget.initialTitle!.isEmpty,
               style: const TextStyle(
                 color: Colors.white,
@@ -331,11 +339,15 @@ class _StructuredCaptureSheetState extends State<StructuredCaptureSheet> {
 
             // Inline Sub-Idea Adder
             Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
               children: [
                 Expanded(
-                  child: TextField(
-                    controller: _subIdeaController,
-                    focusNode: _subIdeaFocusNode,
+                  child: SymbolField(
+                    input: _subIdea,
+                    parentName: 'questo progetto',
+                    minLines: 1,
+                    maxLines: 4,
+                    keyboardType: TextInputType.text,
                     style: const TextStyle(color: Colors.white, fontSize: 14),
                     textInputAction: TextInputAction.done,
                     onSubmitted: (_) => _addSubIdea(),
