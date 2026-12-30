@@ -8,6 +8,7 @@ import 'package:solducci/features/life_os/presentation/controllers/entity_vitrin
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
 import 'package:solducci/features/life_os/presentation/widgets/meta_entity_access_row.dart';
+import 'package:solducci/features/life_os/presentation/widgets/meta_item.dart';
 import 'package:solducci/features/life_os/presentation/widgets/symbol_dialog.dart';
 import 'package:solducci/features/life_os/presentation/widgets/symbol_input.dart';
 
@@ -59,8 +60,6 @@ class _MetaEntityViewState extends State<MetaEntityView> {
 
   final _highlightKey = GlobalKey();
   bool _highlightShown = false;
-
-  static const _answerColor = Color(0xFF10B981);
 
   MetaEntityKind get kind => widget.kind;
   Color get color => MetaEntityStyle.color(kind);
@@ -298,41 +297,7 @@ class _MetaEntityViewState extends State<MetaEntityView> {
               padding: const EdgeInsets.only(bottom: 8),
               child: _ownerChip(item.owner),
             ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SymbolBadge(MetaEntityStyle.symbol(kind)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  block.content,
-                  style: TextStyle(
-                    color: answered ? Colors.white60 : Colors.white,
-                    fontSize: 14,
-                  ),
-                ),
-              ),
-              if (isOwn) _menu(context, cubit, block),
-            ],
-          ),
-          if (block.answer != null)
-            Padding(
-              key: Key('meta_answer_${block.id}'),
-              padding: const EdgeInsets.only(left: 18, top: 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(Icons.subdirectory_arrow_right_rounded, size: 18, color: _answerColor),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      block.answer!,
-                      style: const TextStyle(color: Colors.white, fontSize: 13.5),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          MetaBlockBody(block, trailing: isOwn ? _menu(context, cubit, block) : null),
           if (block.linkedEntityId != null)
             const Padding(
               padding: EdgeInsets.only(left: 18, top: 6),
@@ -455,7 +420,7 @@ class _MetaEntityViewState extends State<MetaEntityView> {
     final highlighted = _isHighlighted(task.id);
     return Padding(
       key: highlighted ? _highlightKey : null,
-      padding: EdgeInsets.only(left: 24.0 * depth.clamp(0, 5)),
+      padding: EdgeInsets.only(left: MetaTaskText.indentOf(depth)),
       child: CheckboxListTile(
         key: Key('task_${task.id}'),
         value: task.isDone,
@@ -465,13 +430,7 @@ class _MetaEntityViewState extends State<MetaEntityView> {
           borderRadius: BorderRadius.circular(12),
           side: highlighted ? BorderSide(color: color, width: 2) : BorderSide.none,
         ),
-        title: Text(
-          task.title,
-          style: TextStyle(
-            color: task.isDone ? Colors.white38 : Colors.white,
-            decoration: task.isDone ? TextDecoration.lineThrough : null,
-          ),
-        ),
+        title: MetaTaskText(task),
         subtitle: isOwn
             ? null
             : Padding(

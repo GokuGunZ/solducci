@@ -17,6 +17,10 @@ abstract interface class SeedCaptureHost {
 
   SeedFlowWriter writerFor(LifeEntity root);
 
+  /// Keeps for the next opening a text left unsent in the flow. False when
+  /// another one is kept already.
+  bool keepUnsent(CaptureDraft draft);
+
   /// What to tell the user about the last failed [capture].
   String get failureMessage;
 }
@@ -55,7 +59,7 @@ class SeedCaptureFlow extends StatefulWidget {
   final VoidCallback? onSavedAfterClose;
 
   /// Opens an entity created from the bar. Defaults to the app's own route.
-  final ValueChanged<LifeEntity>? onOpenEntity;
+  final OpenEntityCallback? onOpenEntity;
 
   final SeedCaptureHost? host;
 
@@ -144,7 +148,7 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
   // When non-null, transitions smoothly inside the exact same overlay to ChainedCaptureOverlay
   LifeEntity? _submittedRootSeed;
   List<SeedMention> _submittedMentions = const [];
-  List<SeedMention> _failedMentions = const [];
+  SeedCaptureResult? _captured;
 
   @override
   void initState() {
@@ -204,7 +208,7 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
         _isCapturing = false;
         _submittedRootSeed = seed;
         _submittedMentions = submission.mentions;
-        _failedMentions = result.failedMentions;
+        _captured = result;
       });
       widget.onStored?.call();
     } else {
@@ -234,8 +238,9 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
               initialMentions: _submittedMentions,
               collections: widget.collections,
               taskStore: widget.taskGateway,
-              failedMentions: _failedMentions,
+              captured: _captured,
               onOpenEntity: widget.onOpenEntity,
+              keepUnsent: widget.host?.keepUnsent,
               writerFor: widget.host?.writerFor,
               mentionStatus: widget.mentionStatus,
               composerInset: widget.composerInset,

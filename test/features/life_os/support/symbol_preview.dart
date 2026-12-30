@@ -10,12 +10,14 @@ import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
+import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
 import 'package:solducci/features/life_os/external_capture/capture_controller.dart';
 import 'package:solducci/features/life_os/external_capture/capture_session.dart';
 import 'package:solducci/features/life_os/external_capture/capture_store.dart';
 import 'package:solducci/features/life_os/external_capture/fixed_infinity.dart';
 import 'package:solducci/features/life_os/presentation/views/entity_vitrine_view.dart';
 import 'package:solducci/features/life_os/presentation/widgets/capture_symbol_bar.dart';
+import 'package:solducci/features/life_os/presentation/widgets/chained_capture_overlay.dart';
 import 'package:solducci/features/life_os/presentation/widgets/dynamic_capture_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/keyboard_dock.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_guide.dart';
@@ -59,6 +61,14 @@ class _NoOverlays implements UserEntityOverlayRepository {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Tasks implements CapturedTaskStore {
+  final Map<String, List<EntityTaskItem>> byEntity = {};
+
+  @override
+  Future<void> storeTasks(String entityId, List<EntityTaskItem> tasks) async =>
+      byEntity.putIfAbsent(entityId, () => []).addAll(tasks);
 }
 
 /// Draws the symbols without a phone. Not a test: run it by hand, with
@@ -238,6 +248,80 @@ void main() {
       selection: TextSelection.collapsed(offset: 1),
     );
     await save(tester, 'vetrina_blocco');
+  });
+
+  testWidgets('flow after a capture', (tester) async {
+    final entities = InMemoryEntities();
+    final relations = InMemoryRelations();
+    final tasks = _Tasks();
+    final service = SeedCaptureService(
+      entityRepository: entities,
+      relationRepository: relations,
+      taskGateway: tasks,
+    );
+    final result = await service.capture(const SeedDraft(
+      seedId: '00000000-0000-4000-8000-000000000001',
+      userId: 'u',
+      title: '!progetto ~esecuzione %40 <Viaggi\n'
+          'Viaggio in Grecia #Importante #estate ^2027-06-15\n'
+          'Meglio il traghetto dell\'aereo\n'
+          '?Quando partiamo\n'
+          '?Quanto costa\n  Circa 800 euro\n'
+          '=Andiamo in due\n'
+          '"Guida Routard\n'
+          '[ ] Prenotare ^2027-02-01\n  [x] Scegliere la cabina\n  [ ] Pagare\n'
+          'Tappe\n  Atene',
+    ));
+    Future<void> scene(
+      String name,
+      Size size, {
+      required SeedCaptureResult result,
+      List<String> thoughts = const [],
+    }) async {
+      await show(
+        tester,
+        size,
+        Scaffold(
+          body: ChainedCaptureOverlay(
+            key: ValueKey(name),
+            initialSeed: result.seed!,
+            captured: result,
+            entityRepository: entities,
+            relationRepository: relations,
+            taskStore: tasks,
+            collections: const [],
+            onDismiss: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      Future<void> think(String text) async {
+        tester.widget<TextField>(find.byType(TextField)).controller!.text = text;
+        await tester.pumpAndSettle();
+        await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
+        await tester.pumpAndSettle();
+      }
+
+      for (final text in thoughts) {
+        await think(text);
+      }
+      await save(tester, name);
+    }
+
+    const suffix = String.fromEnvironment('SUFFIX', defaultValue: '_dopo');
+    // The outer screen of a closed phone
+    await scene('flusso_telefono_chiuso$suffix', const Size(412, 400), result: result);
+    await scene('flusso_nuovo$suffix', const Size(412, 1000), result: result);
+    await scene('flusso$suffix', const Size(412, 1500), result: result, thoughts: const [
+      '!idea Noleggiare uno scooter #Alta\n?Serve la patente\n[ ] Chiedere il prezzo ^2027-03-01',
+      '?Chi guarda il gatto\n[ ] Fare la valigia',
+    ]);
+    final added = await service.capture(const SeedDraft(
+      seedId: '00000000-0000-4000-8000-000000000002',
+      userId: 'u',
+      title: '@"Viaggio in Grecia"\n?Che tempo fa a giugno\n[ ] Comprare la crema solare',
+    ));
+    await scene('flusso_aggiunta$suffix', const Size(412, 560), result: added);
   });
 
   testWidgets('guide', (tester) async {

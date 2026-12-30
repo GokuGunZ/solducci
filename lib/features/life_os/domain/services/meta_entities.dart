@@ -22,6 +22,9 @@ enum MetaEntityKind {
       };
 }
 
+/// One item of a MetaEntità: where a question or a task of an entity is shown.
+typedef MetaEntityItem = ({MetaEntityKind kind, String id});
+
 /// A task of the task module that belongs to an entity.
 class EntityTaskItem extends Equatable {
   final String id;
@@ -84,15 +87,18 @@ abstract interface class CapturedTaskStore {
   Future<void> storeTasks(String entityId, List<EntityTaskItem> tasks);
 }
 
-/// Reads and writes the tasks of an entity. Tasks live in the task module and
-/// belong to the entity's document (`tasks.document_id` = entity id).
-abstract class EntityTaskGateway implements CapturedTaskStore {
-  /// Every task of [entityId], sub-tasks included (see [EntityTaskItem.parentId]).
-  Future<List<EntityTaskItem>> tasksFor(String entityId);
-
+/// Reads the tasks of entities.
+abstract interface class EntityTaskReader {
   /// Every task, sub-tasks included, of [entityIds], by entity. Throws when
   /// they cannot be read.
   Future<Map<String, List<EntityTaskItem>>> tasksForAll(List<String> entityIds);
+}
+
+/// Reads and writes the tasks of an entity. Tasks live in the task module and
+/// belong to the entity's document (`tasks.document_id` = entity id).
+abstract class EntityTaskGateway implements CapturedTaskStore, EntityTaskReader {
+  /// Every task of [entityId], sub-tasks included (see [EntityTaskItem.parentId]).
+  Future<List<EntityTaskItem>> tasksFor(String entityId);
   Future<EntityTaskItem> create(
     String entityId,
     String title, {

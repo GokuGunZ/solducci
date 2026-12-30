@@ -323,9 +323,9 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     await _bridge.openApp();
   }
 
-  Future<void> openEntity(LifeEntity entity) async {
+  Future<void> openEntity(LifeEntity entity, {MetaEntityItem? item}) async {
     await _flushDraft();
-    await _bridge.openEntity(entity.id);
+    await _bridge.openEntity(entity.id, item: item);
   }
 
   /// Changes destination. Links are dropped, with a notice: they belong to the old one.
@@ -457,6 +457,14 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
   void draftChanged(CaptureDraft changed) {
     // The bar of the seeds knows nothing of what other kinds keep aside
     _keep(changed.copyWith(entity: draft.entity));
+  }
+
+  @override
+  bool keepUnsent(CaptureDraft unsent) {
+    if (!draft.isEmpty) return false;
+    draft = CaptureDraft(text: unsent.text, mentions: unsent.mentions, groupId: groupId);
+    unawaited(_flushDraft());
+    return true;
   }
 
   void _keep(CaptureDraft changed) {

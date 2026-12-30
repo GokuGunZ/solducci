@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:solducci/features/life_os/presentation/widgets/life_os_symbol.dart';
+import 'package:solducci/features/life_os/presentation/widgets/meta_item.dart';
 import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
@@ -1411,8 +1411,7 @@ class _PropertyItemRowState extends State<_PropertyItemRow> {
   @override
   Widget build(BuildContext context) {
     // As it would be written in a capture
-    final symbol =
-        widget.property.type == PropertyType.date ? LifeOsSymbol.date : LifeOsSymbol.property;
+    final symbol = symbolOfProperty(widget.property);
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),

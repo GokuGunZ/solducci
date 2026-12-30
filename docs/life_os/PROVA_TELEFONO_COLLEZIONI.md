@@ -123,3 +123,16 @@ Usare un progetto di prova, "Prova campi", e cancellarlo alla fine. In ogni camp
 - [ ] Bolla, "Riprendi da qui": un segno con `[ ] Un task` a capo. Il segno resta, il task va sul progetto.
 - [ ] Widget in home: scrivendo un simbolo si apre la barra completa.
 - [ ] A telefono chiuso: con la tastiera aperta, nella vetrina e nella finestra della risposta si vedono sempre campo e pulsante per salvare.
+
+## Ottava prova, dopo la cattura: contenuti e "Apri" (8 min)
+Come deve apparire: `images/flusso_nuovo_dopo.png`, `images/flusso_dopo.png`, `images/flusso_aggiunta_dopo.png` e `images/flusso_telefono_chiuso_dopo.png`. Prima era `images/flusso_prima.png`. Usare un seme di prova e cancellarlo alla fine.
+- [ ] Dal Centro: `!progetto Prova flusso #Alta ^ven`, a capo `?Una domanda`, a capo e rientrato `La risposta`, a capo `=Una decisione`, a capo `[ ] Un task ^ven`, a capo e rientrato `[x] Fatto`. Sotto il titolo ci sono natura, priorità, scadenza, domanda con la risposta, decisione e task, con i colori della vetrina.
+- [ ] Aggiungere un pensiero con una domanda e un task sotto: si vedono nel pensiero. Poi solo `?Altra domanda`: compare sul seme.
+- [ ] Toccare una domanda e poi un task: si apre il loro elenco, con la voce evidenziata.
+- [ ] Trascinare un pensiero e modificarne il testo: come prima.
+- [ ] "Apri" dal Centro, dal widget in home, dalla barra fissa e dalla **bolla sopra un'altra app**: si apre la pagina del seme. Dalla bolla provarlo con Solducci già aperta e con Solducci chiusa, e provare anche a toccare una domanda.
+- [ ] `@"Prova flusso"`, a capo `?Ancora una`: "Apri" porta su Prova flusso.
+- [ ] Scrivere un pensiero senza inviarlo e premere "Apri". Dal Centro: tornando indietro il testo è ancora lì. Dalla barra fissa e dalla bolla: il testo è nella barra, con la chip "Prova flusso".
+- [ ] Modalità aereo dopo aver salvato il seme: aggiungere un pensiero e premere "Apri". Dice che non è tutto salvato. Tornata la rete, "Riprova" salva e apre.
+- [ ] A telefono chiuso, con molte voci: "Apri", "Fatto" e il campo restano sempre visibili; "Mostra tutto" apre il resto.
+- [ ] Bolla, task e link: "Apri" ha lo stesso aspetto.

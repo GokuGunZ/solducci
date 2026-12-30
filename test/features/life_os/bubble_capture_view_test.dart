@@ -311,7 +311,7 @@ void main() {
     await tester.tap(find.text('Vecchio').hitTestable());
     await tester.pumpAndSettle();
     expect(find.text('Flusso · Progetto'), findsOneWidget);
-    expect(find.text('PROGETTO'), findsOneWidget);
+    expect(find.text('Progetto', findRichText: true), findsOneWidget);
     expect(find.text('Già dentro'), findsOneWidget, reason: 'what it already holds');
 
     await tester.enterText(find.byType(TextField).last, 'Dettaglio');

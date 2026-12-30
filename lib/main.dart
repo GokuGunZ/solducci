@@ -301,10 +301,10 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
   /// Something to open, asked from the capture window while the app was closed.
   Future<void> _handleInitialEntity() async {
     try {
-      final entityId = await platform.invokeMethod<String>('getInitialEntity');
-      final route = entityId == null
+      final entity = await platform.invokeMethod<Object>('getInitialEntity');
+      final route = entity == null
           ? capturedRouteOf(await platform.invokeMethod<Object>('getInitialCaptured'))
-          : '/life_os/entity/$entityId';
+          : entityRouteOf(entity);
       if (route == null) return;
       // Lets the first route settle, as for files
       await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -354,7 +354,8 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
       final String filePath = call.arguments;
       if (mounted) AppRouter.router.push('/markdown-viewer', extra: filePath);
     } else if (call.method == 'openEntity') {
-      _openWhenSignedIn('/life_os/entity/${call.arguments}');
+      final route = entityRouteOf(call.arguments);
+      if (route != null) _openWhenSignedIn(route);
     } else if (call.method == 'openCaptured') {
       final route = capturedRouteOf(call.arguments);
       if (route != null) _openWhenSignedIn(route);
@@ -383,7 +384,8 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
         currentPath: () => AppRouter.router.routerDelegate.currentConfiguration.uri.path,
         controller: FixedInfinity.controller,
         bridge: FixedInfinity.bridge,
-        openEntity: (id) => AppRouter.router.push('/life_os/entity/$id'),
+        openEntity: (id) => AppRouter.router.push(entityRoute(id)),
+        openItem: (id, item) => AppRouter.router.push(entityRoute(id, item)),
         openList: (kind, id) {
           final route = capturedRoute(kind, id);
           if (route != null) AppRouter.router.push(route);

@@ -381,6 +381,7 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
           await ChainedCaptureOverlay.showModal(
             context,
             initialSeed: createdSeed,
+            captured: result,
             availableEntities: availableEntities,
             collections: currentContext?.isView == true && targetGroupId != null
                 ? null

@@ -226,6 +226,15 @@ class SeedCaptureResult extends Equatable {
   /// Collections that did not exist and were created for `<Name`.
   final List<LifeEntity> createdCollections;
 
+  /// The tasks stored now, by the entity they are in.
+  final Map<String, List<EntityTaskItem>> tasks;
+
+  /// The collection each entity was put in now, by the entity's id.
+  final Map<String, LifeEntity> collectionOf;
+
+  /// The blocks this capture wrote in [appendedTo], among those it had.
+  final Set<String> addedBlockIds;
+
   /// Part of the text (tasks, children, the collection...) is not stored. The
   /// same text must be kept and sent again with the same [SeedDraft.seedId]:
   /// only what is missing is added.
@@ -244,6 +253,9 @@ class SeedCaptureResult extends Equatable {
     this.appendedTo,
     this.unresolvedNames = const [],
     this.createdCollections = const [],
+    this.tasks = const {},
+    this.collectionOf = const {},
+    this.addedBlockIds = const {},
     this.isIncomplete = false,
   });
 
@@ -269,6 +281,9 @@ class SeedCaptureResult extends Equatable {
         appendedTo,
         unresolvedNames,
         createdCollections,
+        tasks,
+        collectionOf,
+        addedBlockIds,
         isIncomplete,
       ];
 }
@@ -446,6 +461,9 @@ class SeedCaptureService {
     final createdCollections = <LifeEntity>[];
     final created = <LifeEntity>[];
     final parentOf = <String, String>{};
+    final storedTasks = <String, List<EntityTaskItem>>{};
+    final collectionOf = <String, LifeEntity>{};
+    final addedBlockIds = <String>{};
     LifeEntity? first;
     final updatedParents = <LifeEntity>[];
     final failedMentions = <SeedMention>[];
@@ -545,7 +563,8 @@ class SeedCaptureService {
                   PlannedBlock(BlockKind.text, '@${l.name}'),
           ];
           final blocks =
-              _blocksFor(draft, [...plan.items, ...lost], path, ownerEntity.blocks, now);
+              _blocksFor(draft, [...plan.items, ...lost], path, ownerEntity.blocks, now,
+                  written: addedBlockIds);
           var updated = plan
               .applyTo(ownerEntity, templates: await _homeTemplates(ownerEntity, reading))
               .copyWith(blocks: blocks);
@@ -577,7 +596,11 @@ class SeedCaptureService {
                 entityRepository: _entities,
                 relationRepository: relations,
               ).addMember(member: target, collection: collection, userId: draft.userId);
-              if (!member.success) unresolved.add(collection.title);
+              if (member.success) {
+                collectionOf[target.id] = collection;
+              } else {
+                unresolved.add(collection.title);
+              }
             }
           }
         } else {
@@ -634,6 +657,7 @@ class SeedCaptureService {
             await _link(target, collection.id, RelationType.memberOf,
                 metadata: const {'home': true}, verifyFirst: isRetry);
           }
+          if (collection != null) collectionOf[target.id] = collection;
         }
 
         // `@~Name`, `@!Name` and `@Name` written inside the text.
@@ -656,7 +680,8 @@ class SeedCaptureService {
           );
         }
 
-        final ok = await _storeItems(draft, target, plan.items, path, now, created, parentOf);
+        final ok = await _storeItems(
+            draft, target, plan.items, path, now, created, parentOf, storedTasks);
         if (!ok) {
           problems = true;
         } else if (change != null && edit!.isGone) {
@@ -689,6 +714,9 @@ class SeedCaptureService {
       appendedTo: appendedTo,
       unresolvedNames: unresolved.toList(),
       createdCollections: createdCollections,
+      tasks: storedTasks,
+      collectionOf: collectionOf,
+      addedBlockIds: addedBlockIds,
       isIncomplete: problems,
     );
   }
@@ -780,18 +808,21 @@ class SeedCaptureService {
 
   /// [existing] blocks followed by the planned blocks not stored yet (and,
   /// without a task gateway, the tasks as text). One stored by an earlier
-  /// attempt with other words takes those confirmed now.
+  /// attempt with other words takes those confirmed now. The ids of the planned
+  /// ones go in [written].
   List<EntityBlock> _blocksFor(
     SeedDraft draft,
     List<PlannedItem> items,
     String path,
     List<EntityBlock> existing,
-    DateTime now,
-  ) {
+    DateTime now, {
+    Set<String>? written,
+  }) {
     final blocks = [...existing];
     var k = 0;
     void add(String content, {BlockKind kind = BlockKind.text, BlockStatus? status, String? answer}) {
       final id = _idFor(draft, '$path/b${k++}');
+      written?.add(id);
       final block = EntityBlock(
         id: id,
         content: content,
@@ -875,6 +906,7 @@ class SeedCaptureService {
     DateTime now,
     List<LifeEntity> created,
     Map<String, String> parentOf,
+    Map<String, List<EntityTaskItem>> storedTasks,
   ) async {
     var ok = true;
     var c = 0;
@@ -882,7 +914,10 @@ class SeedCaptureService {
     if (store != null) {
       final tasks = _tasksOf(draft, items, path);
       try {
-        if (tasks.isNotEmpty) await store.storeTasks(owner.id, tasks);
+        if (tasks.isNotEmpty) {
+          await store.storeTasks(owner.id, tasks);
+          storedTasks.putIfAbsent(owner.id, () => []).addAll(tasks);
+        }
       } catch (e, stackTrace) {
         AppLogger.error('Capture tasks not stored', e, stackTrace);
         ok = false;
@@ -914,7 +949,8 @@ class SeedCaptureService {
             created.add(child);
             parentOf[child.id] = owner.id;
             await _link(child, owner.id, RelationType.partOf, verifyFirst: true);
-            if (!await _storeItems(draft, child, item.items, childPath, now, created, parentOf)) {
+            if (!await _storeItems(
+                draft, child, item.items, childPath, now, created, parentOf, storedTasks)) {
               ok = false;
             }
         }

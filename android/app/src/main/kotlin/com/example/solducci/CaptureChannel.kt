@@ -59,7 +59,16 @@ class CaptureChannel(context: Context, messenger: BinaryMessenger, private val i
             "close" -> CaptureEngineHost.close()
             "openApp" -> CaptureEngineHost.leaveTo(MainActivity.openIntent(context))
             "openEntity" ->
-                CaptureEngineHost.leaveTo(MainActivity.openIntent(context, call.arguments as? String))
+                // An id, or a map with one of the entity's items too
+                CaptureEngineHost.leaveTo((call.arguments as? Map<*, *>).let {
+                    if (it == null) MainActivity.openIntent(context, call.arguments as? String)
+                    else MainActivity.openIntent(
+                        context,
+                        it["id"] as? String,
+                        it["item_kind"] as? String,
+                        it["item_id"] as? String,
+                    )
+                })
             "openCaptured" -> MainActivity.openCapturedIntent(
                 context,
                 call.argument<String>("kind"),

@@ -32,33 +32,9 @@ class TaskServiceEntityTasks implements EntityTaskGateway {
     return out;
   }
 
-  /// Read straight from the table: the task module has no query over many
-  /// documents. In chunks, to keep the request short, and in pages, because
-  /// the server cuts long answers.
   @override
-  Future<Map<String, List<EntityTaskItem>>> tasksForAll(List<String> entityIds) async {
-    const idsPerRequest = 100;
-    const pageSize = 500;
-    final out = <String, List<EntityTaskItem>>{};
-    for (var i = 0; i < entityIds.length; i += idsPerRequest) {
-      final ids = entityIds.skip(i).take(idsPerRequest).toList();
-      for (var from = 0;; from += pageSize) {
-        final rows = await Supabase.instance.client
-            .from('tasks')
-            .select()
-            .inFilter('document_id', ids)
-            .order('position')
-            .order('id')
-            .range(from, from + pageSize - 1);
-        for (final row in rows) {
-          final task = Task.fromMap(row);
-          out.putIfAbsent(task.documentId, () => []).add(_item(task));
-        }
-        if (rows.length < pageSize) break;
-      }
-    }
-    return out;
-  }
+  Future<Map<String, List<EntityTaskItem>>> tasksForAll(List<String> entityIds) =>
+      SupabaseCapturedTasks(Supabase.instance.client).tasksForAll(entityIds);
 
   @override
   Future<EntityTaskItem> create(
@@ -92,11 +68,5 @@ class TaskServiceEntityTasks implements EntityTaskGateway {
   Future<void> setDone(String taskId, bool done) =>
       done ? _tasks.completeTask(taskId) : _tasks.uncompleteTask(taskId);
 
-  static EntityTaskItem _item(Task t) => EntityTaskItem(
-        id: t.id,
-        title: t.title,
-        isDone: t.isCompleted,
-        dueDate: t.dueDate,
-        parentId: t.parentTaskId,
-      );
+  static EntityTaskItem _item(Task t) => SupabaseCapturedTasks.itemOf(t);
 }

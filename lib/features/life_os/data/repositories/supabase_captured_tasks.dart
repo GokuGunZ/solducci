@@ -8,7 +8,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// All the tasks of an entity go in one request: they arrive together or not
 /// at all. Their ids are chosen by who captures, so trying again never repeats
 /// a task that had already arrived.
-class SupabaseCapturedTasks implements CapturedTaskStore {
+class SupabaseCapturedTasks implements CapturedTaskStore, EntityTaskReader {
   final SupabaseClient _client;
   const SupabaseCapturedTasks(this._client);
 
@@ -62,6 +62,42 @@ class SupabaseCapturedTasks implements CapturedTaskStore {
         'updated_at': DateTime.now().toIso8601String(),
       }).eq('id', row['id'] as String);
     }
+  }
+
+  static EntityTaskItem itemOf(Task t) => EntityTaskItem(
+        id: t.id,
+        title: t.title,
+        isDone: t.isCompleted,
+        dueDate: t.dueDate,
+        parentId: t.parentTaskId,
+      );
+
+  /// Read straight from the table: the task module has no query over many
+  /// documents. In chunks, to keep the request short, and in pages, because
+  /// the server cuts long answers.
+  @override
+  Future<Map<String, List<EntityTaskItem>>> tasksForAll(List<String> entityIds) async {
+    const idsPerRequest = 100;
+    const pageSize = 500;
+    final out = <String, List<EntityTaskItem>>{};
+    for (var i = 0; i < entityIds.length; i += idsPerRequest) {
+      final ids = entityIds.skip(i).take(idsPerRequest).toList();
+      for (var from = 0;; from += pageSize) {
+        final rows = await _client
+            .from('tasks')
+            .select()
+            .inFilter('document_id', ids)
+            .order('position')
+            .order('id')
+            .range(from, from + pageSize - 1);
+        for (final row in rows) {
+          final task = Task.fromMap(row);
+          out.putIfAbsent(task.documentId, () => []).add(itemOf(task));
+        }
+        if (rows.length < pageSize) break;
+      }
+    }
+    return out;
   }
 
   Future<void> _insert(List<Map<String, dynamic>> rows, Map<String, dynamic> stored) async {

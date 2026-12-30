@@ -16,6 +16,8 @@ import 'package:solducci/features/life_os/domain/services/collection_index.dart'
 import 'package:solducci/features/life_os/domain/services/collection_service.dart';
 import 'package:solducci/features/life_os/domain/services/hierarchy_index.dart';
 import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
+import 'package:solducci/features/life_os/external_capture/captured_route.dart';
+import 'package:solducci/features/life_os/presentation/widgets/meta_item.dart';
 import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
 import 'package:solducci/features/life_os/presentation/widgets/capture_symbol_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_action_dialogs.dart';
@@ -824,10 +826,7 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
       borderRadius: BorderRadius.circular(12),
       onTap: () async {
         await context.push(
-          Uri(
-            path: '/life_os/entity/${hit.owner.id}/meta/${kind.name}',
-            queryParameters: {'item': hit.id},
-          ).toString(),
+          entityRoute(hit.owner.id, (kind: kind, id: hit.id)),
           extra: hit.owner,
         );
         if (mounted) _loadEntities();
@@ -855,10 +854,7 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
                       TextSpan(text: hit.owner.title),
                       if (due != null) ...[
                         const TextSpan(text: ' · '),
-                        TextSpan(
-                          text: 'entro il ${due.day}/${due.month}/${due.year}',
-                          style: TextStyle(color: LifeOsSymbol.date.color),
-                        ),
+                        dueSpan(due),
                       ],
                     ]),
                     style: const TextStyle(color: Colors.white38, fontSize: 11.5),
