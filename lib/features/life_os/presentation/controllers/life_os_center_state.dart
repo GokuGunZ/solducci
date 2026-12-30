@@ -35,8 +35,9 @@ class LifeOsCenterState extends Equatable {
   final LifeOsCenterStatus status;
   final List<LifeEntity> seeds;
 
-  /// Active collections, for `<Name` and their schemas in the capture bar.
-  final List<LifeEntity> collections;
+  /// Collections not archived, for `<Name` and their schemas in the capture
+  /// bar. Null until they have been read.
+  final List<LifeEntity>? collections;
   final List<LifeEntity> activeEntities;
   final List<LifeEntity> favoriteEntities;
   final List<RecentSeedGroup> recentSeedGroups;
@@ -58,7 +59,7 @@ class LifeOsCenterState extends Equatable {
   const LifeOsCenterState({
     this.status = LifeOsCenterStatus.initial,
     this.seeds = const [],
-    this.collections = const [],
+    this.collections,
     this.activeEntities = const [],
     this.favoriteEntities = const [],
     this.recentSeedGroups = const [],

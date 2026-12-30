@@ -268,7 +268,7 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
       emit(_withHierarchy(
         state.copyWith(
           status: LifeOsCenterStatus.success,
-          collections: all.where((e) => e.isCollection && e.isActive).toList(),
+          collections: all.where((e) => e.isCollection && !e.isArchived).toList(),
         ),
         hierarchy,
         seeds,
@@ -342,6 +342,18 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
       taskGateway: _taskGateway,
     ).capture(draft, isRetry: isRetry);
     if (isClosed) return result;
+
+    // The text stays in the bar, to be sent again with the same identity.
+    if (result.isIncomplete) {
+      _lastFailedDraft = draft;
+      emit(state.copyWith(
+        isCapturing: false,
+        captureError: () => SeedCaptureResult.incompleteMessage,
+        lastFailedCaptureTitle: () => draft.title,
+      ));
+      await loadEntities();
+      return result;
+    }
 
     // Several seeds, children or an addition to an existing entity: the
     // lists are simpler to read again than to patch.
@@ -549,6 +561,6 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
     final draft = _lastFailedDraft;
     if (draft == null) return false;
     final result = await _capture(draft, isRetry: true);
-    return result.seed != null;
+    return result.isDone;
   }
 }

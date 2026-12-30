@@ -15,6 +15,7 @@ import 'package:solducci/features/life_os/domain/capture_kinds/recipes/note_reci
 import 'package:solducci/features/life_os/domain/capture_kinds/task_choices.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
 import 'package:solducci/features/life_os/domain/services/seed_flow_writer.dart';
 import 'package:solducci/features/life_os/external_capture/capture_bridge.dart';
@@ -65,9 +66,13 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
 
   /// Creates what is not a seed. Without it only seeds can be captured.
   final EntityCaptureGateway? gateway;
+
+  /// Stores the `[ ]` lines of a seed as tasks. Without it they stay text.
+  final CapturedTaskStore? taskStore;
   late final SeedCaptureService _service = SeedCaptureService(
     entityRepository: entityRepository,
     relationRepository: relationRepository,
+    taskGateway: taskStore,
   );
 
   CapturePhase phase = CapturePhase.hidden;
@@ -86,6 +91,11 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
 
   List<LifeEntity> entities = const [];
   LoadStatus entitiesStatus = LoadStatus.loading;
+  List<LifeEntity> _collections = const [];
+
+  /// The collections of this destination, null while they are not known.
+  List<LifeEntity>? get collections =>
+      entitiesStatus == LoadStatus.ready ? _collections : null;
   List<CaptureDestination> destinations = const [];
 
   /// The focuses chosen for the week, from every destination.
@@ -137,6 +147,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     required this.relationRepository,
     this.week,
     this.gateway,
+    this.taskStore,
     CaptureBridge bridge = const CaptureBridge(),
   })  : _session = session,
         _store = store,
@@ -450,6 +461,21 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
       final result = await _service.capture(seed, isRetry: isRetry);
       final stored = result.seed;
       if (stored == null) return result;
+      if (seed.groupId == groupId && result.createdCollections.isNotEmpty) {
+        final known = {for (final c in _collections) c.id};
+        final added = result.createdCollections.where((c) => !known.contains(c.id));
+        entities = [...entities, ...added];
+        _collections = [..._collections, ...added];
+      }
+      if (result.isIncomplete) {
+        // The draft stays, on the device too: sent again it adds what is missing
+        unawaited(_bridge.seedsChanged());
+        if (draft.seedId == seed.seedId && bar != barId && phase == CapturePhase.ready) {
+          notice = SeedCaptureResult.incompleteMessage;
+          _restartBar(draft);
+        }
+        return result;
+      }
 
       if (result.failedMentions.isNotEmpty) {
         writerFor(stored).reportFailedLinks(result.failedMentions);
@@ -1164,6 +1190,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
           await entityRepository.getEntities(groupId: group, isPersonal: group == null);
       if (group != groupId || phase != CapturePhase.ready) return;
       entities = loaded.where((e) => e.isActive).toList();
+      _collections = loaded.where((e) => e.isCollection && !e.isArchived).toList();
       entitiesStatus = LoadStatus.ready;
     } catch (_) {
       if (group != groupId) return;

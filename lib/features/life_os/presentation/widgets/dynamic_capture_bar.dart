@@ -2,7 +2,12 @@ import 'package:solducci/features/life_os/presentation/widgets/capture_symbol_ba
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:solducci/core/di/service_locator.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_reader.dart';
+import 'package:solducci/features/life_os/domain/capture/collection_match.dart';
+import 'package:solducci/features/life_os/domain/capture/tag_resolver.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
+import 'package:solducci/features/life_os/domain/services/collection_service.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_mention_picker.dart';
 import 'package:solducci/features/life_os/presentation/widgets/keyboard_dock.dart';
@@ -97,8 +102,9 @@ class DynamicCaptureBar extends StatefulWidget {
   /// text will create.
   final bool showSyntaxHelp;
 
-  /// Collections whose schema is offered after `<Name`.
-  final List<LifeEntity> collections;
+  /// The collections `<Name` can stand for. Null while they are not known:
+  /// then nothing is said of a name, new or not.
+  final List<LifeEntity>? collections;
 
   const DynamicCaptureBar({
     super.key,
@@ -128,7 +134,7 @@ class DynamicCaptureBar extends StatefulWidget {
     this.minHeight = 0,
     this.suggestionsBelow = false,
     this.showSyntaxHelp = true,
-    this.collections = const [],
+    this.collections,
   });
 
   @override
@@ -163,6 +169,14 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
 
   /// `~` for `@~Name` (simple link), `!` for `@!Name` (blocker), else null.
   String? _mentionModifier;
+
+  /// What each collection is part of, asked only to tell apart those of the
+  /// same name.
+  final Map<String, Set<String>> _collectionOwners = {};
+  Future<void>? _readingOwners;
+
+  /// The user tried to send without saying which collection.
+  bool _mustChoose = false;
 
   // Animation controller for the slide-in "Raccogli seme " label
   late final AnimationController _labelAnimController;
@@ -333,6 +347,118 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
     _reportDraft();
   }
 
+  /// What the `<Name` of the text stands for and the entity a new one goes in.
+  /// [same] are those still to be told apart by their owner.
+  ({CollectionMatch? match, LifeEntity? owner, List<LifeEntity> same}) _readCollection() {
+    const nothing = (match: null, owner: null, same: <LifeEntity>[]);
+    final collections = widget.collections;
+    if (collections == null || _mentions.any((m) => m.isHomeCollection)) return nothing;
+    final text = _controller.text;
+    final reading = CaptureReader.read(text);
+    final ref = reading.collections.firstOrNull;
+    if (ref == null) return nothing;
+
+    // One may be in both
+    final all = {
+      for (final e in [...widget.availableEntities, ...collections]) e.id: e,
+    }.values;
+    LifeEntity? named(String name) {
+      final key = TagResolver.normalize(name);
+      final found = all.where((e) => TagResolver.normalize(e.title) == key).toList();
+      return found.length == 1 ? found.single : null;
+    }
+
+    final chip = SeedMention.ownerAmong(_mentions);
+    final typed = reading.owner?.name;
+    final owner = chip != null
+        ? all.where((e) => e.id == chip.entityId).firstOrNull
+        : (typed == null ? null : named(typed));
+    // Added to its owner, the capture goes in no collection
+    if ((chip != null || owner != null) &&
+        CaptureReader.readAll(text).every((r) => r.title == null)) {
+      return nothing;
+    }
+    final inside = ref.ownerName == null ? owner : named(ref.ownerName!);
+    final explicit = CollectionMatch.isExplicit(reading, ref);
+    final same = CollectionMatch.named(ref.name, collections);
+    if (CollectionMatch.needsOwners(same, ownerId: inside?.id, explicit: explicit)) {
+      final unknown = same.where((c) => !_collectionOwners.containsKey(c.id)).toList();
+      if (unknown.isNotEmpty) return (match: null, owner: inside, same: unknown);
+    }
+    return (
+      match: CollectionMatch.of(
+        ref.name,
+        collections,
+        ownerId: inside?.id,
+        explicit: explicit,
+        ownersOf: _collectionOwners,
+      ),
+      owner: inside,
+      same: const [],
+    );
+  }
+
+  Future<void> _readOwners(List<LifeEntity> collections) => _readingOwners ??= () async {
+        var owners = <String, Set<String>>{};
+        try {
+          final relations = widget.relationRepository ??
+              (getIt.isRegistered<EntityRelationRepository>()
+                  ? getIt<EntityRelationRepository>()
+                  : null);
+          if (relations != null) {
+            owners = await CollectionService.ownersOf(relations, collections);
+          }
+        } catch (_) {
+          // They can still be chosen, without saying where they are
+        }
+        _readingOwners = null;
+        if (!mounted) return;
+        setState(() {
+          for (final c in collections) {
+            _collectionOwners[c.id] = owners[c.id] ?? const {};
+          }
+        });
+      }();
+
+  String? _ownerNameOf(LifeEntity collection) {
+    final owners = _collectionOwners[collection.id];
+    return [...widget.availableEntities, ...?widget.collections]
+        .where((e) => owners?.contains(e.id) ?? false)
+        .firstOrNull
+        ?.title;
+  }
+
+  /// The collection becomes a chip like those of `@`, so that it stays that one.
+  void _chooseCollection(LifeEntity collection) {
+    HapticFeedback.lightImpact();
+    setState(() {
+      _mustChoose = false;
+      _mentions
+        ..removeWhere((m) => m.isHomeCollection)
+        ..add(SeedMention(
+          entityId: collection.id,
+          entityTitle: collection.title,
+          role: collection.semanticRole,
+          relationType: RelationType.memberOf,
+          isLeadingTag: true,
+        ));
+    });
+    _removeCollection();
+    _reportDraft();
+  }
+
+  void _removeCollection() {
+    final ref = CaptureReader.read(_controller.text).collections.firstOrNull;
+    if (ref != null) _controller.value = CaptureSymbols.withoutCollection(_controller.value, ref);
+  }
+
+  void _removeMention(int index) {
+    HapticFeedback.selectionClick();
+    setState(() => _mentions.removeAt(index));
+    _forgetDiscardedSeed();
+    _reportDraft();
+  }
+
   void _openMentionSwitcher(int index) async {
     HapticFeedback.selectionClick();
     final current = _mentions[index];
@@ -378,6 +504,19 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
 
     HapticFeedback.mediumImpact();
 
+    var collection = _readCollection();
+    if (collection.same.isNotEmpty) {
+      setState(() => _isSubmitting = true);
+      await _readOwners(collection.same);
+      if (!mounted) return;
+      setState(() => _isSubmitting = false);
+      collection = _readCollection();
+    }
+    if (collection.match?.kind == CollectionMatchKind.ambiguous) {
+      setState(() => _mustChoose = true);
+      return;
+    }
+
     final capturedText = text.isNotEmpty ? text : (_mentions.isNotEmpty ? 'Seme collegato a ${_mentions.map((m) => m.entityTitle).join(', ')}' : '');
     final capturedMentions = List<SeedMention>.from(_mentions);
 
@@ -404,9 +543,13 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
       widget.onCapture!(capturedText);
     }
 
+    // The next text is another seed
+    _unsavedSeedId = null;
     _controller.clear();
     setState(() {
       _mentions.clear();
+      _collectionOwners.clear();
+      _mustChoose = false;
       _isMultiline = false;
       _showMentionPicker = false;
     });
@@ -520,10 +663,14 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
               if (!_focusNode.hasFocus && _controller.text.trim().isEmpty) {
                 return const SizedBox.shrink();
               }
-              final owner = _mentions
-                  .where((m) => m.relationType == RelationType.partOf)
-                  .firstOrNull
-                  ?.entityTitle;
+              final owner = SeedMention.ownerAmong(_mentions)?.entityTitle;
+              final collection = _readCollection();
+              if (collection.same.isNotEmpty && _readingOwners == null) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  if (mounted) _readOwners(collection.same);
+                });
+              }
+              final home = _mentions.where((m) => m.isHomeCollection).firstOrNull;
               return Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -534,7 +681,16 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
                     onEscape: _isBusy
                         ? (_) {}
                         : (offset) => _controller.value = CaptureSymbols.escape(_controller.value, offset),
-                    collections: widget.collections,
+                    collections: widget.collections ?? const [],
+                    match: collection.match,
+                    matchOwner: collection.owner?.title,
+                    chosenCollection: home == null
+                        ? null
+                        : widget.collections?.where((c) => c.id == home.entityId).firstOrNull,
+                    ownerNameOf: _ownerNameOf,
+                    onChooseCollection: _isBusy ? null : _chooseCollection,
+                    onRemoveCollection: _isBusy ? null : _removeCollection,
+                    mustChoose: _mustChoose,
                     onAddLines: _isBusy
                         ? null
                         : (lines) {
@@ -711,6 +867,15 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
   }
 
   Widget _buildMentionChip(SeedMention mention, int index) {
+    if (mention.isHomeCollection) {
+      return SymbolChip(
+        key: const Key('capture_chosen_collection'),
+        symbol: LifeOsSymbol.collection,
+        text: ' ${mention.entityTitle}',
+        trailing: const Icon(Icons.close_rounded, size: 12, color: Colors.white54),
+        onTap: _isBusy ? null : () => _removeMention(index),
+      );
+    }
     final isChild = mention.relationType == RelationType.partOf;
     return SymbolChip(
       symbol: LifeOsSymbol.link,

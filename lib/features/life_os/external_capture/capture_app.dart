@@ -4,6 +4,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'package:solducci/core/config/supabase_config.dart';
 import 'package:solducci/features/life_os/data/capture_kinds/entity_capture_gateway.dart';
 import 'package:solducci/features/life_os/data/repositories/repositories.dart';
+import 'package:solducci/features/life_os/data/repositories/supabase_captured_tasks.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/external_capture/bubble_capture_view.dart';
 import 'package:solducci/features/life_os/external_capture/capture_bridge.dart';
@@ -34,6 +35,7 @@ Future<void> runCaptureApp() async {
     relationRepository: SupabaseEntityRelationRepository(supabase: client),
     week: SupabaseCaptureWeek(client),
     gateway: EntityCaptureGateway(client),
+    taskStore: SupabaseCapturedTasks(client),
   );
   runApp(CaptureApp(controller: controller));
   await controller.start();
@@ -96,6 +98,7 @@ class CaptureApp extends StatelessWidget {
       initialDraft: controller.draft,
       anchorTop: 120,
       availableEntities: controller.entities,
+      collections: controller.collections,
       mentionStatus: controller.mentionStatus,
       entityRepository: controller.entityRepository,
       relationRepository: controller.relationRepository,

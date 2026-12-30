@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/features/life_os/data/capture_kinds/entity_capture_gateway.dart';
+import 'package:solducci/features/life_os/data/repositories/task_service_entity_tasks.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/external_capture/bubble_capture_view.dart';
@@ -14,6 +15,7 @@ import 'package:solducci/features/life_os/external_capture/capture_session.dart'
 import 'package:solducci/features/life_os/external_capture/capture_store.dart';
 import 'package:solducci/features/life_os/external_capture/capture_week.dart';
 import 'package:solducci/features/life_os/external_capture/external_seed_changes.dart';
+import 'package:solducci/service/task_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Pages without the bar: before signing in there is nobody to capture for.
@@ -89,6 +91,7 @@ class FixedInfinity {
       relationRepository: getIt<EntityRelationRepository>(),
       week: SupabaseCaptureWeek(client),
       gateway: EntityCaptureGateway(client),
+      taskStore: TaskServiceEntityTasks(taskService: getIt<TaskService>()),
       bridge: bridge,
     );
   }

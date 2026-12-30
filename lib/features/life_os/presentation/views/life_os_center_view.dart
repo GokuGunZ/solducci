@@ -160,14 +160,14 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
                           seedId: submission.seedId,
                           isRetry: submission.isRetry,
                         );
-                        if (result.seed != null && mounted) {
+                        if (result.isDone && mounted) {
                           setState(() {
                             _activeChainRootSeed = result.seed;
                             _activeChainMentions = submission.mentions;
                             _activeChainFailedMentions = result.failedMentions;
                           });
                         }
-                        return result.seed != null;
+                        return result.isDone;
                       },
                     ),
                     const SizedBox(height: 24),

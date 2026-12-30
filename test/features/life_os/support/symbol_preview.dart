@@ -163,7 +163,7 @@ void main() {
     await tester.tap(find.byKey(const Key('fixed_infinity_field')));
     await tester.pumpAndSettle();
     tester.widget<TextField>(find.byType(TextField)).controller!.text =
-        '!progetto\nViaggio\n?Dove andiamo\n  In Grecia';
+        '<Viaggi\nGrecia\n[ ] Prenotare ^ven\n  [ ] Volo';
     tester.view.viewInsets = const FakeViewPadding(bottom: 480);
     await save(tester, 'barra_fissa');
   });

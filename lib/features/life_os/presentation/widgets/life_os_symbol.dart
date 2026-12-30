@@ -9,7 +9,9 @@ enum LifeOsSymbol {
           'come @~Nome. @!Nome dice che ti blocca.',
       example: '@Solducci'),
   collection('<', 'Collezione', Icons.folder_special_rounded, Color(0xFF22D3EE),
-      does: 'Cataloga in una collezione che hai già. Si scrive in testa.', example: '<Moduli'),
+      does: 'Cataloga in una collezione. Se il nome è nuovo la crea, e la chip dice "Nuova". '
+          'Si scrive in testa.',
+      example: '<Moduli'),
   property('#', 'Proprietà', Icons.tag_rounded, Color(0xFFA3E635),
       does: 'Stato, priorità, proprietà con un valore. Ogni altra parola è un\'etichetta.',
       example: '#InCorso #Urgente #Budget:200'),

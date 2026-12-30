@@ -77,9 +77,16 @@ class EntityTaskItem extends Equatable {
   List<Object?> get props => [id, title, isDone, dueDate, parentId];
 }
 
+/// Stores the `[ ]` lines of a capture as tasks of the task module.
+abstract interface class CapturedTaskStore {
+  /// Stores [tasks], parents before their sub-tasks, with the ids they have:
+  /// all of them or none. Safe to repeat: what is already there stays one.
+  Future<void> storeTasks(String entityId, List<EntityTaskItem> tasks);
+}
+
 /// Reads and writes the tasks of an entity. Tasks live in the task module and
 /// belong to the entity's document (`tasks.document_id` = entity id).
-abstract class EntityTaskGateway {
+abstract class EntityTaskGateway implements CapturedTaskStore {
   /// Every task of [entityId], sub-tasks included (see [EntityTaskItem.parentId]).
   Future<List<EntityTaskItem>> tasksFor(String entityId);
 

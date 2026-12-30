@@ -1,5 +1,6 @@
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/services/hierarchy_index.dart';
 import 'package:uuid/uuid.dart';
 
 /// Why a membership was not stored.
@@ -40,6 +41,37 @@ class CollectionService {
         _relations = relationRepository,
         _uuid = uuid;
 
+  /// A collection not stored yet.
+  static LifeEntity newCollection({
+    required String id,
+    required String title,
+    String? userId,
+    String? groupId,
+  }) {
+    final now = DateTime.now();
+    return LifeEntity(
+      id: id,
+      userId: userId,
+      groupId: groupId,
+      title: title.trim(),
+      semanticRole: SemanticRole.collection,
+      lifecycleState: LifecycleState.active,
+      createdAt: now,
+      updatedAt: now,
+    );
+  }
+
+  /// What each of [collections] is part of, by its id.
+  static Future<Map<String, Set<String>>> ownersOf(
+    EntityRelationRepository relations,
+    List<LifeEntity> collections,
+  ) async {
+    final index = HierarchyIndex.fromRelations(
+      await relations.getRelationsForSources([for (final c in collections) c.id]),
+    );
+    return {for (final c in collections) c.id: index.parentsOf(c.id).toSet()};
+  }
+
   /// Creates a collection; with [ownerId] it is part of that entity
   /// (e.g. "Moduli" of Solducci).
   Future<LifeEntity> createCollection({
@@ -48,17 +80,9 @@ class CollectionService {
     String? groupId,
     String? ownerId,
   }) async {
-    final now = DateTime.now();
-    final created = await _entities.createEntity(LifeEntity(
-      id: _uuid.v4(),
-      userId: userId,
-      groupId: groupId,
-      title: title.trim(),
-      semanticRole: SemanticRole.collection,
-      lifecycleState: LifecycleState.active,
-      createdAt: now,
-      updatedAt: now,
-    ));
+    final created = await _entities.createEntity(
+      newCollection(id: _uuid.v4(), title: title, userId: userId, groupId: groupId),
+    );
     if (ownerId != null) {
       await _relations.createRelation(EntityRelation(
         id: _uuid.v4(),
@@ -67,7 +91,7 @@ class CollectionService {
         targetType: TargetType.entity,
         targetId: ownerId,
         relationType: RelationType.partOf,
-        createdAt: now,
+        createdAt: DateTime.now(),
       ));
     }
     return created;

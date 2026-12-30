@@ -9,6 +9,7 @@ import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/external_capture/external_seed_changes.dart';
 import 'package:solducci/features/life_os/presentation/widgets/chained_capture_overlay.dart';
+import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
 import 'package:solducci/features/life_os/presentation/widgets/seed_capture_flow.dart';
 import 'package:solducci/features/life_os/presentation/widgets/structured_capture_sheet.dart';
@@ -54,6 +55,9 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
   Timer? _bannerTimer;
   List<LifeEntity> _cachedEntities = const [];
 
+  /// Null until they have been read.
+  List<LifeEntity>? _collections;
+
   @override
   void initState() {
     super.initState();
@@ -85,10 +89,19 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
         isPersonal: targetGroupId == null,
       );
       if (mounted) {
-        _cachedEntities = fetched.where((e) => e.isActive).toList();
+        _keepEntities(fetched);
       }
     } catch (_) {}
   }
+
+  void _keepEntities(List<LifeEntity> all) {
+    _cachedEntities = all.where((e) => e.isActive).toList();
+    _collections = all.where((e) => e.isCollection && !e.isArchived).toList();
+  }
+
+  EntityTaskGateway? get _tasks => getIt.isRegistered<TaskService>()
+      ? TaskServiceEntityTasks(taskService: getIt<TaskService>())
+      : null;
 
   void _onTextChanged() {
     if (_isExpandedOverlayOpen || _isSaving) return;
@@ -180,7 +193,7 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
           groupId: targetGroupId,
           isPersonal: targetGroupId == null,
         );
-        _cachedEntities = fetched.where((e) => e.isActive).toList();
+        _keepEntities(fetched);
       } catch (_) {}
     }
 
@@ -206,13 +219,22 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
               type: MaterialType.transparency,
               child: SeedCaptureFlow(
                 initialText: initialText,
+                // An earlier attempt may have stored part of it
+                initialDraft: CaptureDraft(
+                  text: initialText,
+                  groupId: targetGroupId,
+                  seedId: _unsavedSeedId,
+                ),
+                onDraftChanged: (draft) => _unsavedSeedId = draft.seedId,
+                // Those read are of the current context, not of a group picked now
+                collections: currentContext?.isView == true && targetGroupId != null
+                    ? null
+                    : _collections,
                 anchorTop: anchorTop,
                 availableEntities: _cachedEntities,
                 entityRepository: entityRepo,
                 relationRepository: relationRepo,
-                taskGateway: getIt.isRegistered<TaskService>()
-                    ? TaskServiceEntityTasks(taskService: getIt<TaskService>())
-                    : null,
+                taskGateway: _tasks,
                 targetUserId: targetUserId,
                 targetGroupId: targetGroupId,
                 onTextSyncedBack: (remainingText) {
@@ -244,6 +266,8 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
     _isExpandedOverlayOpen = false;
     if (didSubmit == true && mounted) {
       _textController.clear();
+      // It may have created collections
+      unawaited(_prefetchAvailableEntities());
       _showSavedBanner();
     }
   }
@@ -298,7 +322,13 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
 
       final isRetry = _unsavedSeedId != null;
       final seedId = _unsavedSeedId ??= _uuid.v4();
-      final result = await SeedCaptureService(entityRepository: repository).capture(
+      final result = await SeedCaptureService(
+        entityRepository: repository,
+        relationRepository: getIt.isRegistered<EntityRelationRepository>()
+            ? getIt<EntityRelationRepository>()
+            : null,
+        taskGateway: _tasks,
+      ).capture(
         SeedDraft(
           seedId: seedId,
           userId: targetUserId,
@@ -308,11 +338,11 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
         isRetry: isRetry,
       );
       final createdSeed = result.seed;
-      if (createdSeed == null) {
+      if (createdSeed == null || result.isIncomplete) {
         if (mounted) {
           setState(() {
             _isSaving = false;
-            _statusBanner = 'Errore';
+            _statusBanner = createdSeed == null ? 'Errore' : 'Salvato in parte: riprova';
           });
         }
         return;
@@ -326,8 +356,8 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
             groupId: targetGroupId,
             isPersonal: targetGroupId == null,
           );
-          availableEntities = fetched.where((e) => e.isActive).toList();
-          _cachedEntities = availableEntities;
+          _keepEntities(fetched);
+          availableEntities = _cachedEntities;
         } catch (_) {}
       }
 

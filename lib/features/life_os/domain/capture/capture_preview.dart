@@ -101,8 +101,17 @@ class CapturePreview {
   }
 
   /// One line on what [text] will create, or null when it is a plain seed.
-  /// [ownerName] is the "figlio di" chip, if any.
-  static String? describe(String text, {String? ownerName, required DateTime now}) {
+  /// [ownerName] is the "figlio di" chip and [homeName] the collection chosen
+  /// with a chip, if any. [newCollection] says that `<Name` is to be created,
+  /// inside [newCollectionOwner].
+  static String? describe(
+    String text, {
+    String? ownerName,
+    String? homeName,
+    String? newCollection,
+    String? newCollectionOwner,
+    required DateTime now,
+  }) {
     final readings = CaptureReader.readAll(text);
     if (readings.isEmpty) return null;
     final plans = [for (final r in readings) CapturePlan.of(r, now: now)];
@@ -110,8 +119,8 @@ class CapturePreview {
 
     final first = plans.first;
     final owner = ownerName ?? first.reading.owner?.name;
-    final home = first.reading.collections.firstOrNull?.name;
-    final where = owner == null ? null : (home == null ? owner : '$owner › $home');
+    final home = homeName ?? first.reading.collections.firstOrNull?.name;
+    final where = owner == null ? home : (home == null ? owner : '$owner › $home');
 
     final parts = <String>[];
     if (first.isAddition && owner != null) {
@@ -121,6 +130,11 @@ class CapturePreview {
     } else {
       final (name, feminine) = _roleNames[first.reading.nature ?? SemanticRole.seed]!;
       parts.add('${feminine ? 'Nuova' : 'Nuovo'} $name${where == null ? '' : ' in $where'}');
+    }
+
+    if (newCollection != null) {
+      final inside = newCollectionOwner == null ? '' : ' in $newCollectionOwner';
+      parts.add('crea la collezione $newCollection$inside');
     }
 
     final posture = first.reading.posture;

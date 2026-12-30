@@ -495,6 +495,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
       initialDraft: _controller.draft,
       anchorTop: 0,
       availableEntities: _controller.entities,
+      collections: _controller.collections,
       mentionStatus: _controller.mentionStatus,
       entityRepository: _controller.entityRepository,
       relationRepository: _controller.relationRepository,

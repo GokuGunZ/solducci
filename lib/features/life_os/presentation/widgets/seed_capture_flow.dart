@@ -41,7 +41,13 @@ class SeedCaptureFlow extends StatefulWidget {
   final EntityRelationRepository? relationRepository;
   final String? targetUserId;
   final String? targetGroupId;
+
+  /// The collections for `<Name`, null while they are not known.
+  final List<LifeEntity>? collections;
   final ValueChanged<String> onTextSyncedBack;
+
+  /// Told of what is in the bar, for whoever takes it back without a [host].
+  final ValueChanged<CaptureDraft>? onDraftChanged;
   final ValueChanged<bool> onClose;
 
   /// Called when a submission succeeds after the user already closed this flow,
@@ -54,7 +60,7 @@ class SeedCaptureFlow extends StatefulWidget {
   final SeedCaptureHost? host;
 
   /// Stores `[ ]` lines as tasks when the flow stores the seed itself.
-  final EntityTaskGateway? taskGateway;
+  final CapturedTaskStore? taskGateway;
 
   /// Takes precedence over [initialText].
   final CaptureDraft? initialDraft;
@@ -97,6 +103,8 @@ class SeedCaptureFlow extends StatefulWidget {
     required this.onTextSyncedBack,
     required this.onClose,
     this.onSavedAfterClose,
+    this.collections,
+    this.onDraftChanged,
     this.onOpenEntity,
     this.host,
     this.taskGateway,
@@ -179,13 +187,13 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
 
     final seed = result.seed;
     if (!mounted) {
-      if (seed != null) onSavedAfterClose?.call();
-      return seed != null;
+      if (result.isDone) onSavedAfterClose?.call();
+      return result.isDone;
     }
-    if (seed == null) {
+    if (seed == null || result.isIncomplete) {
       setState(() {
         _isCapturing = false;
-        _errorMessage = host?.failureMessage ??
+        _errorMessage = seed != null ? SeedCaptureResult.incompleteMessage : host?.failureMessage ??
             'Non salvato: connessione assente o errore di rete. Il testo è ancora qui.';
       });
       return false;
@@ -380,7 +388,8 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
       onOpenEntity: widget.onOpenEntity,
       onSubmit: _handleSubmit,
       initialDraft: widget.initialDraft,
-      onDraftChanged: widget.host?.draftChanged,
+      onDraftChanged: widget.host?.draftChanged ?? widget.onDraftChanged,
+      collections: widget.collections,
       mentionStatus: widget.mentionStatus,
       entityRepository: widget.entityRepository,
       relationRepository: widget.relationRepository,

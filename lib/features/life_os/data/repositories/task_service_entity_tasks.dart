@@ -1,6 +1,8 @@
+import 'package:solducci/features/life_os/data/repositories/supabase_captured_tasks.dart';
 import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/models/task.dart';
 import 'package:solducci/service/task_service.dart';
+import 'package:solducci/utils/task_state_manager.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// [EntityTaskGateway] over the task module: an entity's tasks are the tasks
@@ -72,6 +74,12 @@ class TaskServiceEntityTasks implements EntityTaskGateway {
       updatedAt: now,
     ));
     return _item(created);
+  }
+
+  @override
+  Future<void> storeTasks(String entityId, List<EntityTaskItem> tasks) async {
+    await SupabaseCapturedTasks(Supabase.instance.client).storeTasks(entityId, tasks);
+    TaskStateManager().notifyListChange(entityId);
   }
 
   @override

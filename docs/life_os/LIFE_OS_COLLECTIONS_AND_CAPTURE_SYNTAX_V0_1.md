@@ -191,8 +191,9 @@ Nella ricerca i simboli **filtrano** invece di creare:
 ### 5.8 Conflitti e casi limite
 - **Markdown**: `# Titolo` con lo spazio è un titolo di sezione, `#Tag` senza spazio è una proprietà. `*`, `-`, `>` a inizio riga non sono simboli di LifeOS. `~~` (doppio) resta barrato.
 - **`?` in frasi normali**: vale solo come primo carattere della riga.
-- **Collezione ambigua** (`<Moduli` in due progetti, senza `@`): selettore.
-- **Collezione inesistente**: creazione al volo con chip di conferma, come per `@`.
+- **Collezione ambigua** (`<Moduli` in due progetti, senza `@`): selettore sopra il campo; prima di scegliere non si salva.
+- **Collezione inesistente**: creazione al volo. La chip "Nuova: Moduli" è la conferma: salvando si crea, togliendola no. Nasce dentro l'`@` proprietario, o al primo livello. Se ce n'è una con un nome simile, è proposta prima. Un `@Nome` inesistente non crea nulla.
+- **`@Solducci/Moduli` con una Moduli solo in un altro progetto**: se ne crea una in Solducci, e l'altra è proposta prima.
 - **Più `@` in testa**: `<` si lega all'ultimo `@` che lo precede; gli altri sono collegamenti semplici.
 - **Simbolo non riconosciuto**: resta testo.
 

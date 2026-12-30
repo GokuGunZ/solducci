@@ -57,8 +57,9 @@ Nell'esploratore:
 - [ ] Cancellare Prova collezioni, Moduli prova, Ricerca veloce e Modulo uno.
 
 ## Non sono errori
-- La bolla sopra le altre app salva i task come testo.
-- Un nome sconosciuto non crea nulla; tra due nomi uguali la cattura non sceglie.
+- Un `@Nome` sconosciuto non crea nulla. Un `<Nome` sconosciuto crea la collezione.
+- I task salvati come testo dalla bolla prima della sesta prova restano testo.
+- Nei pensieri aggiunti dopo, nel flusso, i simboli restano testo.
 - La ricerca dentro la cartella di un progetto cerca solo testo.
 
 ## Seconda prova, dopo le correzioni (5 min)
@@ -91,3 +92,16 @@ Come deve apparire: `images/barra_fissa.png` e `images/simboli_barra.png`.
 - [ ] Tab, accanto a ↵: rientra la riga di due spazi con il cursore all'inizio, a metà e alla fine. Con più righe selezionate le rientra tutte. La tastiera resta aperta.
 - [ ] A telefono chiuso: l'ultimo simbolo visibile è tagliato a metà, e scorrendo si arriva a `^` senza toccare Tab per sbaglio.
 - [ ] Nella ricerca dell'Esploratore non ci sono né Tab né ↵.
+
+## Sesta prova, task veri e collezioni nuove (8 min)
+Come deve apparire: `images/barra_fissa.png`. Usare nomi di prova e cancellarli alla fine.
+- [ ] Dalla bolla sopra un'altra app, e poi dalla barra fissa in basso: `@"Prova collezioni" <"Prova nuova"`, a capo `Seme task`, a capo `[ ] Primo ^ven`, a capo e rientrato `[x] Secondo`, a capo e rientrato `[ ] Terzo`. Nella vetrina del seme i task sono 3, rientrati, con la scadenza e "Secondo" già fatto.
+- [ ] Prima di salvare: la chip dice "Nuova: Prova nuova" e l'anteprima che verrà creata in Prova collezioni. Dopo, la collezione è lì dentro e contiene il seme. Dalla seconda cattura la chip "Nuova" non c'è più.
+- [ ] Togliere la chip "Nuova" prima di salvare: la collezione non nasce.
+- [ ] `<"prova  NUOVA"` usa quella esistente. `<"Prova nuov"` propone prima "Prova nuova".
+- [ ] Creare un'altra "Prova nuova" al primo livello dall'Esploratore, poi catturare con `<"Prova nuova"` senza `@`: la barra chiede "In quale?" e non salva finché non si sceglie.
+- [ ] Due semi separati da `---` con la stessa collezione nuova: ne nasce una sola.
+- [ ] Modalità aereo, dalla bolla: il testo resta con un messaggio. Tornata la rete, "Riprova": un solo seme, task non doppi.
+- [ ] Con destinazione un gruppo: seme, task e collezione sono nel gruppo e non in Personale.
+- [ ] La guida (i) dice le stesse cose in "Collezione" e "Buono a sapersi".
+- [ ] Cancellare ciò che è stato creato.

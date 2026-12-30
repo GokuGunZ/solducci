@@ -34,14 +34,15 @@ Future<http.Response> _server(http.Request request) async {
   if (table == 'documents') {
     found = [{'id': query['id']!.substring(3)}];
   } else if (table == 'tasks' && request.method == 'POST') {
-    final row = {
-      ...jsonDecode(request.body) as Map<String, dynamic>,
-      'id': 'task-000${_rows.length}',
-      'created_at': '2026-12-29T10:00:00Z',
-      'updated_at': '2026-12-29T10:00:00Z',
-    };
-    _rows.add(row);
-    found = [row];
+    found = [
+      for (final row in jsonDecode(request.body) as List)
+        {
+          ...row as Map<String, dynamic>,
+          'created_at': '2026-12-29T10:00:00Z',
+          'updated_at': '2026-12-29T10:00:00Z',
+        },
+    ];
+    _rows.addAll(found);
   } else {
     bool matches(Map<String, dynamic> row, String column) {
       final filter = query[column];
@@ -107,12 +108,13 @@ Ricerca veloce
     expect(result.status, SeedCaptureStatus.saved);
 
     // Written
+    final parent = _rows.first['id'];
     expect([for (final r in _rows) (r['title'], r['parent_task_id'], r['document_id'])], [
       ('Scrivere il parser', null, 'seed-1'),
-      ('Coprire i casi limite', 'task-0000', 'seed-1'),
+      ('Coprire i casi limite', parent, 'seed-1'),
     ]);
     // Read, by the page of the tasks and by the search
-    const expected = [('Scrivere il parser', null), ('Coprire i casi limite', 'task-0000')];
+    final expected = [('Scrivere il parser', null), ('Coprire i casi limite', parent)];
     expect([for (final t in await gateway.tasksFor('seed-1')) (t.title, t.parentId)], expected);
     final all = await gateway.tasksForAll(['seed-1', 'prova']);
     expect([for (final t in all['seed-1']!) (t.title, t.parentId)], expected);

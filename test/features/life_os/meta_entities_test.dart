@@ -30,6 +30,10 @@ class _FakeTasks implements EntityTaskGateway {
   }
 
   @override
+  Future<void> storeTasks(String entityId, List<EntityTaskItem> tasks) async =>
+      byEntity.putIfAbsent(entityId, () => []).addAll(tasks);
+
+  @override
   Future<Map<String, List<EntityTaskItem>>> tasksForAll(List<String> entityIds) async =>
       {for (final id in entityIds) id: await tasksFor(id)};
 
