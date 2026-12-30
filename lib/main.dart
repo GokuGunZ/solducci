@@ -17,6 +17,7 @@ import 'package:solducci/service/income_service.dart';
 import 'package:solducci/service/time_management_service.dart';
 import 'package:solducci/core/config/supabase_config.dart';
 import 'package:solducci/core/di/service_locator.dart';
+import 'package:solducci/core/input/touch_cursor_fix.dart';
 import 'package:solducci/features/life_os/external_capture/capture_app.dart';
 import 'package:solducci/features/life_os/external_capture/main_session_host.dart';
 import 'package:solducci/features/life_os/external_capture/fixed_infinity.dart';
@@ -108,6 +109,7 @@ Future<void> _syncNativeAlarmAuth(String url, String anonKey, Session? session) 
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  installTouchCursorFix();
 
   // Initialize date formatting for Italian locale
   await initializeDateFormatting('it_IT', null);

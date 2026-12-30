@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:solducci/core/config/supabase_config.dart';
+import 'package:solducci/core/input/touch_cursor_fix.dart';
 import 'package:solducci/features/life_os/data/capture_kinds/entity_capture_gateway.dart';
 import 'package:solducci/features/life_os/data/repositories/repositories.dart';
 import 'package:solducci/features/life_os/data/repositories/supabase_captured_tasks.dart';
@@ -23,6 +24,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// session on its own.
 Future<void> runCaptureApp() async {
   WidgetsFlutterBinding.ensureInitialized();
+  installTouchCursorFix();
   await initializeDateFormatting('it_IT', null);
   final config = await SupabaseConfig.load();
   final session = CaptureSession(config: config);
