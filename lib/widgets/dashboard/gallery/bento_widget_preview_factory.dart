@@ -427,7 +427,45 @@ class BentoWidgetPreviewFactory {
     );
   }
 
+  static Widget _buildQuickExpenseCompactPreview(Color color) {
+    Widget button(String label, [String? price]) => Expanded(
+          child: Container(
+            height: 24,
+            margin: const EdgeInsets.symmetric(horizontal: 2),
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            decoration: BoxDecoration(
+              color: Colors.white.withOpacity(0.06),
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Row(
+              mainAxisAlignment: price == null ? MainAxisAlignment.center : MainAxisAlignment.spaceBetween,
+              children: [
+                Text(label, style: const TextStyle(color: Colors.white70, fontSize: 8, fontWeight: FontWeight.w600)),
+                if (price != null)
+                  Text(price, style: const TextStyle(color: Color(0xFF10B981), fontSize: 8, fontWeight: FontWeight.bold)),
+              ],
+            ),
+          ),
+        );
+
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+      children: [
+        Row(
+          children: [
+            Icon(Icons.bolt_rounded, size: 12, color: color),
+            const SizedBox(width: 4),
+            const Text('SPESA RAPIDA', style: TextStyle(color: Colors.white70, fontSize: 8.5, fontWeight: FontWeight.bold)),
+          ],
+        ),
+        Row(children: [button('Caffè', '1.50€'), button('Pranzo', '12€')]),
+        Row(children: [button('Spesa', '25€'), button('Altro...')]),
+      ],
+    );
+  }
+
   static Widget _buildQuickExpensePreview(BentoWidgetSize size, Color color) {
+    if (size.mainAxisCellCount <= 2) return _buildQuickExpenseCompactPreview(color);
     return Column(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
