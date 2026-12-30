@@ -14,6 +14,8 @@ class FakeRest {
     'asterisk_items': [],
     'note_items': [],
     'tasks': [],
+    'time_scenarios': [],
+    'incomes': [],
     'expenses': [],
     'expense_splits': [],
     'wallets': [],
@@ -40,6 +42,8 @@ class FakeRest {
   List<Map<String, dynamic>> get documents => tables['documents']!;
   List<Map<String, dynamic>> get resources => tables['resource_items']!;
   List<Map<String, dynamic>> get tasks => tables['tasks']!;
+  List<Map<String, dynamic>> get events => tables['time_scenarios']!;
+  List<Map<String, dynamic>> get incomes => tables['incomes']!;
   List<Map<String, dynamic>> get expenses => tables['expenses']!;
   List<Map<String, dynamic>> get splits => tables['expense_splits']!;
 
@@ -161,7 +165,9 @@ class FakeRest {
         }
         if (table == 'documents') {
           for (final MapEntry(key: name, value: items) in tables.entries) {
-            if (!name.endsWith('_items') && name != 'tasks') continue;
+            if (!name.endsWith('_items') && !const {'tasks', 'time_scenarios'}.contains(name)) {
+              continue;
+            }
             items.removeWhere((i) => !documents.any((d) => d['id'] == i['document_id']));
           }
         }

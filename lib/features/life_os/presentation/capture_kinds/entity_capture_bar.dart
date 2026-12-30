@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/entity_draft.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/capture_recipe.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/recipes/event_recipe.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/expense_recipe.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/note_recipe.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/task_choices.dart';
@@ -16,6 +17,7 @@ import 'package:solducci/features/life_os/external_capture/capture_controller.da
 import 'package:solducci/features/life_os/presentation/capture_kinds/capture_chip.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/capture_list_sheet.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/capture_receipt_strip.dart';
+import 'package:solducci/features/life_os/presentation/capture_kinds/event_chips.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/expense_chips.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/quantity_stepper.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/reading_text_controller.dart';
@@ -76,9 +78,12 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
           links: _links,
           ignored: _ignored,
           expense: _controller.entity.expense,
+          event: _controller.entity.event,
         ),
       );
   List<ProductMatch> get _products => ProductReader.read(_text.text, _ignored);
+  EventReading get _event =>
+      EventRecipe.read(_text.text, _ignored, _controller.entity.event, DateTime.now());
   List<TaskLine> get _tasks => TaskReader.read(_text.text, DateTime.now(), _ignored);
   ExpenseReading get _expense =>
       ExpenseRecipe.read(_text.text, _ignored, _controller.entity.expense, DateTime.now());
@@ -95,10 +100,11 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
               if (product.hasQuantity)
                 TextRange(start: product.quantityStart, end: product.quantityEnd),
           ],
-        CaptureKind.expense => [
+        CaptureKind.expense || CaptureKind.income => [
             for (final amount in _expense.amounts) TextRange(start: amount.start, end: amount.end),
             if (_expense.date case final date?) TextRange(start: date.start, end: date.end),
           ],
+        CaptureKind.event => _momentRanges(),
         CaptureKind.task => [
             for (final task in _tasks)
               if (task.due case final due?) TextRange(start: due.start, end: due.end),
@@ -306,6 +312,34 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
     _controller.chooseForExpense(_controller.entity.expense.copyWith(day: () => day));
   }
 
+  /// What says when the event is, in the order of the text.
+  List<TextRange> _momentRanges() {
+    final event = _event;
+    return [
+      if (event.writtenDay case final day?) TextRange(start: day.start, end: day.end),
+      if (event.writtenTime case final time?) TextRange(start: time.start, end: time.end),
+    ]..sort((a, b) => a.start.compareTo(b.start));
+  }
+
+  /// A day or an hour chosen by hand takes the place of the one written.
+  void _pickMoment({DateTime? day, int? time}) {
+    if (_controller.isStoring) return;
+    final event = _event;
+    final written = day != null
+        ? (event.writtenDay?.start, event.writtenDay?.end)
+        : (event.writtenTime?.start, event.writtenTime?.end);
+    if (written case (final int start, final int end)) {
+      final text = LinkReader.cut(_text.text, start, end);
+      _set(text, text.length);
+      _report();
+    }
+    setState(() => _problem = null);
+    _controller.chooseForEvent(_controller.entity.event.copyWith(
+      day: day == null ? null : () => day,
+      time: time == null ? null : () => time,
+    ));
+  }
+
   /// As above, for the deadline of a task.
   void _pickDue(DateTime? day) {
     if (_controller.isStoring) return;
@@ -436,7 +470,18 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
         onBack: widget.focusNode.requestFocus,
       );
     }
-    if (_kind == CaptureKind.expense) {
+    if (_kind == CaptureKind.event) {
+      return EventChips(
+        controller: _controller,
+        reading: _event,
+        needed: _problem != null,
+        onDay: (day) => _pickMoment(day: day),
+        onTime: (time) => _pickMoment(time: time),
+        onIgnore: _ignore,
+        onBack: widget.focusNode.requestFocus,
+      );
+    }
+    if (_kind.isMovement) {
       final reading = _expense;
       return ExpenseChips(
         controller: _controller,
@@ -569,6 +614,8 @@ class _EntityCaptureBarState extends State<EntityCaptureBar> {
                 : 'Prossima task',
         CaptureKind.product => 'latte, 2 uova, 500 g farina',
         CaptureKind.expense => '12,50 pizza',
+        CaptureKind.income => '1200 stipendio',
+        CaptureKind.event => 'Cena con Marco venerdì alle 20:30',
         CaptureKind.note => 'Titolo, poi a capo il testo',
         CaptureKind.asterisk => 'Di cosa bisogna parlare?',
         _ => _links.isEmpty ? 'Incolla un link o scrivi un titolo' : 'Titolo',

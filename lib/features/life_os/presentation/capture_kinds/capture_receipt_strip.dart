@@ -41,6 +41,43 @@ class _CaptureReceiptStripState extends State<CaptureReceiptStrip> {
   Widget build(BuildContext context) {
     final receipt = widget.receipt;
     final open = widget.controller.openStored;
+    // Beside large buttons there would be no room for what was stored
+    final large = MediaQuery.textScalerOf(context).scale(1) > 1.3;
+    final message = [
+      Icon(
+        receipt.undoFailed ? Icons.error_outline_rounded : Icons.check_rounded,
+        size: 16,
+        color: receipt.undoFailed ? const Color(0xFFF87171) : const Color(0xFF34D399),
+      ),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Semantics(
+          liveRegion: true,
+          child: Text(
+            receipt.message,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(color: Colors.white, fontSize: 12.5),
+          ),
+        ),
+      ),
+    ];
+    final actions = [
+      if (open != null && receipt.plan.kind.canOpen)
+        TextButton(
+          onPressed: receipt.undoing ? null : () => open(receipt.plan),
+          child: const Text('Apri', style: TextStyle(fontSize: 12.5)),
+        ),
+      TextButton(
+        onPressed: receipt.undoing
+            ? null
+            : () {
+                _timer?.cancel(); // until it is known how it went
+                widget.controller.undoStored();
+              },
+        child: const Text('Annulla', style: TextStyle(fontSize: 12.5)),
+      ),
+    ];
     return Container(
       padding: const EdgeInsets.only(left: 12, right: 4),
       constraints: const BoxConstraints(minHeight: 44),
@@ -48,41 +85,18 @@ class _CaptureReceiptStripState extends State<CaptureReceiptStrip> {
         color: const Color(0xFF27272A),
         borderRadius: BorderRadius.circular(14),
       ),
-      child: Row(
-        children: [
-          Icon(
-            receipt.undoFailed ? Icons.error_outline_rounded : Icons.check_rounded,
-            size: 16,
-            color: receipt.undoFailed ? const Color(0xFFF87171) : const Color(0xFF34D399),
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                receipt.message,
-                maxLines: 3,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white, fontSize: 12.5),
-              ),
-            ),
-          ),
-          if (open != null && receipt.plan.kind.canOpen)
-            TextButton(
-              onPressed: receipt.undoing ? null : () => open(receipt.plan),
-              child: const Text('Apri', style: TextStyle(fontSize: 12.5)),
-            ),
-          TextButton(
-            onPressed: receipt.undoing
-                ? null
-                : () {
-                    _timer?.cancel(); // until it is known how it went
-                    widget.controller.undoStored();
-                  },
-            child: const Text('Annulla', style: TextStyle(fontSize: 12.5)),
-          ),
-        ],
-      ),
+      child: large
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(top: 8, right: 8),
+                  child: Row(children: message),
+                ),
+                Wrap(alignment: WrapAlignment.end, children: actions),
+              ],
+            )
+          : Row(children: [...message, ...actions]),
     );
   }
 }

@@ -1,6 +1,7 @@
 import 'package:solducci/features/life_os/data/capture_kinds/expense_capture_gateway.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/entity_draft.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/task_choices.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// The list something was meant for is no longer there.
@@ -72,21 +73,21 @@ class EntityCaptureGateway {
   /// an expense that had arrived without its shares, it writes them.
   Future<bool> isStored(EntityCapturePlan plan) async {
     if (plan.kind == CaptureKind.expense) return expenses.finish(plan);
-    final rows =
-        await _client.from(plan.kind.list!.itemTable).select('id').inFilter('id', plan.ids);
+    final rows = await _client.from(plan.kind.table).select('id').inFilter('id', plan.ids);
     return rows.length == plan.rows.length;
   }
 
   /// Writes [plan]. With [isRetry] an earlier attempt may have created the list.
   Future<void> store(EntityCapturePlan plan, {bool isRetry = false}) async {
     if (plan.kind == CaptureKind.expense) return expenses.store(plan);
+    if (plan.kind == CaptureKind.income) return _writeOne(plan, plan.rows.single);
     final about = {
       'title': plan.list.title,
       if (plan.folder != null) 'metadata': {'folder': plan.folder},
     };
     if (plan.createsList && isRetry && await _listExists(plan)) {
-      // A note may have been changed since the attempt that got this far
-      if (plan.kind.hasFolder) {
+      // Its title may have been changed since the attempt that got this far
+      if (plan.kind.isDocument) {
         await _client
             .from('documents')
             .update({'metadata': <String, dynamic>{}, ...about}).eq('id', plan.list.id!);
@@ -100,8 +101,11 @@ class EntityCaptureGateway {
         ...about,
       });
     }
+    if (plan.kind == CaptureKind.event) {
+      return _writeOne(plan, {...plan.rows.single, 'document_id': plan.list.id});
+    }
     try {
-      await _client.from(plan.kind.list!.itemTable).insert([
+      await _client.from(plan.kind.table).insert([
         for (final row in plan.rows) {...row, 'document_id': plan.list.id},
       ]);
     } on PostgrestException catch (e) {
@@ -113,32 +117,47 @@ class EntityCaptureGateway {
     }
   }
 
-  Future<void> renameTask(String id, String title) async {
+  /// Writes the only [row] of [plan]. An earlier attempt may arrive late with the
+  /// same id: what it says now counts.
+  Future<void> _writeOne(EntityCapturePlan plan, Map<String, dynamic> row) async {
+    final table = _client.from(plan.kind.table);
+    try {
+      await table.insert(row);
+    } on PostgrestException catch (e) {
+      if (e.code != '23505') rethrow;
+      final written = await table.update(row).eq('id', row['id'] as String).select('id');
+      if (written.isEmpty) rethrow;
+    }
+  }
+
+  Future<void> renameTask(String id, String title) => _updateTask(id, {'title': title});
+
+  Future<void> placeTask(CapturedTask task) =>
+      _updateTask(task.id, {'parent_task_id': task.parentId, 'position': task.position});
+
+  Future<void> _updateTask(String id, Map<String, dynamic> changes) async {
     final rows = await _client
         .from('tasks')
-        .update({
-          'title': title,
-          'updated_at': DateTime.now().toIso8601String(),
-        })
+        .update({...changes, 'updated_at': DateTime.now().toIso8601String()})
         .eq('id', id)
         .select('id');
     // An update that is not allowed changes nothing, without an error
-    if (rows.isEmpty) throw StateError('Not renamed');
+    if (rows.isEmpty) throw StateError('Not changed');
   }
 
   /// Takes back exactly what [plan] created, and its new list if nobody has put
   /// anything else in it.
   Future<void> undo(EntityCapturePlan plan) async {
     if (plan.kind == CaptureKind.expense) return expenses.undo(plan);
-    final table = plan.kind.list!.itemTable;
+    final table = plan.kind.table;
     if (plan.createsList) {
       final items = await _client.from(table).select('id').eq('document_id', plan.list.id!);
       if (items.every((item) => plan.ids.contains(item['id']))) {
         // Its items go with it
         await _client.from('documents').delete().eq('id', plan.list.id!);
         if (!await _listExists(plan)) return;
-        // Without its text the note would be left empty
-        if (plan.kind.hasFolder) throw StateError('Not deleted');
+        // Without its content it would be left empty
+        if (plan.kind.isDocument) throw StateError('Not deleted');
       }
     }
     await _client.from(table).delete().inFilter('id', plan.ids);

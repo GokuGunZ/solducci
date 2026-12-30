@@ -165,20 +165,25 @@ void main() {
       expect(server.refreshes, 1);
 
       // What was captured outside is told to who shows it, and only to them
-      var seeds = 0, expenses = 0;
+      var seeds = 0, expenses = 0, events = 0;
       void countSeeds() => seeds++;
       void countExpenses() => expenses++;
+      void countEvents() => events++;
       ExternalSeedChanges.instance.addListener(countSeeds);
       ExternalSeedChanges.expenses.addListener(countExpenses);
+      ExternalSeedChanges.events.addListener(countEvents);
       addTearDown(() {
         ExternalSeedChanges.instance.removeListener(countSeeds);
         ExternalSeedChanges.expenses.removeListener(countExpenses);
+        ExternalSeedChanges.events.removeListener(countEvents);
       });
       TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await native.send('seedsChanged', 'expenses');
       expect((seeds, expenses), (0, 1));
       await native.send('seedsChanged', null);
       expect((seeds, expenses), (1, 1));
+      await native.send('seedsChanged', 'events');
+      expect((seeds, expenses, events), (1, 1, 1));
     });
   });
 

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
+import 'package:solducci/features/life_os/external_capture/captured_route.dart';
 import 'package:solducci/features/life_os/external_capture/external_seed_changes.dart';
 import 'package:solducci/features/time_management/services/alarm_platform.dart';
 import 'package:solducci/features/time_management/services/routine_alarm_scheduler.dart';
@@ -12,12 +13,12 @@ import 'package:solducci/routes/app_router.dart';
 import 'package:solducci/service/account_deletion_service.dart';
 import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/task_service.dart';
+import 'package:solducci/service/income_service.dart';
 import 'package:solducci/service/time_management_service.dart';
 import 'package:solducci/core/config/supabase_config.dart';
 import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/features/life_os/external_capture/capture_app.dart';
 import 'package:solducci/features/life_os/external_capture/main_session_host.dart';
-import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/external_capture/fixed_infinity.dart';
 import 'package:solducci/features/life_os/presentation/widgets/keyboard_dock.dart';
 import 'package:solducci/core/cache/cache_manager.dart';
@@ -127,10 +128,13 @@ void main() async {
     sessionHost.watchAuth();
     ExternalSeedChanges.expenses.addListener(() async {
       await ExpenseServiceCached().refreshAfterOutsideChanges();
+      await IncomeService().fetchIncomes();
       final wallets = WalletService();
       // Their amounts are worked out from the expenses. Not shown yet: nothing to do
       if (wallets.currentWallets.isNotEmpty) await wallets.fetchWallets(forceRefresh: true);
     });
+    ExternalSeedChanges.events
+        .addListener(() => TimeManagementService().refreshAfterOutsideChanges());
     unawaited(sessionHost.resumePendingCaptures());
 
     // Initialize caching framework
@@ -294,26 +298,29 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
     }
   }
 
-  /// An entity to open, asked from the capture window while the app was closed.
+  /// Something to open, asked from the capture window while the app was closed.
   Future<void> _handleInitialEntity() async {
     try {
       final entityId = await platform.invokeMethod<String>('getInitialEntity');
-      if (entityId == null) return;
+      final route = entityId == null
+          ? capturedRouteOf(await platform.invokeMethod<Object>('getInitialCaptured'))
+          : '/life_os/entity/$entityId';
+      if (route == null) return;
       // Lets the first route settle, as for files
       await Future<void>.delayed(const Duration(milliseconds: 500));
-      _openEntity(entityId);
+      _openWhenSignedIn(route);
     } on MissingPluginException {
       // Only Android has it
     }
   }
 
-  /// Opens the entity now, or right after the user signs in.
-  void _openEntity(String entityId) {
+  /// Opens the page now, or right after the user signs in.
+  void _openWhenSignedIn(String route) {
     if (!mounted) return;
     final auth = Supabase.instance.client.auth;
     _signInSubscription?.cancel();
     if (auth.currentSession != null) {
-      AppRouter.router.push('/life_os/entity/$entityId');
+      AppRouter.router.push(route);
       return;
     }
     _signInSubscription = auth.onAuthStateChange.listen((data) {
@@ -324,7 +331,7 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
       _signInSubscription?.cancel();
       // After the router has left the login page
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) AppRouter.router.push('/life_os/entity/$entityId');
+        if (mounted) AppRouter.router.push(route);
       });
     });
   }
@@ -347,7 +354,10 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
       final String filePath = call.arguments;
       if (mounted) AppRouter.router.push('/markdown-viewer', extra: filePath);
     } else if (call.method == 'openEntity') {
-      _openEntity(call.arguments as String);
+      _openWhenSignedIn('/life_os/entity/${call.arguments}');
+    } else if (call.method == 'openCaptured') {
+      final route = capturedRouteOf(call.arguments);
+      if (route != null) _openWhenSignedIn(route);
     }
   }
 
@@ -374,12 +384,9 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
         controller: FixedInfinity.controller,
         bridge: FixedInfinity.bridge,
         openEntity: (id) => AppRouter.router.push('/life_os/entity/$id'),
-        openList: (kind, id) => switch (kind) {
-          CaptureKind.resource => AppRouter.router.push('/space/resources/$id'),
-          CaptureKind.task => AppRouter.router.push('/space/tasks/$id'),
-          CaptureKind.note => AppRouter.router.push('/space/notes/detail/$id'),
-          CaptureKind.expense => AppRouter.router.push('/expense/$id'),
-          _ => null,
+        openList: (kind, id) {
+          final route = capturedRoute(kind, id);
+          if (route != null) AppRouter.router.push(route);
         },
           child: child ?? const SizedBox.shrink(),
         ),

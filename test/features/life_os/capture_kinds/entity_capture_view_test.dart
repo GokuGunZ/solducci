@@ -17,6 +17,7 @@ import 'package:solducci/features/life_os/presentation/capture_kinds/capture_chi
 import 'package:solducci/features/life_os/presentation/capture_kinds/capture_kind_grid.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/entity_capture_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/dynamic_capture_bar.dart';
+import 'package:solducci/models/income_category.dart';
 
 import '../external_capture_fakes.dart';
 import '../seed_capture_fakes.dart';
@@ -159,6 +160,137 @@ void main() {
     expect(controller.kind, CaptureKind.task);
     expect(text(tester), 'Chiamare Marco');
     expect(grid, findsNothing);
+  });
+
+  group('held and slid to a kind', () {
+    Future<TestGesture> press(WidgetTester tester, Finder icon) async {
+      final gesture = await tester.startGesture(tester.getCenter(icon));
+      await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 300));
+      return gesture;
+    }
+
+    testWidgets('sideways first: letting go on a kind chooses it', (tester) async {
+      final controller = await open(tester, y: 600);
+      final gesture = await press(tester, bubble);
+      await gesture.moveBy(const Offset(-30, 4));
+      await tester.pump();
+      await gesture.moveTo(tester.getCenter(kindInGrid(CaptureKind.expense)));
+      await tester.pumpAndSettle();
+      expect(controller.kind, CaptureKind.seed);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(controller.kind, CaptureKind.expense);
+      expect(wheel, findsNothing);
+      expect(linkBar, findsOneWidget);
+    });
+
+    testWidgets('let go outside: nothing changes, wheel and kinds stay', (tester) async {
+      final controller = await open(tester, y: 600);
+      final gesture = await press(tester, bubble);
+      await gesture.moveBy(const Offset(-30, 4));
+      await tester.pump();
+      await gesture.moveTo(tester.getCenter(kindInGrid(CaptureKind.expense)));
+      await tester.pump();
+      await gesture.moveTo(tester.getCenter(bubble) - const Offset(80, 0));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(controller.kind, CaptureKind.seed);
+      expect(wheel, findsOneWidget);
+      expect(link.hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('up or down first: the wheel turns, and no kind is taken', (tester) async {
+      final controller = await open(tester, y: 600);
+      final gesture = await press(tester, bubble);
+      await gesture.moveBy(const Offset(4, -30));
+      await tester.pump();
+      await gesture.moveBy(const Offset(0, -30));
+      await tester.pump();
+      await gesture.moveBy(const Offset(-200, 0));
+      await tester.pump();
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(controller.kind, CaptureKind.seed);
+      expect(wheel, findsOneWidget); // a mode, with its panel
+      expect(find.byType(CaptureModePanel), findsOneWidget);
+      expect(grid, findsNothing);
+    });
+  });
+
+  testWidgets('event: the day and the hour go to their chips, and a chip changes the day',
+      (tester) async {
+    final controller = await openOn(tester, CaptureKind.event, y: 600);
+    await type(tester, 'Cena domani alle 20:30');
+    expect(chip('Domani'), findsOneWidget);
+    expect(chip('20:30'), findsOneWidget);
+    await tester.tap(chip('Domani'));
+    await tester.pumpAndSettle();
+    await tester.tap(chip('Oggi'));
+    await tester.pumpAndSettle();
+    expect(text(tester).contains('domani'), isFalse);
+    expect(controller.entity.event.day, isNotNull);
+
+    await tester.ensureVisible(chip('Luogo'));
+    await tester.tap(chip('Luogo'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('event_place_field')), 'Da Gino');
+    await tester.tap(find.text('Ok'));
+    await tester.pumpAndSettle();
+    expect(chip('Da Gino'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('entity_send')));
+    await tester.pumpAndSettle();
+    expect(rest.documents.last['title'], 'Cena');
+    expect(rest.events.single['location'], 'Da Gino');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('income: its own categories, and nobody to divide it with', (tester) async {
+    rest.addWallet('w1', 'Conto');
+    await openOn(tester, CaptureKind.income, y: 600);
+    await type(tester, '1200 stipendio');
+    expect(find.byKey(const Key('category_chip')), findsOneWidget);
+    await tester.tap(chip(IncomeCategory.stipendio.label));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(chip(IncomeCategory.rimborso.label));
+    await tester.tap(chip(IncomeCategory.rimborso.label));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('entity_send')));
+    await tester.pumpAndSettle();
+    expect(rest.incomes.single['category'], 'rimborso');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('from the bubble what was stored opens in the app', (tester) async {
+    await openOnLink(tester);
+    await paste(tester, 'https://a.it/x');
+    await tester.tap(find.byKey(const Key('entity_send')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Apri'));
+    await tester.pumpAndSettle();
+    expect(native.calls, contains('openCaptured'));
+  });
+
+  testWidgets('the kinds never push out the label that closes them', (tester) async {
+    for (final y in [250.0, 330.0]) {
+      await open(tester, y: y);
+      for (final kind in [CaptureKind.resource, CaptureKind.seed]) {
+        final label = find.descendant(
+          of: find.byWidgetPredicate((w) =>
+              w.key == const Key('capture_title') || w.key == const Key('capture_kind_pill')),
+          matching: find.byIcon(Icons.arrow_drop_down_rounded),
+        );
+        await tester.tap(label);
+        await tester.pumpAndSettle();
+        expect(tester.getTopLeft(find.byIcon(Icons.arrow_drop_up_rounded)).dy, greaterThan(0));
+        await tester.ensureVisible(kindInGrid(kind));
+        await tester.pumpAndSettle();
+        await tester.tap(kindInGrid(kind));
+        await tester.pumpAndSettle();
+      }
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('beside the label there is still a way to the app', (tester) async {
@@ -315,6 +447,21 @@ void main() {
       await tester.pumpAndSettle();
       expect(rest.tasks, isEmpty);
       expect(find.byKey(const Key('task_chain')), findsNothing);
+    });
+
+    testWidgets('a card held and dropped on another goes inside it', (tester) async {
+      final c = await openOn(tester, CaptureKind.task, y: 600);
+      await add(tester, 'Trasloco\nScatole');
+      final gesture = await tester.startGesture(tester.getCenter(card('Scatole')));
+      await tester.pump(const Duration(milliseconds: 400));
+      await gesture.moveTo(tester.getCenter(find.byKey(ValueKey('task_${c.tasks.first.id}'))));
+      await tester.pump();
+      expect(find.text('Dentro "Trasloco"'), findsOneWidget);
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(rest.tasks.last['parent_task_id'], c.tasks.first.id);
+      expect(find.byKey(const Key('task_title_field')), findsNothing);
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('"Fatto" closes', (tester) async {
@@ -508,7 +655,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(rest.tables['shopping_list_items'], hasLength(3));
     expect(find.text('2 prodotti in Casa'), findsOneWidget);
-    expect(find.text('Apri'), findsNothing);
+    expect(find.text('Apri'), findsNothing); // no page for it
   });
 
   testWidgets('a number that is part of the name: the cross leaves it there', (tester) async {
@@ -546,6 +693,8 @@ void main() {
     await openOnLink(tester);
     await type(tester, 'parlare di soldi');
     await tester.tap(find.text('Link'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(kindInGrid(CaptureKind.asterisk));
     await tester.pumpAndSettle();
     await tester.tap(kindInGrid(CaptureKind.asterisk));
     await tester.pumpAndSettle();
@@ -705,7 +854,7 @@ void main() {
     await openOnLink(tester);
     await tester.tap(find.text('Link'));
     await tester.pumpAndSettle();
-    expect(link.hitTestable(), findsOneWidget);
+    expect(find.byKey(const Key('capture_kinds')).hitTestable(), findsOneWidget);
     expect(find.byKey(const Key('capture_mode_wheel')), findsNothing);
     await tester.tap(find.byKey(const ValueKey('capture_kind_seed')));
     await tester.pumpAndSettle();

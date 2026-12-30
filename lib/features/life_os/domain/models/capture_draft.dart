@@ -45,6 +45,7 @@ class CaptureDraft extends Equatable {
           ignored: entity.ignored,
           expense: entity.expense.elsewhere,
           task: entity.task.elsewhere,
+          event: entity.event,
           plan: entity.plan,
         ),
       );
@@ -70,6 +71,7 @@ class CaptureDraft extends Equatable {
           chosen: entity.chosen,
           expense: entity.expense,
           task: entity.task.elsewhere,
+          event: entity.event,
         ),
       );
 

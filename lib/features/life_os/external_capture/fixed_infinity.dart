@@ -54,6 +54,9 @@ class AppCaptureBridge extends CaptureBridge {
 
   @override
   Future<void> expensesChanged() async => ExternalSeedChanges.expenses.report();
+
+  @override
+  Future<void> eventsChanged() async => ExternalSeedChanges.events.report();
 }
 
 /// Inside the app the user is whoever the app's own auth says.
@@ -282,7 +285,8 @@ class _FixedInfinityFrameState extends State<FixedInfinityFrame> {
                       bottomPadding: media.padding.bottom,
                       onTap: _open,
                       onHoldStart: _holdStarted,
-                      onHoldMove: (dy) => _held?.moveTo(dy),
+                      onHoldMove: (details) =>
+                          _held?.moveTo(details.offsetFromOrigin, details.globalPosition),
                       onHoldEnd: () => _held?.end(),
                     ),
                   )
@@ -342,7 +346,7 @@ class FixedInfinityBar extends StatelessWidget {
   final double bottomPadding;
   final VoidCallback onTap;
   final VoidCallback onHoldStart;
-  final ValueChanged<double> onHoldMove;
+  final ValueChanged<LongPressMoveUpdateDetails> onHoldMove;
   final VoidCallback onHoldEnd;
 
   const FixedInfinityBar({
@@ -419,7 +423,7 @@ class FixedInfinityBar extends StatelessWidget {
                 key: const Key('fixed_infinity_icon'),
                 onTap: onTap,
                 onLongPressStart: (_) => onHoldStart(),
-                onLongPressMoveUpdate: (details) => onHoldMove(details.offsetFromOrigin.dy),
+                onLongPressMoveUpdate: onHoldMove,
                 onLongPressEnd: (_) => onHoldEnd(),
                 onLongPressCancel: onHoldEnd,
                 child: InfinityIcon(key: iconKey, ring: Colors.transparent),

@@ -2,18 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/expense_choices.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/expense_recipe.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/recipes/income_recipe.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/text_readers/amount_reader.dart';
 import 'package:solducci/features/life_os/external_capture/capture_controller.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/capture_chip.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/expense_split_sheet.dart';
 import 'package:solducci/models/expense_form.dart';
+import 'package:solducci/models/income_category.dart';
 import 'package:solducci/models/split_type.dart';
 import 'package:solducci/service/expense_split_rules.dart';
 
 enum _Choosing { category, day, wallet }
 
 /// Everything about an expense beyond its text: how much, what for, when, from
-/// which wallet and, in a group, between whom. Nothing is decided out of sight.
+/// which wallet and, in a group, between whom. Of an income, all but the last. Nothing is decided out of sight.
 class ExpenseChips extends StatefulWidget {
   final CaptureController controller;
   final ExpenseReading reading;
@@ -55,7 +57,8 @@ class _ExpenseChipsState extends State<ExpenseChips> {
   ExpenseReading get _reading => widget.reading;
   ExpenseChoices get _choices => _controller.entity.expense;
   ExpenseSurroundings? get _around => _controller.surroundings;
-  static final _color = CaptureKind.expense.color;
+  bool get _isIncome => _controller.kind == CaptureKind.income;
+  Color get _color => _controller.kind.color;
 
   void _choose(ExpenseChoices choices) {
     setState(() => _choosing = null);
@@ -115,7 +118,7 @@ class _ExpenseChipsState extends State<ExpenseChips> {
         ..._buildAmounts(),
         _buildCategory(),
         _buildDay(),
-        if (_controller.groupId != null) _buildSplit(),
+        if (_controller.groupId != null && !_isIncome) _buildSplit(),
         if (_paysMe) _buildWallet(),
       ];
 
@@ -156,18 +159,23 @@ class _ExpenseChipsState extends State<ExpenseChips> {
   }
 
   Widget _buildCategory() {
+    if (_isIncome) {
+      final category = IncomeRecipe.category(_reading, _choices, _around);
+      return _categoryChip(category.label, category.icon, _choices.incomeCategory == null);
+    }
     final category = ExpenseRecipe.category(_reading, _choices, _around);
-    final usual = _choices.category == null;
-    return CaptureChip(
-      key: const Key('category_chip'),
-      icon: _categoryIcon(category),
-      label: category.label,
-      description: 'Categoria ${category.label}${usual ? ', predefinita' : ''}. Tocca per cambiare',
-      state: usual ? CaptureChipState.preset : CaptureChipState.filled,
-      color: _color,
-      onTap: () => setState(() => _choosing = _Choosing.category),
-    );
+    return _categoryChip(category.label, _categoryIcon(category), _choices.category == null);
   }
+
+  Widget _categoryChip(String label, IconData icon, bool usual) => CaptureChip(
+        key: const Key('category_chip'),
+        icon: icon,
+        label: label,
+        description: 'Categoria $label${usual ? ', predefinita' : ''}. Tocca per cambiare',
+        state: usual ? CaptureChipState.preset : CaptureChipState.filled,
+        color: _color,
+        onTap: () => setState(() => _choosing = _Choosing.category),
+      );
 
   Widget _buildDay() {
     final read = _reading.date;
@@ -194,7 +202,7 @@ class _ExpenseChipsState extends State<ExpenseChips> {
   bool get _loading => _around == null;
 
   bool get _paysMe {
-    if (_controller.groupId == null) return true;
+    if (_controller.groupId == null || _isIncome) return true;
     final members = _around?.members;
     final me = _controller.userId!;
     return members == null || ExpenseRecipe.payer(_choices, members, me) == me;
@@ -210,7 +218,7 @@ class _ExpenseChipsState extends State<ExpenseChips> {
         label: _loading ? 'Portafoglio…' : 'Portafogli non disponibili',
         description: _loading
             ? 'Carico i portafogli'
-            : 'Portafogli non disponibili: la spesa si salva senza. Tocca per riprovare',
+            : 'Portafogli non disponibili: ${_isIncome ? 'l\'entrata' : 'la spesa'} si salva senza. Tocca per riprovare',
         state: CaptureChipState.empty,
         color: _color,
         onTap: _loading ? null : _controller.reloadLists,
@@ -300,6 +308,15 @@ class _ExpenseChipsState extends State<ExpenseChips> {
       );
 
   List<Widget> _buildCategories() {
+    if (_isIncome) {
+      final now = IncomeRecipe.category(_reading, _choices, _around);
+      return [
+        _back(),
+        for (final category in IncomeCategory.values)
+          _option(category.label, category.icon, category == now,
+              () => _choose(_choices.copyWith(incomeCategory: category))),
+      ];
+    }
     final now = ExpenseRecipe.category(_reading, _choices, _around);
     return [
       _back(),

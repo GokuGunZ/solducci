@@ -84,8 +84,12 @@ class MainSessionHost {
       case 'getSession':
         return _session(refresh: call.arguments == true);
       case 'seedsChanged':
-        (call.arguments == 'expenses' ? ExternalSeedChanges.expenses : ExternalSeedChanges.instance)
-            .report();
+        final changed = switch (call.arguments) {
+          'expenses' => ExternalSeedChanges.expenses,
+          'events' => ExternalSeedChanges.events,
+          _ => ExternalSeedChanges.instance,
+        };
+        changed.report();
       case 'bubbleChanged':
         bubbleChanges.value++;
     }

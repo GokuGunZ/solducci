@@ -12,6 +12,13 @@ enum CaptureKind {
     list: CaptureListType(documentType: 'todo', itemTable: 'tasks', newTitle: 'Task'),
     canOpen: true,
   ),
+  event(
+    label: 'Evento',
+    icon: Icons.event_rounded,
+    color: Color(0xFFEC4899),
+    list: CaptureListType(documentType: 'time_scenario', itemTable: 'time_scenarios'),
+    canOpen: true,
+  ),
   product(
     label: 'Prodotto',
     icon: Icons.shopping_cart_outlined,
@@ -27,6 +34,11 @@ enum CaptureKind {
     icon: Icons.payments_outlined,
     color: Color(0xFF6366F1),
     canOpen: true,
+  ),
+  income(
+    label: 'Entrata',
+    icon: Icons.savings_outlined,
+    color: Color(0xFF84CC16),
   ),
   note(
     label: 'Nota',
@@ -78,6 +90,19 @@ enum CaptureKind {
 
   /// Whether each one is a document by itself, kept in a folder instead of a list.
   bool get hasFolder => this == note;
+
+  /// Whether each one is a document by itself, with a single thing in it.
+  bool get isDocument => this == note || this == event;
+
+  /// Money coming in or going out: it lives in no list.
+  bool get isMovement => this == expense || this == income;
+
+  /// Where its rows are written.
+  String get table => switch (this) {
+        expense => 'expenses',
+        income => 'incomes',
+        _ => list!.itemTable,
+      };
 
   /// A kind written by another version of the app is read as a seed, which
   /// keeps the text.

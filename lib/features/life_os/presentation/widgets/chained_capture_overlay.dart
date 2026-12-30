@@ -1,13 +1,13 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/domain/services/flow_tree.dart';
 import 'package:solducci/features/life_os/domain/services/seed_flow_writer.dart';
 import 'package:solducci/features/life_os/presentation/widgets/dynamic_capture_bar.dart';
+import 'package:solducci/features/life_os/presentation/widgets/flow_drag.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:uuid/uuid.dart';
@@ -124,7 +124,8 @@ class ChainedCaptureOverlay extends StatefulWidget {
   State<ChainedCaptureOverlay> createState() => _ChainedCaptureOverlayState();
 }
 
-class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
+class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay>
+    with FlowDrag<ChainedCaptureOverlay> {
   final _uuid = const Uuid();
   late LifeEntity _rootSeed;
   final List<LifeEntity> _childSeeds = [];
@@ -133,23 +134,12 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
   /// Further parents given to a thought with a "figlio di" mention.
   final Map<String, List<String>> _mentionedParents = {};
 
-  // Drag state: what is moving, and where it would land (null: nowhere new)
   static const double _indent = 24;
 
   /// Deeper thoughts stop moving right, or no room would be left for the text.
   static const int _maxIndentedDepth = 5;
 
-  /// Sideways travel that changes the depth by one level.
-  static const double _levelStep = 32;
-  static const double _autoScrollEdge = 56;
-  String? _draggedId;
-  Offset? _dragStart;
-  Offset? _dragPosition;
-  Timer? _autoScroll;
-  final ValueNotifier<FlowPlace?> _place = ValueNotifier(null);
-  final _listKey = GlobalKey();
   final _rootCardKey = GlobalKey();
-  final Map<String, GlobalKey> _rowKeys = {};
 
   // Genealogy state: ancestor/parent entity if initialSeed was created as a child
   LifeEntity? _parentEntity;
@@ -231,8 +221,6 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
   void dispose() {
     // Not disposed: it may still be writing. It is collected once idle.
     _writer.removeListener(_onWriterChanged);
-    _autoScroll?.cancel();
-    _place.dispose();
     _editController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -399,7 +387,11 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
     );
   }
 
-  FlowTree get _tree => FlowTree(
+  @override
+  ScrollController get flowScroll => _scrollController;
+
+  @override
+  FlowTree get flowTree => FlowTree(
         rootId: _rootSeed.id,
         order: [for (final c in _childSeeds) c.id],
         parents: _parentMap,
@@ -407,16 +399,18 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
 
   String _titleOf(String id) => _entityOf(id).title;
 
-  /// [place] when it changes something and creates no loop, else null.
-  FlowPlace? _allowed(FlowTree tree, String dragged, FlowPlace? place) {
-    if (place == null || tree.isAt(dragged, place)) return null;
-    return tree.wouldLoop(dragged, place.parentId, _mentionedParents) ? null : place;
+  /// Not where it is already, nor where it would create a loop.
+  @override
+  FlowPlace? allowedPlace(FlowTree tree, String dragged, FlowPlace? place) {
+    final allowed = super.allowedPlace(tree, dragged, place);
+    if (allowed == null) return null;
+    return tree.wouldLoop(dragged, allowed.parentId, _mentionedParents) ? null : allowed;
   }
 
   void _moveThought(String id, FlowPlace? wanted) {
-    final tree = _tree;
+    final tree = flowTree;
     if (!tree.order.contains(id)) return;
-    final place = _allowed(tree, id, wanted);
+    final place = allowedPlace(tree, id, wanted);
     if (place == null) return;
 
     final from = tree.parentOf(id);
@@ -455,86 +449,13 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
     _writer.moveChild(id, fromParentId: from, parentId: place.parentId, siblings: siblings);
   }
 
-  void _onDragStarted(String id) {
-    setState(() => _draggedId = id);
-    _autoScroll = Timer.periodic(const Duration(milliseconds: 16), (_) => _autoScrollTick());
-  }
-
-  void _onDragUpdate(DragUpdateDetails details) {
-    _dragPosition = details.globalPosition;
-    _dragStart ??= details.globalPosition - details.delta;
-    _updatePlace();
-  }
-
-  void _onDragEnd() {
-    _autoScroll?.cancel();
-    _autoScroll = null;
-    _dragStart = null;
-    _dragPosition = null;
-    _place.value = null;
-    setState(() => _draggedId = null);
-  }
-
-  /// Keeps scrolling while the finger rests near the top or bottom edge.
-  void _autoScrollTick() {
-    final position = _dragPosition;
-    final area = _rectOf(_listKey);
-    if (position == null || area == null || !_scrollController.hasClients) return;
-    final above = area.top + _autoScrollEdge - position.dy;
-    final below = position.dy - (area.bottom - _autoScrollEdge);
-    final speed = above > 0 ? -above : (below > 0 ? below : 0.0);
-    if (speed == 0) return;
-    final scroll = _scrollController.position;
-    final target = (scroll.pixels + (speed / 6).clamp(-10.0, 10.0))
-        .clamp(scroll.minScrollExtent, scroll.maxScrollExtent);
-    if (target == scroll.pixels) return;
-    _scrollController.jumpTo(target);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _updatePlace();
-    });
-  }
-
-  Rect? _rectOf(GlobalKey? key) {
-    final box = key?.currentContext?.findRenderObject();
-    if (box is! RenderBox || !box.hasSize) return null;
-    return box.localToGlobal(Offset.zero) & box.size;
-  }
-
-  void _updatePlace() {
-    final id = _draggedId;
-    final position = _dragPosition;
-    if (id == null || position == null) return;
-    final tree = _tree;
-    final next = _allowed(tree, id, _placeAt(tree, id, position));
-    if (next == _place.value) return;
-    if (next != null) HapticFeedback.selectionClick();
-    setState(() => _place.value = next);
-  }
-
-  /// The middle of a card means inside it, its edges mean before or after it;
-  /// moving sideways makes the level deeper or shallower.
-  FlowPlace? _placeAt(FlowTree tree, String id, Offset position) {
-    final area = _rectOf(_listKey);
-    if (area == null || !area.contains(position)) return null;
-    final rootCard = _rectOf(_rootCardKey);
-    if (rootCard != null && position.dy < rootCard.top) return null;
-    if (rootCard != null && position.dy <= rootCard.bottom) return tree.inside(id, _rootSeed.id);
-
-    final levels = ((position.dx - _dragStart!.dx) / _levelStep).truncate();
-    final moving = tree.subtreeOf(id);
-    final rows = tree.rows;
-    for (final (i, row) in rows.indexed) {
-      final rect = _rectOf(_rowKeys[row.id]);
-      if (rect == null || position.dy > rect.bottom) continue;
-      if (moving.contains(row.id)) return tree.shift(id, tree.depthOf(id) + levels);
-
-      final along = (position.dy - rect.top) / rect.height;
-      if (along < 0.28) return tree.gap(id, row.id, row.depth + levels);
-      if (along <= 0.72) return tree.inside(id, row.id);
-      final after = rows.skip(i + 1).where((r) => !moving.contains(r.id)).firstOrNull;
-      return tree.gap(id, after?.id, row.depth + levels);
-    }
-    return tree.gap(id, null, levels);
+  @override
+  ({FlowPlace? place})? placeAboveRows(FlowTree tree, String dragged, Offset position) {
+    final rootCard = rectOf(_rootCardKey);
+    if (rootCard == null || position.dy > rootCard.bottom) return null;
+    return (
+      place: position.dy < rootCard.top ? null : tree.inside(dragged, _rootSeed.id),
+    );
   }
 
   /// Closes at once. What is still being written completes on its own; if
@@ -664,11 +585,11 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
 
                 // Unified Scrollable Flow: Genealogy Ancestors (scroll UP) -> Main Seed -> Evolutionary Children
                 Expanded(
-                  // Accepts anywhere: [_place] says where. A drag the system cancels
+                  // Accepts anywhere: [dropPlace] says where. A drag the system cancels
                   // never gets here, so it moves nothing.
-                  child: DragTarget<_DraggedThought>(
-                    key: _listKey,
-                    onAcceptWithDetails: (details) => _moveThought(details.data.id, _place.value),
+                  child: DragTarget<DraggedFlowRow>(
+                    key: flowAreaKey,
+                    onAcceptWithDetails: (details) => _moveThought(details.data.id, dropPlace.value),
                     builder: (context, _, __) => SingleChildScrollView(
                     controller: _scrollController,
                     physics: const BouncingScrollPhysics(),
@@ -1109,7 +1030,7 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
   }
 
   bool _isDropParent(String id) {
-    final place = _place.value;
+    final place = dropPlace.value;
     return place != null && place.inside && place.parentId == id;
   }
 
@@ -1117,12 +1038,12 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
 
   /// Every thought at any depth, each one ready to be picked up and moved.
   List<Widget> _buildTreeItems() {
-    final tree = _tree;
+    final tree = flowTree;
     final byId = {for (final c in _childSeeds) c.id: c};
     final rows = tree.rows;
-    final dragged = _draggedId;
+    final dragged = draggedId;
     final moving = dragged == null ? const <String>{} : tree.subtreeOf(dragged);
-    final place = _place.value;
+    final place = dropPlace.value;
     final showLine = place != null && !place.inside;
 
     return [
@@ -1145,9 +1066,9 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
               child: _buildDraggableThought(tree, byId[row.id]!, row.depth),
             ),
             if (showLine && place.lineBeforeId == row.id)
-              Positioned(top: -6, left: _indentOf(place.depth), right: 0, child: const _DropLine()),
+              Positioned(top: -6, left: _indentOf(place.depth), right: 0, child: const FlowDropLine(color: Color(0xFFA78BFA))),
             if (showLine && place.lineBeforeId == null && i == rows.length - 1)
-              Positioned(bottom: 2, left: _indentOf(place.depth), right: 0, child: const _DropLine()),
+              Positioned(bottom: 2, left: _indentOf(place.depth), right: 0, child: const FlowDropLine(color: Color(0xFFA78BFA))),
           ],
         ),
     ];
@@ -1157,99 +1078,40 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
     final contained = tree.subtreeOf(entity.id).length - 1;
     return Padding(
       padding: EdgeInsets.only(left: _indentOf(depth), bottom: 8),
-      child: LongPressDraggable<_DraggedThought>(
-        data: _DraggedThought(entity.id),
+      child: LongPressDraggable<DraggedFlowRow>(
+        data: DraggedFlowRow(entity.id),
         delay: const Duration(milliseconds: 300),
         // One at a time, and never the card whose text is being edited
         maxSimultaneousDrags: _editingEntityId == entity.id ||
-                (_draggedId != null && _draggedId != entity.id)
+                (draggedId != null && draggedId != entity.id)
             ? 0
             : 1,
         dragAnchorStrategy: pointerDragAnchorStrategy,
-        feedback: _buildDragFeedback(entity, contained),
-        onDragStarted: () => _onDragStarted(entity.id),
-        onDragUpdate: _onDragUpdate,
-        onDragEnd: (_) => _onDragEnd(),
+        feedback: FlowDragFeedback(
+          title: contained == 0 ? entity.title : '${entity.title}  (+$contained)',
+          color: const Color(0xFF8B5CF6),
+          place: dropPlace,
+          describe: (place) => place.parentId == _rootSeed.id
+              ? 'Nel seme principale'
+              : 'Dentro "${_titleOf(place.parentId)}"',
+        ),
+        onDragStarted: () => flowDragStarted(entity.id),
+        onDragUpdate: flowDragUpdate,
+        onDragEnd: (_) => flowDragEnd(),
         child: Semantics(
           container: true,
-          customSemanticsActions: _moveActions(tree, entity.id, depth),
+          customSemanticsActions: flowMoveActions(
+            entity.id,
+            (place) => _moveThought(entity.id, place),
+            insidePrevious: 'Sposta dentro il pensiero precedente',
+          ),
           child: KeyedSubtree(
-            key: _rowKeys.putIfAbsent(entity.id, GlobalKey.new),
+            key: flowRowKeys.putIfAbsent(entity.id, GlobalKey.new),
             child: _buildThoughtCard(
               entity,
               isNested: depth > 0,
               parentTitle: depth > 0 ? _titleOf(tree.parentOf(entity.id)) : null,
             ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  /// The same moves without dragging, for screen readers.
-  Map<CustomSemanticsAction, VoidCallback> _moveActions(FlowTree tree, String id, int depth) {
-    final parent = tree.parentOf(id);
-    final siblings = tree.childrenOf(parent);
-    final index = siblings.indexOf(id);
-    FlowPlace before(String? sibling) =>
-        FlowPlace(parentId: parent, beforeId: sibling, depth: depth);
-    final moves = {
-      if (index > 0) 'Sposta su': before(siblings[index - 1]),
-      if (index < siblings.length - 1) 'Sposta giù': before(siblings.elementAtOrNull(index + 2)),
-      if (index > 0) 'Sposta dentro il pensiero precedente': tree.inside(id, siblings[index - 1]),
-      if (depth > 0) 'Porta fuori di un livello': tree.shift(id, depth - 1),
-    };
-    return {
-      for (final MapEntry(key: label, value: place) in moves.entries)
-        if (_allowed(tree, id, place) != null)
-          CustomSemanticsAction(label: label): () => _moveThought(id, place),
-    };
-  }
-
-  /// What follows the finger: the thought, and where it would go.
-  Widget _buildDragFeedback(LifeEntity entity, int contained) {
-    return Transform.translate(
-      offset: const Offset(-28, -76), // above the finger, not under it
-      child: Material(
-        type: MaterialType.transparency,
-        child: Container(
-          constraints: const BoxConstraints(maxWidth: 260),
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          decoration: BoxDecoration(
-            color: const Color(0xFF27272F),
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: const Color(0xFF8B5CF6), width: 1.2),
-            boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.5), blurRadius: 14)],
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                contained == 0 ? entity.title : '${entity.title}  (+$contained)',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
-              ),
-              const SizedBox(height: 3),
-              ValueListenableBuilder<FlowPlace?>(
-                valueListenable: _place,
-                builder: (context, place, _) => Text(
-                  place == null
-                      ? 'Resta dov\'è'
-                      : place.parentId == _rootSeed.id
-                          ? 'Nel seme principale'
-                          : 'Dentro "${_titleOf(place.parentId)}"',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: place == null ? Colors.white54 : const Color(0xFFA78BFA),
-                    fontSize: 11,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-            ],
           ),
         ),
       ),
@@ -1406,35 +1268,6 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay> {
               ),
             ),
           if (_writer.hasFailed(entity.id)) _buildUnsavedNotice('Non salvato.'),
-        ],
-      ),
-    );
-  }
-}
-
-class _DraggedThought {
-  final String id;
-  const _DraggedThought(this.id);
-}
-
-/// Shows between two thoughts, at the depth the dragged one would have.
-class _DropLine extends StatelessWidget {
-  const _DropLine();
-
-  @override
-  Widget build(BuildContext context) {
-    return IgnorePointer(
-      child: Row(
-        children: [
-          Container(
-            width: 8,
-            height: 4,
-            decoration: BoxDecoration(
-              color: const Color(0xFFA78BFA),
-              borderRadius: BorderRadius.circular(2),
-            ),
-          ),
-          Expanded(child: Container(height: 2, color: const Color(0xFFA78BFA))),
         ],
       ),
     );

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_dates.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/task_choices.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/text_readers/task_reader.dart';
@@ -33,14 +34,7 @@ class TaskChips extends StatefulWidget {
     required this.onBack,
   });
 
-  static String dayLabel(DateTime day) {
-    final now = DateTime.now();
-    if (day == DateTime(now.year, now.month, now.day)) return 'Oggi';
-    if (day == DateTime(now.year, now.month, now.day + 1)) return 'Domani';
-    const names = ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'];
-    return '${names[day.weekday - 1]} ${day.day}/${day.month}'
-        '${day.year == now.year ? '' : '/${day.year}'}';
-  }
+  static String dayLabel(DateTime day) => CaptureDates.label(day, DateTime.now());
 
   @override
   State<TaskChips> createState() => _TaskChipsState();

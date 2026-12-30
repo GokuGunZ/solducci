@@ -20,6 +20,7 @@ class MainActivity: FlutterActivity() {
     private var alarmChannel: AlarmChannel? = null
     private var calendarChannel: CalendarChannel? = null
     private var initialEntityId: String? = null
+    private var initialCaptured: Map<String, String>? = null
     private var captureChannel: CaptureChannel? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -58,6 +59,20 @@ class MainActivity: FlutterActivity() {
             } else {
                 flutterEngine?.dartExecutor?.binaryMessenger?.let {
                     MethodChannel(it, CHANNEL).invokeMethod("openEntity", entityId)
+                }
+            }
+        }
+        if (intent?.action == ACTION_OPEN_CAPTURED) {
+            // As above: a kind of the list and an id made as its own are
+            val captured = captured(
+                intent.getStringExtra(EXTRA_KIND),
+                intent.getStringExtra(EXTRA_CAPTURED_ID),
+            ) ?: return
+            if (isInitial) {
+                initialCaptured = captured
+            } else {
+                flutterEngine?.dartExecutor?.binaryMessenger?.let {
+                    MethodChannel(it, CHANNEL).invokeMethod("openCaptured", captured)
                 }
             }
         }
@@ -130,6 +145,9 @@ class MainActivity: FlutterActivity() {
             } else if (call.method == "getInitialEntity") {
                 result.success(initialEntityId)
                 initialEntityId = null
+            } else if (call.method == "getInitialCaptured") {
+                result.success(initialCaptured)
+                initialCaptured = null
             } else if (call.method == "shareText") {
                 val send = Intent(Intent.ACTION_SEND)
                     .setType("text/plain")
@@ -159,6 +177,31 @@ class MainActivity: FlutterActivity() {
     companion object {
         private const val ACTION_OPEN_ENTITY = "com.gokugunz.solducci.OPEN_ENTITY"
         private const val EXTRA_ENTITY_ID = "entityId"
+        private const val ACTION_OPEN_CAPTURED = "com.gokugunz.solducci.OPEN_CAPTURED"
+        private const val EXTRA_KIND = "kind"
+        private const val EXTRA_CAPTURED_ID = "capturedId"
+
+        /** What the capture can open: the kinds with a page of their own. */
+        private val OPENABLE_KINDS = setOf("resource", "task", "note", "event", "expense")
+
+        private fun captured(kind: String?, id: String?): Map<String, String>? {
+            if (kind == null || id == null || kind !in OPENABLE_KINDS) return null
+            val valid = when (kind) {
+                "expense" -> id.toLongOrNull()?.takeIf { it > 0 }?.toString()
+                else -> runCatching { UUID.fromString(id).toString() }.getOrNull()
+            }
+            return if (valid == null) null else mapOf("kind" to kind, "id" to valid)
+        }
+
+        /** Opens the app on something just captured; null if it is not one it can open. */
+        fun openCapturedIntent(context: Context, kind: String?, id: String?): Intent? {
+            val captured = captured(kind, id) ?: return null
+            return openIntent(context).apply {
+                action = ACTION_OPEN_CAPTURED
+                putExtra(EXTRA_KIND, captured["kind"])
+                putExtra(EXTRA_CAPTURED_ID, captured["id"])
+            }
+        }
 
         /** Opens the app, on the given entity if any. */
         fun openIntent(context: Context, entityId: String? = null): Intent =
