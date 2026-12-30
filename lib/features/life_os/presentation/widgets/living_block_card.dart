@@ -138,6 +138,7 @@ class _LivingBlockCardState extends State<LivingBlockCard> {
                         label: const Text('Salva', style: TextStyle(fontSize: 12)),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppTheme.primary,
+                          foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         ),
                         onPressed: _save,
