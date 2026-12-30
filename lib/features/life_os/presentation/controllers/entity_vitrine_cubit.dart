@@ -7,6 +7,7 @@ import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
 import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
 import 'package:solducci/features/life_os/domain/capture/capture_plan.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_refusal.dart';
 import 'package:solducci/features/life_os/presentation/widgets/symbol_input.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
@@ -1168,7 +1169,10 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
     Map<String, dynamic> metadata = const {},
   }) async {
     final trimmed = title.trim();
-    if (trimmed.isEmpty) return false;
+    if (trimmed.isEmpty) {
+      if (submission != null) throw const CaptureRefused(CaptureRefusal.noTitle);
+      return false;
+    }
     final userId = _currentUserId ?? '';
     final isChild = relationType == RelationType.partOf;
 
@@ -1187,6 +1191,7 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
         ),
         isRetry: submission?.isRetry ?? false,
       );
+      result.throwIfRefused();
       final created = result.seed;
       if (created == null) throw StateError('Not created');
       if (!isChild && created.id != entityId) {
@@ -1212,6 +1217,9 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
         successMessage: () => done ? 'Connessione aggiunta con "${created.title}".' : null,
       ));
       return done;
+    } on CaptureRefused {
+      emit(state.copyWith(isSaving: false));
+      rethrow;
     } catch (e) {
       emit(state.copyWith(
         isSaving: false,

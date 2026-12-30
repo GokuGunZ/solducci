@@ -1,3 +1,4 @@
+import 'package:solducci/features/life_os/domain/capture/capture_refusal.dart';
 import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
@@ -314,7 +315,7 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
     bool isRetry = false,
   }) async {
     final actualTitle = SeedDraft.resolveTitle(title, mentions);
-    if (actualTitle.isEmpty) return const SeedCaptureResult.failed();
+    if (actualTitle.isEmpty) return const SeedCaptureResult.refused(CaptureRefusal.noTitle);
 
     return _capture(
       SeedDraft(
@@ -342,6 +343,12 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
       taskGateway: _taskGateway,
     ).capture(draft, isRetry: isRetry);
     if (isClosed) return result;
+
+    // The bar says what is missing
+    if (result.refusal != null) {
+      emit(state.copyWith(isCapturing: false));
+      return result;
+    }
 
     // The text stays in the bar, to be sent again with the same identity.
     if (result.isIncomplete) {

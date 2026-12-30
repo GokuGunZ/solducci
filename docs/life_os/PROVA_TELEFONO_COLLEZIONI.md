@@ -152,3 +152,17 @@ Come deve apparire: `images/aggiunta_progetto_dopo.png`, `images/aggiunta_proget
 - [ ] `<"Nome mai usato"`: la lista propone "Nuova", e salvando nasce. `#parolamaiusata`: nessuna lista, e si salva lo stesso.
 - [ ] Le stesse liste nella bolla, nella barra fissa, in "Aggiungi qualcosa a questa entità" e in una descrizione.
 - [ ] A telefono chiuso, con la tastiera aperta: lista e campo si vedono insieme. La lista è bassa, circa una riga, e scorre.
+
+## Decima prova, titolo mancante e testo non inviato (6 min)
+Usare nomi di prova e cancellarli alla fine.
+- [ ] Dal Centro, solo `!idea`: compare "Manca un titolo: scrivi come si chiama". Non parla di rete, il testo resta e la tastiera è aperta. Aggiungere un titolo a capo e inviare: il messaggio sparisce e il seme nasce.
+- [ ] Lo stesso con `<Viaggi`, scritto e anche scelto dalla lista, e con `#Stato:Pausa`. Provarlo anche dalla bolla e dalla barra fissa.
+- [ ] `@Nomechenonesiste`: dice quale nome non trova.
+- [ ] `@Progetto #Stato:Pausa`, con un progetto vero: cambia il progetto, come prima.
+- [ ] Modalità aereo, un titolo normale: qui il messaggio parla di rete.
+- [ ] Dal Centro: catturare `Prova testo`, scrivere `?Una domanda` senza inviarla e premere "Fatto". Il testo è nella barra del Centro, con la chip "Prova testo". Inviandolo, la domanda va su Prova testo e non nasce un altro seme.
+- [ ] Lo stesso con il tasto indietro e toccando fuori.
+- [ ] Lo stesso dalla barra fissa e dalla **bolla sopra un'altra app**: il testo si ritrova riaprendole. Dalla bolla provare anche a chiudere toccando l'icona.
+- [ ] Dal widget in home: il testo torna nel widget, con accanto `@Prova testo`. Toccandolo si apre la barra completa con la chip.
+- [ ] Inviare un pensiero e poi premere "Fatto": la barra è vuota.
+- [ ] Bolla: lasciare un testo nella barra, aprire un seme dalla ruota e scrivere anche lì, poi "Fatto". Non si chiude e dice di inviare o cancellare quel testo, perché la barra ne ha già uno.

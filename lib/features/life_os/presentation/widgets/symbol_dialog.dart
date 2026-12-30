@@ -53,7 +53,7 @@ class _SymbolDialogState extends State<SymbolDialog> {
     if (stored) {
       Navigator.pop(context, true);
     } else {
-      setState(() => _failed = !_input.mustChoose);
+      setState(() => _failed = !_input.needsUser);
     }
   }
 

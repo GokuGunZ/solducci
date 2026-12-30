@@ -12,6 +12,7 @@ import 'package:solducci/features/life_os/presentation/capture_kinds/capture_kin
 import 'package:solducci/features/life_os/presentation/capture_kinds/entity_capture_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/keyboard_dock.dart';
 import 'package:solducci/features/life_os/presentation/widgets/ring_carousel.dart';
+import 'package:solducci/features/life_os/presentation/widgets/chained_capture_overlay.dart';
 import 'package:solducci/features/life_os/presentation/widgets/seed_capture_flow.dart';
 
 const _size = 48.0;
@@ -220,6 +221,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
   }
 
   Future<void> _pickKind(CaptureKind kind) async {
+    if (kind != _controller.kind && _wouldLose()) return;
     HapticFeedback.selectionClick();
     // When it cannot change yet the bar says why
     await _controller.changeKind(kind);
@@ -231,7 +233,21 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
   void _tapBubble() {
     // The second tap of a double one must not undo the first
     if (_open.status == AnimationStatus.forward) return;
-    _picking ? _enter(CaptureMode.values[_spin.front]) : _close();
+    if (_picking) {
+      _enter(CaptureMode.values[_spin.front]);
+    } else if (!_wouldLose()) {
+      _close();
+    }
+  }
+
+  /// The bar holds a text already: one left in the flow would have no place.
+  bool _wouldLose() {
+    if (!_controller.hasUnkept) return false;
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text(ChainedCaptureOverlay.unkeptMessage)));
+    if (_mode != CaptureMode.capture || _picking) _enter(CaptureMode.capture);
+    return true;
   }
 
   void _startPicking() {
@@ -331,6 +347,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
 
   /// [entity] in the flow, as if just written, to add under it.
   void _openInFlow(LifeEntity entity) {
+    if (_wouldLose()) return;
     _openedFrom = _mode;
     FocusManager.instance.primaryFocus?.unfocus();
     _controller.openInFlow(entity);

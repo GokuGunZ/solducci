@@ -2,6 +2,7 @@ import 'package:equatable/equatable.dart';
 import 'package:solducci/core/logging/app_logger.dart';
 import 'package:solducci/features/life_os/domain/capture/capture_plan.dart';
 import 'package:solducci/features/life_os/domain/capture/capture_reader.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_refusal.dart';
 import 'package:solducci/features/life_os/domain/capture/collection_match.dart';
 import 'package:solducci/features/life_os/domain/capture/tag_resolver.dart';
 import 'package:solducci/features/life_os/domain/capture/written_text.dart';
@@ -176,11 +177,24 @@ class SeedDraft {
       (m.entityTitle.startsWith('${link.name} ') && title.contains('@${m.entityTitle}')));
 
   /// The text to store: the typed one, or a generated one when the seed
-  /// consists of mentions only.
+  /// consists of links only. The collection it goes in says nothing of it.
   static String resolveTitle(String text, List<SeedMention> mentions) {
     final clean = text.trim();
-    if (clean.isNotEmpty || mentions.isEmpty) return clean;
-    return 'Seme collegato a ${mentions.map((m) => m.entityTitle).join(', ')}';
+    final links = mentions.where((m) => !m.isHomeCollection);
+    if (clean.isNotEmpty || links.isEmpty) return clean;
+    return 'Seme collegato a ${links.map((m) => m.entityTitle).join(', ')}';
+  }
+
+  /// What is missing to store it, as far as the text alone can tell.
+  CaptureRefusal? refusal({required DateTime now}) {
+    if (into != null || description != null) return null;
+    if (title.trim().isEmpty) return CaptureRefusal.noTitle;
+    if (parentId != null || SeedMention.ownerAmong(mentions) != null) return null;
+    // Before `---` symbols alone are for the parts after it, which have a title
+    final only = this.plans(now: now).singleOrNull;
+    return only != null && only.isNameless && only.reading.owner == null
+        ? CaptureRefusal.noTitle
+        : null;
   }
 }
 
@@ -243,6 +257,9 @@ class SeedCaptureResult extends Equatable {
   /// only what is missing is added.
   final bool isIncomplete;
 
+  /// With [SeedCaptureStatus.failed]: nothing was tried, the text needs more.
+  final CaptureRefusal? refusal;
+
   static const incompleteMessage =
       'Salvato solo in parte. Il testo è ancora qui: riprova per aggiungere quello che manca, senza doppioni.';
 
@@ -261,9 +278,18 @@ class SeedCaptureResult extends Equatable {
     this.addedBlockIds = const {},
     this.before,
     this.isIncomplete = false,
+    this.refusal,
   });
 
   const SeedCaptureResult.failed() : this(status: SeedCaptureStatus.failed);
+
+  const SeedCaptureResult.refused(CaptureRefusal refusal)
+      : this(status: SeedCaptureStatus.failed, refusal: refusal);
+
+  /// For the callbacks of a field, which says by itself what is missing.
+  void throwIfRefused() {
+    if (refusal case final refusal?) throw CaptureRefused(refusal);
+  }
 
   /// Everything confirmed is stored or, for links, waits to be tried again: the
   /// text can go.
@@ -290,6 +316,7 @@ class SeedCaptureResult extends Equatable {
         addedBlockIds,
         before,
         isIncomplete,
+        refusal,
       ];
 }
 
@@ -330,6 +357,7 @@ class SeedCaptureService {
   /// [_captureStructured].
   Future<SeedCaptureResult> capture(SeedDraft draft, {bool isRetry = false}) async {
     final now = DateTime.now();
+    if (draft.refusal(now: now) case final refusal?) return SeedCaptureResult.refused(refusal);
     if (draft.description == null) {
       final plans = draft.plans(now: now);
       // The schema of a chosen collection says what the tags are
@@ -461,6 +489,14 @@ class SeedCaptureService {
     } catch (e, stackTrace) {
       AppLogger.error('Names of the capture not read', e, stackTrace);
       return const SeedCaptureResult.failed();
+    }
+    // A text that only names somebody needs them
+    final only = plans.singleOrNull;
+    if (intoId == null && draft.parentId == null && ownerChip == null && only != null) {
+      final name = only.isNameless ? only.reading.owner?.name : null;
+      if (name != null && resolver.entity(name) == null) {
+        return SeedCaptureResult.refused(CaptureRefusal.unknownName(name));
+      }
     }
 
     final createdCollections = <LifeEntity>[];
@@ -711,7 +747,12 @@ class SeedCaptureService {
     }
 
     final seed = first;
-    if (seed == null) return const SeedCaptureResult.failed();
+    if (seed == null) {
+      // The one chosen is not there anymore
+      return !problems && ownerChip != null
+          ? SeedCaptureResult.refused(CaptureRefusal.unknownName(ownerChip.entityTitle))
+          : const SeedCaptureResult.failed();
+    }
     return SeedCaptureResult(
       status: problems || failedMentions.isNotEmpty ? SeedCaptureStatus.partial : SeedCaptureStatus.saved,
       seed: seed,

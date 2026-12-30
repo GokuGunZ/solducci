@@ -51,8 +51,16 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
 
   // Set from the first failed quick save until the seed is stored or discarded.
   String? _unsavedSeedId;
+
+  /// What the text handed back by the full bar goes in. Shown there only, so
+  /// it is sent from there.
+  List<SeedMention> _links = const [];
+  String? _linksGroupId;
   bool _isExpandedOverlayOpen = false;
   String? _statusBanner;
+
+  /// The text [_statusBanner] says something is missing in.
+  String? _refusedText;
   Timer? _bannerTimer;
   List<LifeEntity> _cachedEntities = const [];
 
@@ -105,8 +113,16 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
   void _onTextChanged() {
     if (_isExpandedOverlayOpen || _isSaving) return;
     final text = _textController.text;
+    // What was missing may be there now
+    if (_refusedText != null && _refusedText != text) {
+      setState(() {
+        _refusedText = null;
+        _statusBanner = null;
+      });
+    }
     if (text.isEmpty) {
       _unsavedSeedId = null;
+      if (_links.isNotEmpty) setState(() => _links = const []);
       return;
     }
 
@@ -126,7 +142,7 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
 
     // A symbol: there are its chips and what it will do
     final hasSymbol = CapturePreview.marks(text).isNotEmpty;
-    if (hasNewline || exceedsSingleLine || hasTrigger || hasSymbol) {
+    if (_links.isNotEmpty || hasNewline || exceedsSingleLine || hasTrigger || hasSymbol) {
       _openSeamlessCaptureOverlay();
     }
   }
@@ -151,7 +167,10 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
       targetUserId = Supabase.instance.client.auth.currentUser?.id;
     } catch (_) {}
 
-    if (currentContext?.isView == true) {
+    // Already on its way somewhere: there is nothing to ask
+    if (currentContext?.isView == true && _links.isNotEmpty) {
+      targetGroupId = _linksGroupId;
+    } else if (currentContext?.isView == true) {
       if (!mounted) {
         _isExpandedOverlayOpen = false;
         return;
@@ -193,6 +212,16 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
       return;
     }
 
+    // The links belong to the context they were made in
+    var draft = CaptureDraft(
+      text: initialText,
+      mentions: _linksGroupId == targetGroupId ? _links : const [],
+      groupId: targetGroupId,
+      // An earlier attempt may have stored part of it
+      seedId: _unsavedSeedId,
+    );
+    var unsent = const CaptureDraft();
+
     _focusNode.unfocus();
     String? textHandedBack;
 
@@ -210,13 +239,15 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
               type: MaterialType.transparency,
               child: SeedCaptureFlow(
                 initialText: initialText,
-                // An earlier attempt may have stored part of it
-                initialDraft: CaptureDraft(
-                  text: initialText,
-                  groupId: targetGroupId,
-                  seedId: _unsavedSeedId,
-                ),
-                onDraftChanged: (draft) => _unsavedSeedId = draft.seedId,
+                initialDraft: draft,
+                onDraftChanged: (changed) {
+                  draft = changed;
+                  _unsavedSeedId = changed.seedId;
+                },
+                keepUnsent: (changed) {
+                  unsent = changed;
+                  return true;
+                },
                 // Those read are of the current context, not of a group picked now
                 collections: currentContext?.isView == true && targetGroupId != null
                     ? null
@@ -230,16 +261,14 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
                 targetGroupId: targetGroupId,
                 onTextSyncedBack: (remainingText) {
                   textHandedBack = remainingText;
-                  if (mounted) {
-                    _textController.value = TextEditingValue(
-                      text: remainingText,
-                      selection: TextSelection.collapsed(offset: remainingText.length),
-                    );
-                  }
+                  if (mounted) _takeBack(draft.withText(remainingText));
                 },
                 onSavedAfterClose: () {
                   if (!mounted) return;
-                  if (_textController.text == textHandedBack) _textController.clear();
+                  if (_textController.text == textHandedBack) {
+                    _unsavedSeedId = null;
+                    _takeBack(const CaptureDraft());
+                  }
                   _showSavedBanner();
                 },
                 onClose: (submitted) {
@@ -254,13 +283,28 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
       ),
     );
 
+    if (didSubmit == true && mounted) _takeBack(unsent);
     _isExpandedOverlayOpen = false;
     if (didSubmit == true && mounted) {
-      _textController.clear();
       // It may have created collections
       unawaited(_prefetchAvailableEntities());
       _showSavedBanner();
     }
+  }
+
+  /// The text of the full bar or of the flow, without opening either again.
+  void _takeBack(CaptureDraft draft) {
+    final wasOpen = _isExpandedOverlayOpen;
+    _isExpandedOverlayOpen = true;
+    _textController.value = TextEditingValue(
+      text: draft.text,
+      selection: TextSelection.collapsed(offset: draft.text.length),
+    );
+    _isExpandedOverlayOpen = wasOpen;
+    setState(() {
+      _links = draft.mentions;
+      _linksGroupId = draft.groupId;
+    });
   }
 
   void _showSavedBanner() {
@@ -276,7 +320,9 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
 
   Future<void> _submitCapture() async {
     final text = _textController.text.trim();
-    if (text.isEmpty || _isSaving) return;
+    if (_isSaving) return;
+    if (_links.isNotEmpty) return _openSeamlessCaptureOverlay();
+    if (text.isEmpty) return;
 
     HapticFeedback.lightImpact();
     setState(() {
@@ -328,6 +374,17 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
         ),
         isRetry: isRetry,
       );
+      if (result.refusal case final refusal?) {
+        if (!isRetry) _unsavedSeedId = null;
+        if (mounted) {
+          setState(() {
+            _isSaving = false;
+            _refusedText = _textController.text;
+            _statusBanner = refusal.short;
+          });
+        }
+        return;
+      }
       final createdSeed = result.seed;
       if (createdSeed == null || result.isIncomplete) {
         if (mounted) {
@@ -369,8 +426,13 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
 
         // Open the exact same ChainedCaptureOverlay experience as LifeOS Center
         if (getIt.isRegistered<EntityRelationRepository>()) {
+          var unsent = const CaptureDraft();
           await ChainedCaptureOverlay.showModal(
             context,
+            keepUnsent: (changed) {
+              unsent = changed;
+              return true;
+            },
             initialSeed: createdSeed,
             captured: result,
             availableEntities: availableEntities,
@@ -381,6 +443,7 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
             entityRepository: repository,
             relationRepository: getIt<EntityRelationRepository>(),
           );
+          if (mounted && !unsent.isEmpty) _takeBack(unsent);
         }
       }
     } catch (e) {
@@ -401,7 +464,9 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
       currentContext = DashboardContextScope.of(context);
     } catch (_) {}
     String? targetGroupId = currentContext?.groupId;
-    if (currentContext?.isView == true) {
+    if (currentContext?.isView == true && _links.isNotEmpty) {
+      targetGroupId = _linksGroupId;
+    } else if (currentContext?.isView == true) {
       final choice = await ViewGroupPickerSheet.show(
         context,
         title: 'Life OS',
@@ -414,10 +479,11 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
     final created = await StructuredCaptureSheet.show(
       context,
       initialTitle: text.isNotEmpty ? text : null,
+      initialMentions: _linksGroupId == targetGroupId ? _links : const [],
       groupId: targetGroupId,
     );
     if (created != null && mounted) {
-      _textController.clear();
+      _takeBack(const CaptureDraft());
       setState(() {
         _statusBanner = '✓ Progetto creato';
       });
@@ -461,6 +527,10 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
             color: Color(0xFF8B5CF6),
           ),
           const SizedBox(width: 10),
+          if (_links.isNotEmpty) ...[
+            _buildDestination(is4x1 ? 120 : 64),
+            const SizedBox(width: 8),
+          ],
 
           // Direct input line
           Expanded(
@@ -525,6 +595,26 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  /// Where the text left in the flow was going.
+  Widget _buildDestination(double maxWidth) {
+    final to = SeedMention.ownerAmong(_links) ?? _links.first;
+    return ConstrainedBox(
+      key: const Key('capture_destination'),
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: Text(
+        '@${to.entityTitle}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        semanticsLabel: 'Va in ${to.entityTitle}',
+        style: const TextStyle(
+          color: Color(0xFFA5B4FC),
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
@@ -606,6 +696,10 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
+              if (_links.isNotEmpty) ...[
+                Flexible(child: _buildDestination(160)),
+                const SizedBox(width: 8),
+              ],
               GestureDetector(
                 onTap: _submitCapture,
                 onLongPress: _handleStructuredCapture,

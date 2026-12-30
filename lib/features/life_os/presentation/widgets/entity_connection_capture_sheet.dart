@@ -248,7 +248,7 @@ class _EntityConnectionCaptureSheetState
     if (created) {
       Navigator.of(context).pop(result);
     } else {
-      setState(() => _failed = !_input.mustChoose);
+      setState(() => _failed = !_input.needsUser);
     }
   }
 

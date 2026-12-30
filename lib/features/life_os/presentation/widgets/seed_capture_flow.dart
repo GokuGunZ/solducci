@@ -17,8 +17,9 @@ abstract interface class SeedCaptureHost {
 
   SeedFlowWriter writerFor(LifeEntity root);
 
-  /// Keeps for the next opening a text left unsent in the flow. False when
-  /// another one is kept already.
+  /// Keeps for the next opening the text being written in the flow, at every
+  /// change of it: an empty one was sent or deleted. False when it cannot,
+  /// having another one already.
   bool keepUnsent(CaptureDraft draft);
 
   /// What to tell the user about the last failed [capture].
@@ -62,6 +63,9 @@ class SeedCaptureFlow extends StatefulWidget {
   final OpenEntityCallback? onOpenEntity;
 
   final SeedCaptureHost? host;
+
+  /// Without a [host], the same as [SeedCaptureHost.keepUnsent].
+  final bool Function(CaptureDraft unsent)? keepUnsent;
 
   /// Stores `[ ]` lines as tasks when the flow stores the seed itself.
   final CapturedTaskStore? taskGateway;
@@ -111,6 +115,7 @@ class SeedCaptureFlow extends StatefulWidget {
     this.onDraftChanged,
     this.onOpenEntity,
     this.host,
+    this.keepUnsent,
     this.taskGateway,
     this.initialDraft,
     this.destination,
@@ -190,6 +195,10 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
           ).capture(draft, isRetry: submission.isRetry);
 
     final seed = result.seed;
+    if (result.refusal != null) {
+      if (mounted) setState(() => _isCapturing = false);
+      result.throwIfRefused();
+    }
     if (!mounted) {
       if (result.isDone) onSavedAfterClose?.call();
       return result.isDone;
@@ -240,7 +249,7 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
               taskStore: widget.taskGateway,
               captured: _captured,
               onOpenEntity: widget.onOpenEntity,
-              keepUnsent: widget.host?.keepUnsent,
+              keepUnsent: widget.host?.keepUnsent ?? widget.keepUnsent,
               writerFor: widget.host?.writerFor,
               mentionStatus: widget.mentionStatus,
               composerInset: widget.composerInset,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:solducci/core/di/service_locator.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_refusal.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/data/repositories/task_service_entity_tasks.dart';
@@ -106,6 +107,8 @@ class _StructuredCaptureSheetState extends State<StructuredCaptureSheet> {
   Future<void> _addSubIdea() async {
     if (_isSaving) return;
     final added = await _subIdea.send((submission) async {
+      // Only the collection it would go in
+      if (submission.text.isEmpty) throw const CaptureRefused(CaptureRefusal.noTitle);
       _subIdeas.add(submission);
       return true;
     });
@@ -147,7 +150,7 @@ class _StructuredCaptureSheetState extends State<StructuredCaptureSheet> {
     }
     setState(() {
       _isSaving = false;
-      _errorMessage = _title.mustChoose
+      _errorMessage = _title.needsUser
           ? null
           : 'Non salvato del tutto: verifica la connessione. È ancora tutto qui, riprova.';
     });
@@ -181,6 +184,8 @@ class _StructuredCaptureSheetState extends State<StructuredCaptureSheet> {
       ),
       isRetry: isRetry,
     );
+    if (root.refusal != null) _hasAttempted = isRetry;
+    root.throwIfRefused();
     final project = root.seed;
     if (project == null || !isStored(root)) return null;
     for (final (i, idea) in _subIdeas.indexed) {

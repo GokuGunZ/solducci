@@ -61,6 +61,13 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
   List<SeedMention> _activeChainMentions = const [];
   SeedCaptureResult? _activeChainCaptured;
 
+  /// What is in the capture bar. A new [_barId] starts it over from it.
+  CaptureDraft _barDraft = const CaptureDraft();
+  int _barId = 0;
+
+  /// What is being written in the flow, for the bar when it closes.
+  CaptureDraft _unsent = const CaptureDraft();
+
   @override
   void initState() {
     super.initState();
@@ -72,6 +79,16 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
     ExternalSeedChanges.instance.removeListener(_reload);
     super.dispose();
   }
+
+  /// What was not sent goes on in the bar, still on its way to the same place.
+  /// In another context its links would not hold: they belong to the first.
+  void _closeChain(String? groupId) => setState(() {
+        _activeChainRootSeed = null;
+        if (_unsent.isEmpty) return;
+        _barDraft = _unsent.groupId == groupId ? _unsent : _unsent.movedTo(groupId);
+        _unsent = const CaptureDraft();
+        _barId++;
+      });
 
   void _reload() => context.read<LifeOsCenterCubit>().loadEntities();
 
@@ -146,6 +163,9 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
 
                     // 2. Redesigned Dynamic Capture Bar with Spatial Morphing & Mentions
                     DynamicCaptureBar(
+                      key: ValueKey('capture_bar_$_barId'),
+                      initialDraft: _barDraft,
+                      onDraftChanged: (draft) => _barDraft = draft,
                       availableEntities: allEntities,
                       collections: state.collections,
                       isCapturing: state.isCapturing,
@@ -158,8 +178,10 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
                           seedId: submission.seedId,
                           isRetry: submission.isRetry,
                         );
+                        result.throwIfRefused();
                         if (result.isDone && mounted) {
                           setState(() {
+                            _unsent = const CaptureDraft();
                             _activeChainRootSeed = result.seed;
                             _activeChainMentions = submission.mentions;
                             _activeChainCaptured = result;
@@ -232,7 +254,11 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
                   relationRepository: getIt<EntityRelationRepository>(),
                   collections: state.collections,
                   taskStore: TaskServiceEntityTasks.registered,
-                  onDismiss: () => setState(() => _activeChainRootSeed = null),
+                  keepUnsent: (unsent) {
+                    _unsent = unsent;
+                    return true;
+                  },
+                  onDismiss: () => _closeChain(cubit.captureGroupId),
                   onReturned: () {
                     if (mounted) cubit.loadEntities();
                   },

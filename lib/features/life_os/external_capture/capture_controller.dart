@@ -110,6 +110,14 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
 
   final Map<String, SeedFlowWriter> _writers = {};
   Timer? _draftTimer;
+
+  /// The bar's own draft, empty, while [draft] is what is being written in the
+  /// flow.
+  CaptureDraft? _beforeFlow;
+
+  /// Something is written in the flow that has no place here: the bar holds
+  /// another text.
+  bool hasUnkept = false;
   int _capturing = 0;
   bool _resuming = false;
 
@@ -244,6 +252,8 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     // Outside the app nothing reminds the user of a group chosen earlier.
     if (draft.isEmpty) draft = const CaptureDraft();
     _writers.removeWhere((_, w) => !w.hasPending && !w.hasFailures);
+    _beforeFlow = null;
+    hasUnkept = false;
     opened = null;
     receipt = null;
     entityFailure = null;
@@ -455,15 +465,27 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
 
   @override
   void draftChanged(CaptureDraft changed) {
+    _beforeFlow = null;
     // The bar of the seeds knows nothing of what other kinds keep aside
     _keep(changed.copyWith(entity: draft.entity));
   }
 
   @override
   bool keepUnsent(CaptureDraft unsent) {
-    if (!draft.isEmpty) return false;
-    draft = CaptureDraft(text: unsent.text, mentions: unsent.mentions, groupId: groupId);
-    unawaited(_flushDraft());
+    final before = _beforeFlow ?? (draft.isEmpty ? draft : null);
+    if (before == null) {
+      hasUnkept = !unsent.isEmpty;
+      return !hasUnkept;
+    }
+    if (unsent.isEmpty) {
+      // Sent or deleted: at once, or the next opening would offer it again
+      if (_beforeFlow != null) draft = before;
+      _beforeFlow = null;
+      unawaited(_flushDraft());
+      return true;
+    }
+    _beforeFlow = before;
+    _keep(CaptureDraft(text: unsent.text, mentions: unsent.mentions, groupId: groupId));
     return true;
   }
 
@@ -475,6 +497,10 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
 
   @override
   Future<SeedCaptureResult> capture(SeedDraft seed, {required bool isRetry}) async {
+    // Before asking anything of the network, which may not be there
+    if (seed.refusal(now: DateTime.now()) case final refusal?) {
+      return SeedCaptureResult.refused(refusal);
+    }
     final bar = barId;
     _capturing++;
     _updateBusy();
@@ -1307,6 +1333,8 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
 
   void _restartBar(CaptureDraft content) {
     draft = content;
+    _beforeFlow = null;
+    hasUnkept = false;
     opened = null;
     barId++;
     notifyListeners();

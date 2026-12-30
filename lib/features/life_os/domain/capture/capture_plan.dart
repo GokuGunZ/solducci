@@ -128,6 +128,10 @@ class CapturePlan extends Equatable {
 
   bool get isAddition => title == null;
 
+  /// Only of symbols that say something of an entity, with none to say it of
+  /// but, if any, the one it names.
+  bool get isNameless => isAddition && items.isEmpty;
+
   /// A single line with at most `#tags` and inline `@`: stored the old way.
   bool get isPlain =>
       title != null &&

@@ -383,6 +383,7 @@ class _LifeOsExplorerViewState extends State<LifeOsExplorerView> {
             ),
             isRetry: submission.isRetry,
           );
+          result.throwIfRefused();
           return result.isDone && result.failedMentions.isEmpty;
         },
         hint: 'Es. Da leggere, Moduli, Persone',

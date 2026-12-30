@@ -63,8 +63,9 @@ class ChainedCaptureOverlay extends StatefulWidget {
   /// one, which closes unless something in it is not stored yet.
   final OpenEntityCallback? onOpenEntity;
 
-  /// With [onOpenEntity]: keeps the text left in the composer. False when it
-  /// cannot, and then nothing is opened.
+  /// Keeps what is in the composer, told at every change of it so that no way
+  /// out can lose it; empty once sent. False when it cannot: then the flow is
+  /// not left before the user sends or deletes it.
   final bool Function(CaptureDraft unsent)? keepUnsent;
 
   /// The page opened from here was left: what it shows may have changed.
@@ -82,6 +83,9 @@ class ChainedCaptureOverlay extends StatefulWidget {
   /// [initialSeed] was not just written but opened again: its existing children
   /// are shown, and new ones go under it like in a freshly written seed.
   final bool continuing;
+
+  static const unkeptMessage =
+      'Prima invia o cancella il testo che hai scritto: nella barra ce n\'è già un altro.';
 
   const ChainedCaptureOverlay({
     super.key,
@@ -120,6 +124,7 @@ class ChainedCaptureOverlay extends StatefulWidget {
     CapturedTaskStore? taskStore,
     required LifeEntityRepository entityRepository,
     required EntityRelationRepository relationRepository,
+    bool Function(CaptureDraft unsent)? keepUnsent,
     void Function(LifeEntity updatedSeed)? onSeedUpdated,
     void Function(LifeEntity newSeed)? onSeedAdded,
     void Function(LifeEntity newSeed, String parentId)? onChildSeedAdded,
@@ -145,6 +150,7 @@ class ChainedCaptureOverlay extends StatefulWidget {
                 taskStore: taskStore,
                 entityRepository: entityRepository,
                 relationRepository: relationRepository,
+                keepUnsent: keepUnsent,
                 onDismiss: () {
                   if (Navigator.of(routeCtx).canPop()) {
                     Navigator.of(routeCtx).pop();
@@ -213,6 +219,8 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay>
 
   /// What is in the composer and was not sent.
   CaptureDraft _unsent = const CaptureDraft();
+  bool _isKept = true;
+  bool _closing = false;
 
   bool _opening = false;
 
@@ -387,15 +395,11 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay>
     }
     if (_notOpened != null) setState(() => _notOpened = null);
 
-    final isUnsent = _unsent.text.trim().isNotEmpty || _unsent.mentions.isNotEmpty;
+    final isUnsent = !_unsent.isEmpty;
     final open = widget.onOpenEntity;
     if (open != null) {
-      if (isUnsent && !(widget.keepUnsent?.call(_unsentForLater()) ?? false)) {
-        return _stay(
-          'Prima invia o cancella il testo qui sotto: aprendo andrebbe perso.',
-          entity,
-          item,
-        );
+      if (isUnsent && (widget.keepUnsent == null || !_isKept)) {
+        return _stay(ChainedCaptureOverlay.unkeptMessage, entity, item);
       }
       open(entity, item: item);
       return;
@@ -416,21 +420,52 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay>
     if (_scrollController.hasClients) _scrollController.jumpTo(0); // where it is said
   }
 
-  /// The text of the composer, still to go where it was being added.
-  CaptureDraft _unsentForLater() {
+  void _keepUnsent() {
+    final keep = widget.keepUnsent;
+    if (keep != null) _isKept = keep(_unsentForLater());
+  }
+
+  /// The text of the composer, still to go where sending it here would have
+  /// put it. [targetIsGone]: with nowhere to go.
+  CaptureDraft _unsentForLater({bool targetIsGone = false}) {
+    if (_unsent.isEmpty) return const CaptureDraft();
+    final groupId = _rootSeed.groupId;
+    final others = _unsent.mentions;
+    if (targetIsGone) {
+      return CaptureDraft(
+        text: _unsent.text,
+        groupId: groupId,
+        mentions: [for (final m in others) if (m.entityId != _rootSeed.id) m],
+      );
+    }
     final target = _entityOf(_targetParentId ?? _rootSeed.id);
+    final plans = SeedDraft(seedId: '', title: _unsent.text).plans(now: DateTime.now());
+    final typedOwner = plans.map((p) => p.reading.owner?.name).nonNulls.firstOrNull;
+    final names = typedOwner != null || SeedMention.ownerAmong(others) != null;
+    // Something said of whom it names is theirs, not of what is open
+    if (names && plans.isNotEmpty && plans.every((p) => p.isAddition)) {
+      return CaptureDraft(text: _unsent.text, groupId: groupId, mentions: others);
+    }
+    SeedMention under(LifeEntity entity, {bool leading = false}) => SeedMention(
+          entityId: entity.id,
+          entityTitle: entity.title,
+          role: entity.semanticRole,
+          relationType: RelationType.partOf,
+          isLeadingTag: leading,
+        );
+    // A chip takes the place of a typed owner, which becomes one too
+    final owners = _named(typedOwner);
+    final chips = [
+      under(target, leading: true),
+      if (owners.length == 1 && owners.single.id != target.id) under(owners.single),
+    ];
     return CaptureDraft(
       text: _unsent.text,
+      groupId: groupId,
       mentions: [
-        SeedMention(
-          entityId: target.id,
-          entityTitle: target.title,
-          role: target.semanticRole,
-          relationType: RelationType.partOf,
-          isLeadingTag: true,
-        ),
-        for (final m in _unsent.mentions)
-          if (m.entityId != target.id) m,
+        ...chips,
+        for (final m in others)
+          if (!chips.any((c) => c.entityId == m.entityId)) m,
       ],
     );
   }
@@ -448,7 +483,11 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay>
       return; // as it was
     }
     if (!mounted) return;
-    if (found.first == null) return widget.onDismiss(); // deleted there
+    if (found.first == null) {
+      // Deleted there
+      widget.keepUnsent?.call(_unsentForLater(targetIsGone: true));
+      return widget.onDismiss();
+    }
     setState(() {
       for (final (i, entity) in found.indexed) {
         final id = shown[i].id;
@@ -593,12 +632,14 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay>
         _targetParentTitle = entity.title;
       }
     });
+    _keepUnsent();
   }
 
   Future<void> _handleThoughtCapture(String text, List<SeedMention> mentions) async {
     final clean = text.trim();
     if (clean.isEmpty && mentions.isEmpty) return;
     if (_notOpened != null) setState(() => _notOpened = null);
+    final isHomeOnly = clean.isEmpty && mentions.every((m) => m.isHomeCollection);
 
     final now = DateTime.now();
     final activeTargetId = _targetParentId ?? _rootSeed.id;
@@ -607,7 +648,7 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay>
           seedId: newChildId,
           userId: _rootSeed.userId,
           groupId: _rootSeed.groupId,
-          title: clean.isNotEmpty ? clean : 'Seme collegato',
+          title: clean.isNotEmpty ? clean : (isHomeOnly ? '' : 'Seme collegato'),
           mentions: mentions,
           into: into,
           parentId: into == null ? activeTargetId : null,
@@ -617,7 +658,7 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay>
         );
     final plans = draftFor().plans(now: now);
     final first = plans.firstOrNull;
-    if (first != null && plans.every((p) => p.isAddition)) {
+    if (isHomeOnly || (first != null && plans.every((p) => p.isAddition))) {
       // No thought of its own: it is something of the target, or of whom it names
       final chip = SeedMention.ownerAmong(mentions)?.entityTitle;
       final names = chip != null || plans.any((p) => p.reading.owner != null);
@@ -713,13 +754,15 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay>
   }
 
   /// The entities a typed `@Name` can stand for.
-  List<String> _idsNamed(String? name) {
+  List<String> _idsNamed(String? name) => [for (final e in _named(name)) e.id];
+
+  List<LifeEntity> _named(String? name) {
     if (name == null) return const [];
     final key = TagResolver.normalize(name);
-    return [
-      for (final e in [_rootSeed, ..._childSeeds, ...widget.availableEntities])
-        if (TagResolver.normalize(e.title) == key) e.id,
-    ];
+    return {
+      for (final e in [...widget.availableEntities, ..._childSeeds, _rootSeed])
+        if (TagResolver.normalize(e.title) == key) e.id: e,
+    }.values.toList();
   }
 
   /// Something with symbols was stored: what it created or changed is known now.
@@ -873,7 +916,21 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay>
 
   /// Closes at once. What is still being written completes on its own; if
   /// something cannot be stored the user is told, wherever they are by then.
-  void _close() {
+  /// Nothing written is lost: a title being changed is saved, a text not sent
+  /// yet is kept, or the flow stays.
+  Future<void> _close() async {
+    if (_closing) return;
+    if (_editingEntityId case final editing?) {
+      _closing = true;
+      if (_edit!.text.text.trim().isNotEmpty) await _saveEdit(_entityOf(editing));
+      _closing = false;
+      if (!mounted) return;
+      // Something is still to be chosen in it
+      if (_edit!.needsUser) return;
+    }
+    if (!_unsent.isEmpty && !_isKept) {
+      return _stay(ChainedCaptureOverlay.unkeptMessage, _rootSeed, null);
+    }
     final messenger = ScaffoldMessenger.maybeOf(context);
     if (widget.writerFor == null && (_writer.hasPending || _writer.hasFailures)) {
       unawaited(_reportUnsaved(_writer, messenger));
@@ -930,6 +987,7 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay>
             _targetParentId = null;
             _targetParentTitle = null;
           });
+          _keepUnsent();
           return;
         }
         _close();
@@ -1108,7 +1166,10 @@ class _ChainedCaptureOverlayState extends State<ChainedCaptureOverlay>
                     borderRadius: widget.composerInset == null ? 16 : 24,
                     minHeight: widget.composerInset == null ? 0 : 48,
                     onCaptureWithMentions: _handleThoughtCapture,
-                    onDraftChanged: (draft) => _unsent = draft,
+                    onDraftChanged: (draft) {
+                      _unsent = draft;
+                      _keepUnsent();
+                    },
                     availableEntities: widget.availableEntities,
                     collections: widget.collections,
                     taskStore: widget.taskStore,

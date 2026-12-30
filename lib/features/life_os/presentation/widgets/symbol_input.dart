@@ -5,6 +5,7 @@ import 'package:solducci/features/life_os/domain/capture/capture_choices.dart';
 import 'package:solducci/features/life_os/domain/capture/capture_plan.dart';
 import 'package:solducci/features/life_os/domain/capture/capture_preview.dart';
 import 'package:solducci/features/life_os/domain/capture/capture_reader.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_refusal.dart';
 import 'package:solducci/features/life_os/domain/capture/collection_match.dart';
 import 'package:solducci/features/life_os/domain/capture/tag_resolver.dart';
 import 'package:solducci/features/life_os/domain/capture/written_text.dart';
@@ -154,6 +155,12 @@ class SymbolInput extends ChangeNotifier {
 
   /// The user tried to send without saying which collection.
   bool get mustChoose => _mustChoose;
+
+  /// Why what was sent was not taken, until the text changes.
+  CaptureRefusal? refusal;
+
+  /// It is up to the user, and the field says what: trying again is no use.
+  bool get needsUser => _mustChoose || refusal != null;
   bool get isEmpty => text.text.trim().isEmpty && mentions.isEmpty;
   bool get isEdit => _use == _Use.edit;
   bool get createsEntity => _use == _Use.create;
@@ -201,6 +208,7 @@ class SymbolInput extends ChangeNotifier {
     mentions.clear();
     unsavedId = null;
     _mustChoose = false;
+    refusal = null;
     if (isEdit) _written = WrittenText.saved(saved);
     if (text.text != saved) text.text = saved;
     _notify();
@@ -226,6 +234,7 @@ class SymbolInput extends ChangeNotifier {
         cursor: selection.isValid && selection.isCollapsed ? selection.baseOffset : null,
       );
       _mustChoose = false;
+      refusal = null;
       _forgetDiscarded();
       _report();
     }
@@ -542,6 +551,7 @@ class SymbolInput extends ChangeNotifier {
   void chooseCollection(LifeEntity collection, {ChoiceTrigger? at}) {
     HapticFeedback.lightImpact();
     _mustChoose = false;
+    refusal = null;
     trigger = null;
     if (at != null) {
       text.value = CaptureSymbols.withoutCollection(
@@ -571,7 +581,7 @@ class SymbolInput extends ChangeNotifier {
   // --- Sending ---------------------------------------------------------------
 
   /// Hands what is written to [store], which tells whether it is safe and must
-  /// not throw. Until it is, text and names stay in place and can be sent again
+  /// not throw, but for [CaptureRefused]. Until it is, text and names stay in place and can be sent again
   /// with the same identity. True once stored; false also when the user has to
   /// choose the collection first.
   Future<bool> send(
@@ -580,6 +590,8 @@ class SymbolInput extends ChangeNotifier {
   }) async {
     if (_isBusy || (!isEdit && isEmpty)) return false;
     _isBusy = true;
+    refusal = null;
+    final cursor = text.selection;
     final current = reading;
     if (!_loaded && (current.collections.isNotEmpty || current.links.isNotEmpty)) {
       await _ensureLoaded();
@@ -617,6 +629,14 @@ class SymbolInput extends ChangeNotifier {
     var stored = false;
     try {
       stored = await store(submission);
+    } on CaptureRefused catch (e) {
+      // Nothing was tried: what is sent next is a first attempt
+      if (keepsIdentity && !isRetry) {
+        unsavedId = null;
+        _report();
+      }
+      refusal = e.refusal;
+      _backToWriting(cursor);
     } finally {
       _isBusy = false;
       if (!stored) _notify();
@@ -640,6 +660,17 @@ class SymbolInput extends ChangeNotifier {
     }
     _notify();
     return true;
+  }
+
+  /// The send key may have closed the keyboard. Once the field can be written
+  /// in again.
+  void _backToWriting(TextSelection cursor) {
+    final written = text.text;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_disposed || text.text != written) return;
+      focus.requestFocus();
+      if (cursor.isValid) text.selection = cursor;
+    });
   }
 
   /// An edit made by a key of ours: the field follows it as it does typing.
@@ -696,6 +727,7 @@ class SymbolHelp extends StatelessWidget {
           WidgetsBinding.instance.addPostFrameCallback((_) => input.readOwners(toPlace));
         }
         final parts = [
+          if (input.refusal case final refusal?) _buildRefusal(refusal),
           if (trigger != null)
             ChoicePicker(
               symbol: LifeOsSymbol.of(trigger.symbol),
@@ -721,6 +753,32 @@ class SymbolHelp extends StatelessWidget {
       },
     );
   }
+
+  Widget _buildRefusal(CaptureRefusal refusal) => Semantics(
+        liveRegion: true,
+        child: Container(
+          key: const Key('capture_refusal'),
+          margin: const EdgeInsets.symmetric(vertical: 4),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: const Color(0xFF27272A),
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: const Color(0xFFF59E0B).withOpacity(0.6)),
+          ),
+          child: Row(
+            children: [
+              const Icon(Icons.edit_outlined, color: Color(0xFFF59E0B), size: 16),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  refusal.message,
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
 
   Widget _buildFeedback() {
     final text = input.text;

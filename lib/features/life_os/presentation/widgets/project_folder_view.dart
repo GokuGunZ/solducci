@@ -429,6 +429,7 @@ class _ProjectFolderViewState extends State<ProjectFolderView> {
       ),
       isRetry: title.isRetry,
     );
+    result.throwIfRefused();
     final child = result.seed;
     if (child == null || !isStored(result)) return false;
     // Without a title it was added to an entity that has its own description
@@ -783,7 +784,7 @@ class _NewChildFormState extends State<_NewChildForm> {
     if (done) {
       widget.onDone();
     } else {
-      setState(() => _failed = !_title.mustChoose && !_note.mustChoose);
+      setState(() => _failed = !_title.needsUser && !_note.needsUser);
     }
   }
 
