@@ -17,6 +17,9 @@ class BentoWidgetPreviewFactory {
     } else if (cols == 2 && rows == 2) {
       // 2x2: quadrato medio
       return Size((maxWidth * 0.62).clamp(180.0, 225.0), 125.0);
+    } else if (cols <= 3 && rows >= 5) {
+      // 2x5 / 3x5: tastierino con riga descrizione
+      return Size(cols == 3 ? (maxWidth * 0.85).clamp(240.0, 300.0) : (maxWidth * 0.62).clamp(180.0, 225.0), 170.0);
     } else if (cols == 2 && rows >= 3) {
       // 2x3: verticale alto
       return Size((maxWidth * 0.62).clamp(180.0, 225.0), 150.0);
@@ -481,6 +484,18 @@ class BentoWidgetPreviewFactory {
               ),
             ),
           ],
+        ),
+
+        // Description row
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 3),
+          child: Row(
+            children: [
+              Icon(Icons.edit_rounded, size: 9, color: Colors.white38),
+              SizedBox(width: 3),
+              Text('Descrizione', style: TextStyle(color: Colors.white38, fontSize: 8)),
+            ],
+          ),
         ),
 
         // Display Area

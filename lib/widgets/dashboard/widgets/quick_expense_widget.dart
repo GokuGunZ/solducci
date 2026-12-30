@@ -29,6 +29,15 @@ class _QuickExpenseWidgetState extends State<QuickExpenseWidget> {
   bool _isSaving = false;
   String? _selectedPayerId;
   List<String> _selectedTargetUserIds = [];
+  final TextEditingController _descriptionController = TextEditingController();
+  final FocusNode _descriptionFocusNode = FocusNode();
+
+  @override
+  void dispose() {
+    _descriptionController.dispose();
+    _descriptionFocusNode.dispose();
+    super.dispose();
+  }
 
   void _onKeyPress(String key) {
     setState(() {
@@ -50,6 +59,10 @@ class _QuickExpenseWidgetState extends State<QuickExpenseWidget> {
     if (_amount.isEmpty || _isSaving) return;
     final double? parsedAmount = double.tryParse(_amount);
     if (parsedAmount == null || parsedAmount <= 0) return;
+
+    _descriptionFocusNode.unfocus();
+    final typedDescription = _descriptionController.text.trim();
+    final description = typedDescription.isEmpty ? 'Spesa Rapida' : typedDescription;
 
     setState(() => _isSaving = true);
 
@@ -99,7 +112,7 @@ class _QuickExpenseWidgetState extends State<QuickExpenseWidget> {
 
       final newExpense = Expense(
         id: 0,
-        description: 'Spesa Rapida',
+        description: description,
         amount: parsedAmount,
         date: DateTime.now(),
         type: _selectedCategory,
@@ -153,6 +166,7 @@ class _QuickExpenseWidgetState extends State<QuickExpenseWidget> {
         );
         setState(() {
           _amount = '';
+          _descriptionController.clear();
         });
       }
     } catch (e) {
@@ -210,10 +224,12 @@ class _QuickExpenseWidgetState extends State<QuickExpenseWidget> {
                         color: Colors.white10,
                       ),
                     ],
+                    // Not shown here, and the selectors also report during build:
+                    // no setState for payer and beneficiaries.
                     RadialUserSelector(
                       label: 'Paga:',
                       isDefaultAll: false,
-                      onPayerChanged: (userId) => setState(() => _selectedPayerId = userId),
+                      onPayerChanged: (userId) => _selectedPayerId = userId,
                     ),
                     Container(
                       height: 24,
@@ -223,7 +239,7 @@ class _QuickExpenseWidgetState extends State<QuickExpenseWidget> {
                     RadialUserSelector(
                       label: 'Per:',
                       isDefaultAll: true,
-                      onSplitMembersChanged: (userIds) => setState(() => _selectedTargetUserIds = userIds),
+                      onSplitMembersChanged: (userIds) => _selectedTargetUserIds = userIds,
                     ),
                     Container(
                       height: 24,
@@ -239,11 +255,12 @@ class _QuickExpenseWidgetState extends State<QuickExpenseWidget> {
               );
             }
           ),
+          _buildDescriptionRow(),
           // Display Area
           Expanded(
             flex: 2,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16.0),
+              padding: const EdgeInsets.symmetric(horizontal: 14.0),
               alignment: Alignment.centerRight,
               decoration: const BoxDecoration(
                 border: Border(bottom: BorderSide(color: Colors.white10)),
@@ -327,6 +344,45 @@ class _QuickExpenseWidgetState extends State<QuickExpenseWidget> {
                   ),
                 ),
               ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildDescriptionRow() {
+    return Container(
+      height: 36,
+      padding: const EdgeInsets.symmetric(horizontal: 14.0),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: Colors.white10)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.edit_rounded, color: Colors.white38, size: 14),
+          const SizedBox(width: 6),
+          Expanded(
+            child: TextField(
+              controller: _descriptionController,
+              focusNode: _descriptionFocusNode,
+              enabled: !_isSaving,
+              textInputAction: TextInputAction.done,
+              textCapitalization: TextCapitalization.sentences,
+              onTapOutside: (_) => _descriptionFocusNode.unfocus(),
+              cursorColor: const Color(0xFF6366F1),
+              style: const TextStyle(color: Colors.white, fontSize: 12.5, fontFamily: 'Inter'),
+              decoration: const InputDecoration(
+                hintText: 'Descrizione',
+                hintStyle: TextStyle(color: Colors.white38, fontSize: 12.5, fontFamily: 'Inter'),
+                filled: false,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                disabledBorder: InputBorder.none,
+                isDense: true,
+                contentPadding: EdgeInsets.zero,
+              ),
             ),
           ),
         ],
