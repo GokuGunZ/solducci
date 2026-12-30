@@ -252,6 +252,9 @@ LifeOS
 
 ---
 
+### 5.11 La stessa grammatica in ogni campo (2026-12-30)
+Ogni form di inserimento di LifeOS usa lo stesso lettore, le stesse chip e lo stesso percorso di scrittura (`SymbolInput` → `SeedSubmission` → `SeedCaptureService`). Cambia il bersaglio: **crea** (come il Centro), **aggiunge** all'entità aperta, oppure **modifica** un testo salvato. In una modifica valgono solo i simboli scritti in quel momento: il testo salvato prima non viene mai reinterpretato. Elenco dei campi, esclusi compresi, in `INVENTARIO_CAMPI_TESTO.md`.
+
 ## 6. Architettura proposta
 
 1. **Un unico lettore della cattura** nel dominio, puro e testabile: testo → bozza strutturata (`CaptureDraft` esteso) con intestazione, titolo, blocchi tipizzati, figli, collegamenti, proprietà, date. Sostituisce la lettura attuale delle sole `@`.

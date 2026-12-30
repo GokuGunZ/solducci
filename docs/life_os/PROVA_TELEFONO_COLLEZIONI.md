@@ -59,7 +59,8 @@ Nell'esploratore:
 ## Non sono errori
 - Un `@Nome` sconosciuto non crea nulla. Un `<Nome` sconosciuto crea la collezione.
 - I task salvati come testo dalla bolla prima della sesta prova restano testo.
-- Nei pensieri aggiunti dopo, nel flusso, i simboli restano testo.
+- I simboli in un testo salvato prima restano testo, anche se lo si apre e lo si risalva. Contano solo quelli scritti in quel momento.
+- Importi, valori delle proprietà, nomi dei campi e ricerche non leggono i simboli (elenco in `INVENTARIO_CAMPI_TESTO.md`).
 - La ricerca dentro la cartella di un progetto cerca solo testo.
 
 ## Seconda prova, dopo le correzioni (5 min)
@@ -105,3 +106,20 @@ Come deve apparire: `images/barra_fissa.png`. Usare nomi di prova e cancellarli 
 - [ ] Con destinazione un gruppo: seme, task e collezione sono nel gruppo e non in Personale.
 - [ ] La guida (i) dice le stesse cose in "Collezione" e "Buono a sapersi".
 - [ ] Cancellare ciò che è stato creato.
+
+## Settima prova, gli stessi simboli in ogni campo (10 min)
+Usare un progetto di prova, "Prova campi", e cancellarlo alla fine. In ogni campo: barra dei simboli sulla tastiera, chip e anteprima mentre si scrive.
+- [ ] Prima cosa, un'entità **vecchia** con `#`, `?` o `@` nel testo: aprire la descrizione, un blocco e il nome, e salvare senza cambiare nulla. Non cambia niente. Aggiungere una parola: cambia solo il testo.
+- [ ] Vetrina, "Aggiungi qualcosa": `?Una domanda`, a capo `[ ] Un task`, a capo `^ven`. L'anteprima dice "Aggiunta a Prova campi…". Domanda, task e scadenza sono sull'entità.
+- [ ] Vetrina, modifica di un blocco: `?` all'inizio lo fa diventare una domanda, `=` una decisione. `[ ]` all'inizio lo sposta tra i task.
+- [ ] Descrizione e nome: aggiungere `#Alta`. Il tag finisce tra le proprietà; il nome resta pulito.
+- [ ] Pagina Domande: una riga senza simbolo è una domanda, una con `=` è una decisione. Una risposta già data si apre e si salva senza cambiare.
+- [ ] Flusso: un pensiero `!progetto Titolo` con `[ ] Un task` sotto diventa un figlio con il suo task. Poi solo `?Una domanda`: va sul seme, e sotto il seme compare "Aggiunta a…".
+- [ ] Flusso dalla bolla sopra un'altra app: le stesse due cose. In modalità aereo compare "Riprova", che poi completa senza doppioni.
+- [ ] Cartelle, "Aggiungi elemento": titolo con una domanda sotto, e una nota. Scegliere una natura: vale se nel testo non c'è `!`.
+- [ ] Progetto strutturato (pressione lunga sull'invio): una sotto-idea normale e una che inizia con `?`. La prima è un figlio, la seconda una domanda del progetto.
+- [ ] "Collega a…": creare un'entità nuova con una domanda sotto. Cercarne una esistente funziona come prima.
+- [ ] Esploratore, "Nuova collezione": nome e, a capo, una domanda.
+- [ ] Bolla, "Riprendi da qui": un segno con `[ ] Un task` a capo. Il segno resta, il task va sul progetto.
+- [ ] Widget in home: scrivendo un simbolo si apre la barra completa.
+- [ ] A telefono chiuso: con la tastiera aperta, nella vetrina e nella finestra della risposta si vedono sempre campo e pulsante per salvare.
