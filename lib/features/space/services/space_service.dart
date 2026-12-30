@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:solducci/features/space/note_text.dart';
 import 'package:solducci/models/space_items.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:solducci/utils/tag_link_diff.dart';
@@ -20,7 +21,7 @@ class SpaceService {
         .stream(primaryKey: ['id'])
         .eq('document_id', documentId)
         .order('position', ascending: true)
-        .map((data) => data.map((map) => NoteItem.fromMap(map)).toList());
+        .map((data) => data.map(NoteItem.fromMap).toList()..sort(compareNoteItems));
   }
 
   Future<NoteItem> createNoteItem(NoteItem item) async {
@@ -43,49 +44,65 @@ class SpaceService {
     await _supabase.from('note_items').delete().eq('id', id);
   }
 
-  Future<void> saveNoteContent(String documentId, String content) async {
-    final items = await _supabase
+  final _noteAdded = StreamController<String>.broadcast();
+
+  /// Id of each note that receives text from outside its editor.
+  Stream<String> get noteAdded => _noteAdded.stream;
+
+  /// Adds [text] at the end of a note, as a row of its own.
+  Future<void> addNoteText(String documentId, String text) async {
+    final last = await _supabase
         .from('note_items')
-        .select()
+        .select('position')
         .eq('document_id', documentId)
-        .order('position', ascending: true)
+        .order('position', ascending: false)
         .limit(1);
-    if (items.isEmpty) {
-      await createNoteItem(NoteItem(
-        id: '',
-        documentId: documentId,
-        content: content,
-        position: 0,
-        createdAt: DateTime.now(),
-        updatedAt: DateTime.now(),
-      ));
-    } else {
-      final first = NoteItem.fromMap(items.first);
-      await updateNoteItem(NoteItem(
-        id: first.id,
-        documentId: documentId,
-        content: content,
-        position: first.position,
-        createdAt: first.createdAt,
-        updatedAt: DateTime.now(),
-      ));
-    }
+    await createNoteItem(NoteItem(
+      id: '',
+      documentId: documentId,
+      content: text,
+      position: last.isEmpty ? 0 : (last.first['position'] as int? ?? 0) + 1,
+      createdAt: DateTime.now(),
+      updatedAt: DateTime.now(),
+    ));
+    _noteAdded.add(documentId);
   }
 
-  Future<Map<String, String>> getNotePreviews(List<String> documentIds) async {
+  /// Saves [text], edited from the joined text of [items], and returns the rows as they
+  /// are now. Rows missing from [items] are never touched.
+  Future<List<NoteItem>> saveNoteText(String documentId, List<NoteItem> items, String text) async {
+    if (items.isEmpty) {
+      return [
+        await createNoteItem(NoteItem(
+          id: '',
+          documentId: documentId,
+          content: text,
+          position: 0,
+          createdAt: DateTime.now(),
+          updatedAt: DateTime.now(),
+        )),
+      ];
+    }
+    final edited = editNoteItems(items, text);
+    // In order: text moving to an earlier row is written there before it leaves its own.
+    for (var i = 0; i < items.length; i++) {
+      if (edited[i].content != items[i].content) await updateNoteItem(edited[i]);
+    }
+    return edited;
+  }
+
+  /// The rows of each note, in reading order.
+  Future<Map<String, List<NoteItem>>> getNoteItems(List<String> documentIds) async {
     if (documentIds.isEmpty) return {};
     try {
       final response = await _supabase
           .from('note_items')
-          .select('document_id, content')
+          .select()
           .inFilter('document_id', documentIds)
           .order('position', ascending: true);
-      final map = <String, String>{};
-      for (final row in response) {
-        final docId = row['document_id'] as String;
-        if (!map.containsKey(docId)) {
-          map[docId] = row['content'] as String? ?? '';
-        }
+      final map = <String, List<NoteItem>>{};
+      for (final item in response.map(NoteItem.fromMap).toList()..sort(compareNoteItems)) {
+        map.putIfAbsent(item.documentId, () => []).add(item);
       }
       return map;
     } catch (e) {

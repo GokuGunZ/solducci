@@ -8,6 +8,9 @@ import 'package:solducci/blocs/dashboard/dashboard_event.dart';
 import 'package:solducci/blocs/dashboard/dashboard_state.dart';
 import 'package:solducci/models/dashboard_config.dart';
 import 'package:solducci/models/document.dart';
+import 'package:solducci/models/space_items.dart';
+import 'package:solducci/features/space/note_draft.dart';
+import 'package:solducci/features/space/note_text.dart';
 import 'package:solducci/features/space/services/space_service.dart';
 import 'package:solducci/service/document_service.dart';
 import 'package:solducci/widgets/common/view_group_picker_sheet.dart';
@@ -32,7 +35,8 @@ class _NoteStackWidgetState extends State<NoteStackWidget> with SingleTickerProv
   List<Document> _allDocs = [];
   List<Document> _notes = [];
   Set<String>? _selectedNoteIds;
-  Map<String, String> _previews = {};
+  Map<String, List<NoteItem>> _noteItems = {};
+  StreamSubscription? _noteAddedSubscription;
   bool _isLoading = true;
   ExpenseContext? _lastContext;
 
@@ -57,12 +61,14 @@ class _NoteStackWidgetState extends State<NoteStackWidget> with SingleTickerProv
   final TextEditingController _editController = TextEditingController();
   final FocusNode _editFocusNode = FocusNode();
   Timer? _debounceSaveTimer;
+  NoteDraft? _draft;
   bool _isSavingContent = false;
 
   @override
   void initState() {
     super.initState();
     _loadSelectedIdsFromProps();
+    _noteAddedSubscription = _spaceService.noteAdded.listen((_) => _reloadItems());
 
     _animController = AnimationController(
       vsync: this,
@@ -132,6 +138,7 @@ class _NoteStackWidgetState extends State<NoteStackWidget> with SingleTickerProv
   @override
   void dispose() {
     _docSubscription?.cancel();
+    _noteAddedSubscription?.cancel();
     _animController.dispose();
     _scrollController.dispose();
     _debounceSaveTimer?.cancel();
@@ -149,15 +156,28 @@ class _NoteStackWidgetState extends State<NoteStackWidget> with SingleTickerProv
         .listen((docs) async {
       if (!mounted) return;
 
-      final previews = await _spaceService.getNotePreviews(docs.map((d) => d.id).toList());
+      final items = await _spaceService.getNoteItems(docs.map((d) => d.id).toList());
 
       if (mounted) {
         _allDocs = docs;
-        _previews = previews;
+        _showItems(items);
         _isLoading = false;
         _filterNotes();
       }
     });
+  }
+
+  String _previewOf(String documentId) => noteText(_noteItems[documentId] ?? const []);
+
+  void _showItems(Map<String, List<NoteItem>> items) {
+    _noteItems = items;
+    final draft = _draft;
+    if (draft != null) draft.receive(items[draft.documentId] ?? const []);
+  }
+
+  Future<void> _reloadItems() async {
+    final items = await _spaceService.getNoteItems(_allDocs.map((d) => d.id).toList());
+    if (mounted && items.isNotEmpty) setState(() => _showItems(items));
   }
 
   void _filterNotes() {
@@ -284,8 +304,15 @@ class _NoteStackWidgetState extends State<NoteStackWidget> with SingleTickerProv
   // --- Inline Editing Methods ---
 
   void _startEditing(Document activeDoc) {
-    final currentText = _previews[activeDoc.id] ?? '';
-    _editController.text = currentText;
+    if (_draft?.documentId != activeDoc.id || !_draft!.isSaving) {
+      late final NoteDraft draft;
+      draft = NoteDraft(activeDoc.id, items: _noteItems[activeDoc.id] ?? const [], onReceived: () {
+        if (!mounted || draft != _draft) return;
+        _editController.value = _editController.value.copyWith(text: draft.text);
+      });
+      _draft = draft;
+    }
+    _editController.text = _draft!.text;
     setState(() {
       _isEditingContent = true;
     });
@@ -296,29 +323,22 @@ class _NoteStackWidgetState extends State<NoteStackWidget> with SingleTickerProv
     });
   }
 
-  void _onInlineContentChanged(String newText, Document activeDoc) {
+  void _onInlineContentChanged(String newText) {
+    final draft = _draft!;
+    draft.text = newText;
     _debounceSaveTimer?.cancel();
     setState(() => _isSavingContent = true);
-    _debounceSaveTimer = Timer(const Duration(milliseconds: 700), () {
-      _saveActiveContent(newText, activeDoc.id);
-    });
+    _debounceSaveTimer = Timer(const Duration(milliseconds: 700), () => _saveDraft(draft));
   }
 
-  Future<void> _saveActiveContent(String text, String docId) async {
+  Future<void> _saveDraft(NoteDraft draft) async {
     try {
-      await _spaceService.saveNoteContent(docId, text);
-      if (mounted) {
-        setState(() {
-          _previews[docId] = text;
-          _isSavingContent = false;
-        });
-      }
+      await draft.save();
+      if (mounted) setState(() => _noteItems[draft.documentId] = draft.items);
     } catch (e) {
       debugPrint('Error saving note content: $e');
-      if (mounted) {
-        setState(() => _isSavingContent = false);
-      }
     }
+    if (mounted) setState(() => _isSavingContent = false);
   }
 
   Future<void> _exitEditMode() async {
@@ -326,9 +346,7 @@ class _NoteStackWidgetState extends State<NoteStackWidget> with SingleTickerProv
 
     if (_debounceSaveTimer?.isActive ?? false) {
       _debounceSaveTimer!.cancel();
-      if (_notes.isNotEmpty && _currentIndex < _notes.length) {
-        await _saveActiveContent(_editController.text, _notes[_currentIndex].id);
-      }
+      await _saveDraft(_draft!);
     }
 
     _editFocusNode.unfocus();
@@ -369,7 +387,7 @@ class _NoteStackWidgetState extends State<NoteStackWidget> with SingleTickerProv
               if (searchQuery.isEmpty) return true;
               final q = searchQuery.toLowerCase();
               final titleMatch = doc.title.toLowerCase().contains(q);
-              final previewMatch = (_previews[doc.id] ?? '').toLowerCase().contains(q);
+              final previewMatch = _previewOf(doc.id).toLowerCase().contains(q);
               return titleMatch || previewMatch;
             }).toList();
 
@@ -518,7 +536,7 @@ class _NoteStackWidgetState extends State<NoteStackWidget> with SingleTickerProv
                             itemBuilder: (context, idx) {
                               final doc = filtered[idx];
                               final isSelected = tempSelected.contains(doc.id);
-                              final preview = _previews[doc.id] ?? '';
+                              final preview = _previewOf(doc.id);
 
                               return ListTile(
                                 dense: true,
@@ -790,7 +808,8 @@ class _NoteStackWidgetState extends State<NoteStackWidget> with SingleTickerProv
 
                                   final content = contentCtrl.text.trim();
                                   if (content.isNotEmpty) {
-                                    await _spaceService.saveNoteContent(createdDoc.id, content);
+                                    _noteItems[createdDoc.id] =
+                                        await _spaceService.saveNoteText(createdDoc.id, const [], content);
                                   }
 
                                   if (sheetContext.mounted) {
@@ -805,7 +824,6 @@ class _NoteStackWidgetState extends State<NoteStackWidget> with SingleTickerProv
                                     }
 
                                     setState(() {
-                                      _previews[createdDoc.id] = content;
                                       final newIdx = _notes.indexWhere((n) => n.id == createdDoc.id);
                                       if (newIdx != -1) {
                                         _currentIndex = newIdx;
@@ -1104,7 +1122,7 @@ class _NoteStackWidgetState extends State<NoteStackWidget> with SingleTickerProv
                                     contentPadding: EdgeInsets.zero,
                                     isDense: true,
                                   ),
-                                  onChanged: (val) => _onInlineContentChanged(val, activeDoc),
+                                  onChanged: (val) => _onInlineContentChanged(val),
                                 )
                               : LayoutBuilder(
                                   builder: (context, constraints) {
@@ -1260,7 +1278,7 @@ class _NoteStackWidgetState extends State<NoteStackWidget> with SingleTickerProv
     }
 
     final activeDoc = _notes[_currentIndex];
-    final previewText = _previews[activeDoc.id] ?? '';
+    final previewText = _previewOf(activeDoc.id);
 
     if (widget.def.size.crossAxisCellCount >= 3) {
       return _buildPanoramicView(activeDoc, previewText);
@@ -1517,7 +1535,7 @@ class _NoteStackWidgetState extends State<NoteStackWidget> with SingleTickerProv
                                         contentPadding: EdgeInsets.zero,
                                         isDense: true,
                                       ),
-                                      onChanged: (val) => _onInlineContentChanged(val, activeDoc),
+                                      onChanged: (val) => _onInlineContentChanged(val),
                                     )
                                   : LayoutBuilder(
                                       builder: (context, constraints) {

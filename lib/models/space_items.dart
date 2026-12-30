@@ -20,6 +20,15 @@ class NoteItem implements DocumentBound {
     required this.updatedAt,
   });
 
+  NoteItem withContent(String content) => NoteItem(
+        id: id,
+        documentId: documentId,
+        content: content,
+        position: position,
+        createdAt: createdAt,
+        updatedAt: DateTime.now(),
+      );
+
   factory NoteItem.fromMap(Map<String, dynamic> map) {
     return NoteItem(
       id: map['id'] as String,
