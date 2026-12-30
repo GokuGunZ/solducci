@@ -249,10 +249,23 @@ void main() {
       expect(plan('Comprare il pane ^domani').isPlain, isFalse);
     });
 
-    test('no owner: the first line becomes the title', () {
+    test('no owner: a seed called like the first line, which stays what it is', () {
       final p = plan('?Prima domanda\n=Una decisione').withTitleFromBody(now: _now);
       expect(p.title, 'Prima domanda');
-      expect(p.items, const [PlannedBlock(BlockKind.decision, 'Una decisione')]);
+      expect(p.items, const [
+        PlannedBlock(BlockKind.question, 'Prima domanda', status: BlockStatus.open),
+        PlannedBlock(BlockKind.decision, 'Una decisione'),
+      ]);
+      final task = plan('[ ] Pile ^2027-01-15\n  [x] Vedere quali').withTitleFromBody(now: _now);
+      expect(task.title, 'Pile');
+      expect(task.items, [
+        PlannedTask('Pile', dueDate: DateTime(2027, 1, 15), subtasks: const [
+          PlannedTask('Vedere quali', done: true),
+        ]),
+      ]);
+      final expense = plan(r'$12 cena').withTitleFromBody(now: _now);
+      expect(expense.title, r'$12 cena');
+      expect(expense.items, isEmpty);
     });
   });
 

@@ -63,12 +63,18 @@ class _NoOverlays implements UserEntityOverlayRepository {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _Tasks implements CapturedTaskStore {
+class _Tasks implements CapturedTaskStore, EntityTaskReader {
   final Map<String, List<EntityTaskItem>> byEntity = {};
 
   @override
   Future<void> storeTasks(String entityId, List<EntityTaskItem> tasks) async =>
       byEntity.putIfAbsent(entityId, () => []).addAll(tasks);
+
+  @override
+  Future<Map<String, List<EntityTaskItem>>> tasksForAll(List<String> entityIds) async => {
+        for (final id in entityIds)
+          if (byEntity[id] case final tasks?) id: tasks,
+      };
 }
 
 /// Draws the symbols without a phone. Not a test: run it by hand, with
@@ -76,6 +82,7 @@ class _Tasks implements CapturedTaskStore {
 /// The images go in `docs/life_os/images`.
 void main() {
   final root = GlobalKey();
+  const suffix = String.fromEnvironment('SUFFIX', defaultValue: '_dopo');
 
   setUpAll(() async {
     final fonts = '${Platform.environment['FLUTTER_ROOT']}/bin/cache/artifacts/material_fonts';
@@ -308,7 +315,6 @@ void main() {
       await save(tester, name);
     }
 
-    const suffix = String.fromEnvironment('SUFFIX', defaultValue: '_dopo');
     // The outer screen of a closed phone
     await scene('flusso_telefono_chiuso$suffix', const Size(412, 400), result: result);
     await scene('flusso_nuovo$suffix', const Size(412, 1000), result: result);
@@ -322,6 +328,143 @@ void main() {
       title: '@"Viaggio in Grecia"\n?Che tempo fa a giugno\n[ ] Comprare la crema solare',
     ));
     await scene('flusso_aggiunta$suffix', const Size(412, 560), result: added);
+  });
+
+
+  /// A project with things in it, inside another entity.
+  Future<({InMemoryEntities entities, InMemoryRelations relations, _Tasks tasks, SeedCaptureService service})>
+      project() async {
+    final entities = InMemoryEntities();
+    final relations = InMemoryRelations();
+    final tasks = _Tasks();
+    final service = SeedCaptureService(
+      entityRepository: entities,
+      relationRepository: relations,
+      taskGateway: tasks,
+    );
+    Future<void> store(int id, String text) => service.capture(
+        SeedDraft(seedId: '00000000-0000-4000-8000-00000000000$id', userId: 'u', title: text));
+    await store(1, '!entità\nFamiglia');
+    await store(2, '!collezione\nViaggi');
+    await store(3, '!collezione\nLibri di casa');
+    await store(
+      4,
+      '@Famiglia\n!progetto ~esecuzione <Viaggi\nViaggio in Grecia #Alta ^2027-06-15\n'
+      'Meglio il traghetto dell\'aereo\n?Quando partiamo\n?Quanto costa\n  Circa 800 euro\n'
+      '=Andiamo in due\n[ ] Prenotare\n  [x] Scegliere la cabina\nTappe\n  Atene',
+    );
+    return (entities: entities, relations: relations, tasks: tasks, service: service);
+  }
+
+  testWidgets('added to a project', (tester) async {
+    final p = await project();
+    final target = p.entities.store['00000000-0000-4000-8000-000000000004']!;
+    // The name was picked from the list, as one does
+    final mention = SeedMention(
+      entityId: target.id,
+      entityTitle: target.title,
+      role: target.semanticRole,
+      relationType: RelationType.partOf,
+      isLeadingTag: true,
+    );
+    final result = await p.service.capture(SeedDraft(
+      seedId: '00000000-0000-4000-8000-000000000009',
+      userId: 'u',
+      title: '?Che tempo fa\n  Caldo a giugno\n[ ] Fare la valigia\n  [ ] Comprare la crema',
+      mentions: [mention],
+    ));
+    for (final (name, size, more) in const [
+      ('aggiunta_progetto', Size(412, 900), <String>[]),
+      ('aggiunta_progetto_ancora', Size(412, 900), ['=Partiamo il 3', 'Musei da vedere']),
+      ('aggiunta_progetto_chiuso', Size(412, 400), <String>[]),
+    ]) {
+      await show(
+        tester,
+        size,
+        Scaffold(
+          body: ChainedCaptureOverlay(
+            key: ValueKey(name),
+            initialSeed: result.seed!,
+            initialMentions: [mention],
+            captured: result,
+            availableEntities: p.entities.store.values.toList(),
+            entityRepository: p.entities,
+            relationRepository: p.relations,
+            taskStore: p.tasks,
+            collections: const [],
+            onDismiss: () {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final text in more) {
+        tester.widget<TextField>(find.byType(TextField)).controller!.text = text;
+        await tester.pumpAndSettle();
+        await tester.tap(find.byIcon(Icons.arrow_upward_rounded));
+        await tester.pumpAndSettle();
+      }
+      await save(tester, '$name$suffix');
+    }
+  });
+
+  testWidgets('lists to choose from', (tester) async {
+    final p = await project();
+    final all = p.entities.store.values.toList();
+    for (final (name, text) in const [
+      ('collezione', '<'),
+      ('natura', '!'),
+      ('postura', '~'),
+      ('proprieta', 'Grecia #'),
+      ('priorita', 'Grecia #Priorità:'),
+    ]) {
+      await show(
+        tester,
+        const Size(412, 700),
+        Scaffold(
+          body: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 40, 16, 0),
+            child: DynamicCaptureBar(
+              key: ValueKey(name),
+              suggestionsBelow: true,
+              availableEntities: all,
+              collections: [for (final e in all) if (e.isCollection) e],
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byType(TextField));
+      tester.widget<TextField>(find.byType(TextField)).controller!.value = TextEditingValue(
+        text: text,
+        selection: TextSelection.collapsed(offset: text.length),
+      );
+      tester.view.viewInsets = const FakeViewPadding(bottom: 360);
+      await save(tester, 'lista_$name$suffix');
+    }
+  });
+
+  testWidgets('one line without a home', (tester) async {
+    final p = await project();
+    final result = await p.service.capture(const SeedDraft(
+      seedId: '00000000-0000-4000-8000-000000000008',
+      userId: 'u',
+      title: '[ ] Comprare le pile ^2027-01-15',
+    ));
+    await show(
+      tester,
+      const Size(412, 420),
+      Scaffold(
+        body: ChainedCaptureOverlay(
+          initialSeed: result.seed!,
+          captured: result,
+          entityRepository: p.entities,
+          relationRepository: p.relations,
+          taskStore: p.tasks,
+          collections: const [],
+          onDismiss: () {},
+        ),
+      ),
+    );
+    await save(tester, 'una_riga$suffix');
   });
 
   testWidgets('guide', (tester) async {

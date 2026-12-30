@@ -90,6 +90,7 @@ void main() {
 
   final composer = find.byType(TextField);
   final open = find.byKey(const Key('flow_open'));
+  final existing = find.byKey(const Key('entity_existing_$_id'));
   final notOpened = find.byKey(const Key('flow_not_opened'));
 
   Future<void> write(WidgetTester tester, String text) async {
@@ -116,6 +117,8 @@ void main() {
     SeedCaptureResult result, {
     Size screen = const Size(412, 1600),
     VoidCallback? onReturned,
+    List<SeedMention> mentions = const [],
+    bool continuing = false,
   }) async {
     size(tester, screen);
     final opened = <String>[];
@@ -134,7 +137,9 @@ void main() {
                 ? const Text('Casa')
                 : ChainedCaptureOverlay(
                     initialSeed: result.seed!,
-                    captured: result,
+                    captured: continuing ? null : result,
+                    continuing: continuing,
+                    initialMentions: mentions,
                     entityRepository: entities,
                     relationRepository: relations,
                     taskStore: tasks,
@@ -254,6 +259,8 @@ void main() {
     testWidgets('an addition shows what was there too, tasks included', (tester) async {
       await capture('<Viaggi\nViaggio\n?Vecchia\n[ ] Vecchio');
       await app(tester, await capture('@Viaggio\n?Nuova', id: _other));
+      await tester.tap(existing);
+      await tester.pumpAndSettle();
       for (final text in ['Vecchia', 'Vecchio', 'Nuova']) {
         expect(find.descendant(of: contentsOf(_id), matching: find.text(text)), findsOneWidget);
       }
@@ -271,9 +278,13 @@ void main() {
       expect(find.text('Nuova'), findsOneWidget);
       expect(open.hitTestable(), findsOneWidget);
       expect(find.text('Fatto').hitTestable(), findsOneWidget);
-      final more = find.text('Mostra tutto (31)');
-      await tester.ensureVisible(more);
-      await tester.tap(more);
+      expect(find.text('Altri 30 elementi che c\'erano già'), findsOneWidget);
+      for (final step in [existing, find.text('Mostra tutto (30)')]) {
+        await tester.ensureVisible(step);
+        await tester.pumpAndSettle();
+        await tester.tap(step);
+        await tester.pumpAndSettle();
+      }
       await tester.pumpAndSettle();
       expect(items, findsNWidgets(31));
       expect(open.hitTestable(), findsOneWidget);
@@ -296,6 +307,179 @@ void main() {
       await app(tester, await capture(_everything), screen: const Size(412, 700));
       expect(open.hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('added to what was there', () {
+    final added = find.byKey(const Key('entity_added_$_id'));
+    Finder inAdded(String text) => find.descendant(of: added, matching: find.text(text));
+
+    SeedMention chosen(LifeEntity entity) => SeedMention(
+          entityId: entity.id,
+          entityTitle: entity.title,
+          role: entity.semanticRole,
+          relationType: RelationType.partOf,
+          isLeadingTag: true,
+        );
+
+    Future<SeedCaptureResult> addTo(LifeEntity entity, String text) => SeedCaptureService(
+          entityRepository: entities,
+          relationRepository: relations,
+          taskGateway: tasks,
+        ).capture(SeedDraft(
+          seedId: _other,
+          userId: 'user-1',
+          title: text,
+          mentions: [chosen(entity)],
+        ));
+
+    testWidgets('the project is not its own parent, and is there once', (tester) async {
+      final project = (await capture('!progetto\nViaggio\n?Vecchia')).seed!;
+      final result = await addTo(project, '?Nuova');
+      await app(tester, result, mentions: [chosen(project)]);
+      expect(find.text('Viaggio'), findsOneWidget);
+      expect(find.byKey(const Key('flow_context')), findsNothing);
+      expect(find.byKey(const Key('flow_inside')), findsNothing);
+      expect(relations.store.where((r) => r.sourceId == r.targetId), isEmpty);
+    });
+
+    testWidgets('what the project is in is said in one line of its card', (tester) async {
+      await capture('Casa', id: '00000000-0000-4000-8000-000000000003');
+      final project = (await capture('@Casa\n!progetto\nViaggio')).seed!;
+      await app(tester, await addTo(project, '?Nuova'), mentions: [chosen(project)]);
+      expect(find.text('Dentro Casa'), findsOneWidget);
+      expect(find.byKey(const Key('flow_context')), findsNothing);
+    });
+
+    testWidgets('the new things in evidence, the others counted until asked for', (tester) async {
+      final project = (await capture(
+              '!progetto <Viaggi\nViaggio #Alta\n?Vecchia\n[ ] Vecchio\nTappe\n  Atene'))
+          .seed!;
+      await app(
+        tester,
+        await addTo(project, '#Budget:200\n?Che tempo fa\n  Caldo\n=Si parte\n[ ] Valigia\n  [ ] Crema'),
+        mentions: [chosen(project)],
+      );
+      expect(find.text('Appena aggiunti (5)'), findsOneWidget);
+      for (final text in ['Che tempo fa', 'Caldo', 'Si parte', 'Valigia', 'Crema']) {
+        expect(inAdded(text), findsOneWidget, reason: text);
+      }
+      expect(find.descendant(of: added, matching: chip(LifeOsSymbol.property, 'Budget: 200')),
+          findsOneWidget);
+      // Each under what it is of
+      expect(tester.getTopLeft(inAdded('Crema')).dx, greaterThan(tester.getTopLeft(inAdded('Valigia')).dx));
+      expect(tester.getTopLeft(inAdded('Caldo')).dy, greaterThan(tester.getTopLeft(inAdded('Che tempo fa')).dy));
+
+      for (final text in ['Vecchia', 'Vecchio', 'Tappe']) {
+        expect(find.text(text), findsNothing, reason: text);
+      }
+      expect(find.text('Altri 3 elementi che c\'erano già'), findsOneWidget);
+      await tester.tap(existing);
+      await tester.pumpAndSettle();
+      for (final text in ['Vecchia', 'Vecchio', 'Tappe']) {
+        expect(find.text(text), findsOneWidget, reason: text);
+        expect(inAdded(text), findsNothing, reason: text);
+      }
+      expect(chip(LifeOsSymbol.collection, 'Viaggi'), findsOneWidget);
+      expect(find.descendant(of: added, matching: chip(LifeOsSymbol.collection, 'Viaggi')),
+          findsNothing, reason: 'it was there');
+      await tester.tap(existing);
+      await tester.pumpAndSettle();
+      expect(find.text('Vecchia'), findsNothing);
+    });
+
+    testWidgets('what is added after goes with it, and a thought is marked', (tester) async {
+      final project = (await capture('!progetto\nViaggio\n?Vecchia')).seed!;
+      await app(tester, await addTo(project, '?Prima'), mentions: [chosen(project)]);
+      expect(find.text('Appena aggiunto'), findsOneWidget);
+      await think(tester, '[ ] Seconda');
+      await think(tester, 'Un pensiero');
+      expect(find.text('Appena aggiunti (2)'), findsOneWidget);
+      expect(inAdded('Prima'), findsOneWidget);
+      expect(inAdded('Seconda'), findsOneWidget);
+      expect(find.text('Nuovo'), findsOneWidget);
+      expect(find.text('Un altro elemento che c\'era già'), findsOneWidget,
+          reason: 'the thought is shown below, not counted there');
+    });
+
+    testWidgets('opened again: its children are not new, one more is', (tester) async {
+      final seed = await capture('Viaggio\nTappe\n  Atene');
+      await app(tester, seed, continuing: true);
+      expect(find.text('Tappe'), findsOneWidget);
+      expect(find.text('Nuovo'), findsNothing);
+      expect(find.text('FLUSSO EVOLUTIVO'), findsOneWidget);
+      await think(tester, 'Bagagli');
+      expect(find.text('Nuovo'), findsOneWidget);
+      expect(find.text('FLUSSO EVOLUTIVO (1 aggiunto)'), findsOneWidget);
+    });
+
+    testWidgets('in a new seed: all of it in sight, the addition in evidence', (tester) async {
+      await app(tester, await capture('Viaggio\n?Prima'));
+      expect(added, findsNothing);
+      await think(tester, '?Seconda');
+      expect(inAdded('Seconda'), findsOneWidget);
+      expect(find.text('Prima'), findsOneWidget);
+      expect(inAdded('Prima'), findsNothing);
+      expect(existing, findsNothing);
+      expect(find.text('Nuovo'), findsNothing);
+    });
+
+    testWidgets('on a closed phone the new things are in sight at once', (tester) async {
+      final project = (await capture(
+              '!progetto\nViaggio\n${[for (var i = 0; i < 12; i++) '?Domanda $i'].join('\n')}'))
+          .seed!;
+      await app(tester, await addTo(project, '[ ] Valigia\n  [ ] Crema'),
+          mentions: [chosen(project)], screen: const Size(412, 400));
+      expect(inAdded('Valigia').hitTestable(), findsOneWidget);
+      expect(inAdded('Crema').hitTestable(), findsOneWidget);
+    });
+  });
+
+  group('one line without a name nor an owner', () {
+    testWidgets('a question stays one, shown once', (tester) async {
+      final opened = await app(tester, await capture('?Quanto costa'));
+      final seed = entities.store.values.single;
+      expect((seed.title, seed.blocks.single.isOpenQuestion), ('Quanto costa', true));
+      expect(find.text('DOMANDA'), findsOneWidget);
+      expect(find.text('Quanto costa'), findsOneWidget);
+      await tester.tap(find.text('Quanto costa'));
+      await tester.pumpAndSettle();
+      expect(opened, ['/life_os/entity/$_id/meta/questions?item=${seed.blocks.single.id}']);
+    });
+
+    testWidgets('a task too, with its date', (tester) async {
+      await app(tester, await capture('[ ] Pile ^2027-01-15'));
+      final task = tasks.byEntity[_id]!.single;
+      expect((task.title, task.dueDate), ('Pile', DateTime(2027, 1, 15)));
+      expect(find.text('TASK'), findsOneWidget);
+      expect(find.text('Pile'), findsOneWidget);
+    });
+
+    test('decisions, sources and more lines', () async {
+      for (final (i, (text, kind)) in const [
+        ('=Si va', BlockKind.decision),
+        ('"Un libro', BlockKind.source),
+        ('https://example.com', BlockKind.source),
+      ].indexed) {
+        final id = '00000000-0000-4000-8000-00000000001$i';
+        await capture(text, id: id);
+        expect(entities.store[id]!.blocks.single.kind, kind, reason: text);
+        expect(entities.store[id]!.blocks.single.content, entities.store[id]!.title);
+      }
+      await capture('?Quanto costa\n  800 euro\n[ ] Pagare');
+      expect(entities.store[_id]!.blocks.single.answer, '800 euro');
+      expect(tasks.byEntity[_id]!.single.title, 'Pagare');
+    });
+
+    test('sent again after a failure it is one', () async {
+      Future<SeedCaptureResult> send() => SeedCaptureService(
+            entityRepository: entities,
+            relationRepository: relations,
+            taskGateway: tasks,
+          ).capture(const SeedDraft(seedId: _id, userId: 'user-1', title: '?Quanto'), isRetry: true);
+      await send();
+      await send();
+      expect(entities.store.values.single.blocks, hasLength(1));
     });
   });
 

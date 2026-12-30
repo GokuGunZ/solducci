@@ -107,18 +107,20 @@ class CapturePlan extends Equatable {
     );
   }
 
-  /// No title and no owner to add to: the first line becomes the title.
+  /// No title and no owner to add to: a seed called like the first line, to
+  /// live in. A question, a decision, a source or a task stays one inside it.
   CapturePlan withTitleFromBody({required DateTime now}) {
     if (title != null) return this;
     final tree = reading.tree;
     if (tree.isEmpty) return this;
     final first = tree.first;
+    final isTyped = !const {CaptureLineKind.text, CaptureLineKind.expense}.contains(first.line.kind);
     return CapturePlan(
       title: first.line.text,
       reading: reading,
       items: [
-        ..._items(first.children, now: now, textIsSeed: false),
-        ..._items(tree.skip(1).toList(), now: now, textIsSeed: false, root: true),
+        if (!isTyped) ..._items(first.children, now: now, textIsSeed: false),
+        ..._items(tree.skip(isTyped ? 0 : 1).toList(), now: now, textIsSeed: false, root: true),
       ],
       deadline: deadline,
     );

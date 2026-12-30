@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/presentation/widgets/dynamic_capture_bar.dart';
-import 'package:solducci/features/life_os/presentation/widgets/entity_mention_picker.dart';
+import 'package:solducci/features/life_os/presentation/widgets/choice_picker.dart';
 
 /// The keyboard must stay open while the bar changes shape under the finger.
 void main() {
@@ -79,7 +79,7 @@ void main() {
     final before = field(tester);
 
     await tester.tap(find.descendant(
-      of: find.byType(EntityMentionPicker),
+      of: find.byType(ChoicePicker),
       matching: find.text('Solducci Redesign'),
     ));
     await tester.pump();

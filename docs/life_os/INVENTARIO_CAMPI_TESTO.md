@@ -75,3 +75,26 @@ Ogni punto è già così nell'app; si può cambiare.
 | Pensiero del flusso fatto solo di simboli o righe tipizzate | Va sul seme (o sul pensiero scelto con "Aggiungi dentro"), senza creare un figlio | Creare sempre un figlio, con la prima riga come titolo |
 | "Cerca o crea una collezione" nel pannello Collezioni | Il testo resta letterale: è una ricerca per nome | Leggere i simboli quando si crea |
 | Task, note, spese, entrate, eventi e liste della bolla | Restano con il loro lettore: vanno negli altri moduli | Una sintassi comune anche lì, come lavoro a parte |
+
+## Liste per scegliere tra ciò che esiste
+
+Tutti i campi che usano il motore aprono la stessa lista (`widgets/choice_picker.dart`, valori in `domain/capture/capture_choices.dart`) appena si scrive il simbolo. La lista non si apre dove il simbolo resterebbe testo.
+
+| Che cosa si sceglie | Si scrive | Prima | Adesso |
+|---|---|---|---|
+| Entità da collegare | `@`, `@~`, `@!` | Lista | Lista |
+| Collezione | `<` | Senza lista | Lista, con "Nuova" se il nome non c'è |
+| Collezione dentro un'entità | `@Casa/` | Senza lista | Lista (non limitata a quelle dentro Casa), con "Nuova" se è una parola sola |
+| Natura | `!` | Senza lista | Lista |
+| Postura | `~` | Senza lista | Lista |
+| Stato e priorità | `#` | Senza lista | Lista |
+| Campi della collezione | `#` | Solo proposti sotto il campo | In cima alla lista. Solo per ciò che si crea: aggiungendo a un'entità valgono le proprietà già in uso |
+| Proprietà ed etichette già in uso | `#` | Senza lista | Lista |
+| Valore di stato, priorità, postura | `#Stato:` | Senza lista | Lista |
+| Valore di un'altra proprietà | `#Mezzo:` | Senza lista | I valori già usati, i più frequenti prima |
+
+Senza lista restano le date (`^`) e l'avanzamento (`%`), che non si scelgono tra cose esistenti, e la ricerca dell'Esploratore, che filtra già mentre si scrive.
+
+## Una riga sola, senza titolo né `@`
+
+`?`, `=`, `"` o un link e `[ ]` restano ciò che sono. L'elemento vive in un seme suo, con lo stesso testo come nome: si ritrova tra i recenti del Centro, nella ricerca e, se è un task, nell'elenco dei task. "Modifica" nel flusso cambia il nome del seme, non l'elemento dentro.

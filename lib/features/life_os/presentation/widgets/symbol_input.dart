@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:solducci/core/di/service_locator.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_choices.dart';
 import 'package:solducci/features/life_os/domain/capture/capture_plan.dart';
 import 'package:solducci/features/life_os/domain/capture/capture_preview.dart';
 import 'package:solducci/features/life_os/domain/capture/capture_reader.dart';
@@ -9,10 +10,11 @@ import 'package:solducci/features/life_os/domain/capture/tag_resolver.dart';
 import 'package:solducci/features/life_os/domain/capture/written_text.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/services/collection_schema.dart';
 import 'package:solducci/features/life_os/domain/services/collection_service.dart';
 import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
 import 'package:solducci/features/life_os/presentation/widgets/capture_symbol_bar.dart';
-import 'package:solducci/features/life_os/presentation/widgets/entity_mention_picker.dart';
+import 'package:solducci/features/life_os/presentation/widgets/choice_picker.dart';
 import 'package:solducci/features/life_os/presentation/widgets/keyboard_dock.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_symbol.dart';
 import 'package:solducci/features/life_os/presentation/widgets/mention_trigger.dart';
@@ -119,8 +121,8 @@ class SymbolInput extends ChangeNotifier {
   /// stored or discarded.
   String? unsavedId;
 
-  /// The name being written after `@`.
-  MentionTrigger? trigger;
+  /// The value being written, when it is one to choose among those there are.
+  ChoiceTrigger? trigger;
 
   List<LifeEntity> _entities = const [];
 
@@ -205,7 +207,13 @@ class SymbolInput extends ChangeNotifier {
   }
 
   void _onFocus() {
-    if (!focus.hasFocus) trigger = null;
+    if (!focus.hasFocus) {
+      trigger = null;
+    } else if (!isEdit) {
+      // Handed over from another field, with a symbol just written
+      trigger = _readTrigger();
+      if (trigger != null) _ensureLoaded();
+    }
     _notify();
   }
 
@@ -222,9 +230,31 @@ class SymbolInput extends ChangeNotifier {
       _report();
     }
     final before = trigger;
-    trigger = detectMentionTrigger(text.text, selection);
+    trigger = _readTrigger();
     if (trigger != null || (changed && text.text.contains(RegExp('[@<]')))) _ensureLoaded();
     if (trigger != null || before != null) _notify();
+  }
+
+  /// Not for a symbol that would stay text: one in the middle of a sentence, or
+  /// in a text saved before.
+  ChoiceTrigger? _readTrigger() {
+    final found = detectTrigger(text.text, text.selection);
+    if (found == null || found.symbol == '@') return found;
+    final written = _written;
+    if (written != null && !written.isNew(found.start)) return null;
+    final isRead = found.isRead(
+      text.text,
+      (sample) => switch (_use) {
+        _Use.create => ChoiceTrigger.readCapture(sample),
+        _Use.add => CaptureReader.read(sample, into: true, lineKind: lineKind),
+        _Use.edit => CaptureEdit.of(
+            sample,
+            field!,
+            written: (i) => i >= found.start || written!.isNew(i),
+          ).marked,
+      },
+    );
+    return isRead ? found : null;
   }
 
   void _report() {
@@ -286,6 +316,70 @@ class SymbolInput extends ChangeNotifier {
         ),
       _Use.edit => CapturePreview.describeEdit(edit!, name: name, now: now),
     };
+  }
+
+  // --- Choosing ------------------------------------------------------------
+
+  /// What can be chosen for the value being written. Empty when nothing there
+  /// is fits: what is written stays as it is.
+  List<CaptureChoice> get choices {
+    final t = trigger;
+    if (t == null) return const [];
+    final found = CaptureChoices.of(
+      t,
+      entities: _entities,
+      collections: _collections,
+      schema: _schema,
+      placeOf: _placeOf,
+    );
+    // `@Owner/Two words` is not read as one name
+    if (text.text[t.start] != '/') return found;
+    return [for (final c in found) if (!c.isNew || !c.written!.contains('"')) c];
+  }
+
+  /// The fields of the collection what is written goes in.
+  CollectionSchema get _schema {
+    final chosen = mentions.where((m) => m.isHomeCollection).firstOrNull;
+    final collection = chosen == null
+        ? readCollection().match?.collection
+        : _collections?.where((c) => c.id == chosen.entityId).firstOrNull;
+    return collection == null ? CollectionSchema.empty : CollectionSchema.of(collection);
+  }
+
+  /// Where [collection] is, when there are others with its name.
+  String? _placeOf(LifeEntity collection) {
+    if (CollectionMatch.named(collection.title, _collections!).length < 2) return null;
+    return ownerNameOf(collection) ??
+        (_collectionOwners.containsKey(collection.id) ? 'primo livello' : null);
+  }
+
+  /// Those among the choices that need their owner to be told apart.
+  List<LifeEntity> get choicesToPlace => [
+        for (final c in trigger?.symbol == '<' ? choices : const <CaptureChoice>[])
+          if (c.entity case final collection?)
+            if (!_collectionOwners.containsKey(collection.id) &&
+                CollectionMatch.named(collection.title, _collections!).length > 1)
+              collection,
+      ];
+
+  void choose(CaptureChoice choice) {
+    final t = trigger;
+    if (t == null) return;
+    final entity = choice.entity;
+    if (t.symbol == '@') {
+      if (entity != null) selectMention(entity);
+      return;
+    }
+    if (entity != null) {
+      chooseCollection(entity, at: t);
+      return;
+    }
+    HapticFeedback.lightImpact();
+    // `@Owner/Name` keeps its own sign
+    final written = '${text.text[t.start]}${choice.written!.substring(1)}';
+    trigger = null;
+    text.value = applyChoice(text.value, t, written, open: choice.asksValue);
+    _notify();
   }
 
   // --- Names ---------------------------------------------------------------
@@ -443,10 +537,18 @@ class SymbolInput extends ChangeNotifier {
         ?.title;
   }
 
-  /// The collection becomes a chip like those of `@`, so that it stays that one.
-  void chooseCollection(LifeEntity collection) {
+  /// The collection becomes a chip like those of `@`, so that it stays that
+  /// one. [at] is where its name was being written.
+  void chooseCollection(LifeEntity collection, {ChoiceTrigger? at}) {
     HapticFeedback.lightImpact();
     _mustChoose = false;
+    trigger = null;
+    if (at != null) {
+      text.value = CaptureSymbols.withoutCollection(
+        text.value,
+        CaptureCollectionRef(name: at.query, start: at.start, end: endOfTrigger(text.value, at)),
+      );
+    }
     mentions
       ..removeWhere((m) => m.isHomeCollection)
       ..add(SeedMention(
@@ -557,7 +659,7 @@ class SymbolInput extends ChangeNotifier {
   }
 }
 
-/// Beside a field: the names to pick after `@` and, while writing, the chips
+/// Beside a field: the values to pick after a symbol and, while writing, the chips
 /// and the line that tell what the text will do.
 class SymbolHelp extends StatelessWidget {
   final SymbolInput input;
@@ -589,15 +691,27 @@ class SymbolHelp extends StatelessWidget {
       listenable: Listenable.merge([input, input.text]),
       builder: (context, _) {
         final trigger = input.trigger;
+        final toPlace = input.choicesToPlace;
+        if (toPlace.isNotEmpty && !input.isReadingOwners) {
+          WidgetsBinding.instance.addPostFrameCallback((_) => input.readOwners(toPlace));
+        }
         final parts = [
           if (trigger != null)
-            EntityMentionPicker(
-              entities: input.entities,
-              query: trigger.query,
-              status: input.status,
-              onSelected: input.selectMention,
+            ChoicePicker(
+              symbol: LifeOsSymbol.of(trigger.symbol),
+              choices: input.choices,
+              // Only an entity has to be there already
+              nothing: switch (trigger.symbol) {
+                '@' => input.status ?? 'Nessuna entità trovata per "@${trigger.query}"',
+                '<' => input.status,
+                _ => null,
+              },
+              onSelected: input.choose,
             ),
-          if (showSyntax) _buildFeedback(),
+          // While choosing, a small screen has room for the list only
+          if (showSyntax &&
+              (trigger == null || input.choices.isEmpty || ChoicePicker.freeHeight(context) >= 240))
+            _buildFeedback(),
         ];
         return Column(
           mainAxisSize: MainAxisSize.min,

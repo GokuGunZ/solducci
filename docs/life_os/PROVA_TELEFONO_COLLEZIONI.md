@@ -136,3 +136,19 @@ Come deve apparire: `images/flusso_nuovo_dopo.png`, `images/flusso_dopo.png`, `i
 - [ ] Modalità aereo dopo aver salvato il seme: aggiungere un pensiero e premere "Apri". Dice che non è tutto salvato. Tornata la rete, "Riprova" salva e apre.
 - [ ] A telefono chiuso, con molte voci: "Apri", "Fatto" e il campo restano sempre visibili; "Mostra tutto" apre il resto.
 - [ ] Bolla, task e link: "Apri" ha lo stesso aspetto.
+
+## Nona prova, una riga sola, aggiunte in evidenza e liste (8 min)
+Come deve apparire: `images/aggiunta_progetto_dopo.png`, `images/aggiunta_progetto_ancora_dopo.png`, `images/aggiunta_progetto_chiuso_dopo.png`, `images/una_riga_dopo.png` e `images/lista_*_dopo.png`. Accanto ci sono le stesse con `_prima`. Usare nomi di prova e cancellarli alla fine.
+- [ ] Dal Centro, da solo: `?Quanto costa`. Dopo la cattura c'è "DOMANDA" e la domanda, una volta sola. "Apri" porta alla sua pagina, dove è una domanda aperta. Lo stesso con `[ ] Comprare le pile ^ven` (task), `=Si parte` (decisione) e `"Un libro` (fonte).
+- [ ] Il task di prima è anche nell'elenco dei task, e si ritrova dal Centro tra i recenti.
+- [ ] A un progetto che ha già contenuti: `@Progetto`, a capo `?Una domanda`, a capo e rientrato `La risposta`, a capo `[ ] Un task`, a capo e rientrato `[ ] Un sotto-task`. Il progetto compare **una volta sola**, in alto. Sotto c'è il riquadro "Appena aggiunti (3)", con risposta e sotto-task rientrati.
+- [ ] Ciò che c'era già è in "Altri N elementi che c'erano già". Toccandolo si apre, più tenue, e si richiude.
+- [ ] Nello stesso overlay, aggiungere `=Una decisione` e poi un pensiero normale. La decisione entra nel riquadro, il pensiero ha il segno "Nuovo".
+- [ ] Un progetto che sta dentro un altro dice "Dentro …" sotto il nome.
+- [ ] Un seme nuovo con `@Progetto` nella riga del titolo: sopra al seme c'è una sola riga "Dentro", con il progetto.
+- [ ] Scrivere solo `<`, `!`, `~`, `#`, `@`: la lista si apre subito, senza lettere. Scrivendo si restringe, toccando completa il testo.
+- [ ] `#Stato:` e `#Priorità:` aprono i loro valori. Una proprietà già usata altrove propone i valori già usati.
+- [ ] `<Viaggi`, a capo un titolo e `#`: i campi della collezione sono in cima.
+- [ ] `<"Nome mai usato"`: la lista propone "Nuova", e salvando nasce. `#parolamaiusata`: nessuna lista, e si salva lo stesso.
+- [ ] Le stesse liste nella bolla, nella barra fissa, in "Aggiungi qualcosa a questa entità" e in una descrizione.
+- [ ] A telefono chiuso, con la tastiera aperta: lista e campo si vedono insieme. La lista è bassa, circa una riga, e scorre.

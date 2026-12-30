@@ -205,7 +205,7 @@ void main() {
       expect(find.text('Dettaglio innestato'), findsOneWidget);
     });
 
-    testWidgets('Displays parent genealogy card and connecting thread when initialSeed has a parent mention', (tester) async {
+    testWidgets('Says once what the seed is in when it has a parent mention', (tester) async {
       final parentEntity = LifeEntity(
         id: 'parent-ciao-id',
         title: 'ciao',
@@ -242,11 +242,11 @@ void main() {
 
       await tester.pumpAndSettle();
 
-      // Verify genealogy parent card and thread are displayed
-      expect(find.text('GENEALOGIA · GENITORE'), findsOneWidget);
-      expect(find.text('ciao'), findsOneWidget);
-      expect(find.text('Filo genealogico'), findsOneWidget);
-      expect(find.text('· Figlio di @ciao'), findsOneWidget);
+      // What the seed is in: said once, above it
+      final context = find.byKey(const Key('flow_context'));
+      expect(find.descendant(of: context, matching: find.text('Dentro')), findsOneWidget);
+      expect(find.descendant(of: context, matching: find.text('ciao')), findsOneWidget);
+      expect(find.textContaining('ciao'), findsOneWidget);
     });
 
     testWidgets('Tapping Fatto triggers onDismiss callback', (tester) async {

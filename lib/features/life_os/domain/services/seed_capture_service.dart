@@ -235,6 +235,9 @@ class SeedCaptureResult extends Equatable {
   /// The blocks this capture wrote in [appendedTo], among those it had.
   final Set<String> addedBlockIds;
 
+  /// [appendedTo] as it was before.
+  final LifeEntity? before;
+
   /// Part of the text (tasks, children, the collection...) is not stored. The
   /// same text must be kept and sent again with the same [SeedDraft.seedId]:
   /// only what is missing is added.
@@ -256,6 +259,7 @@ class SeedCaptureResult extends Equatable {
     this.tasks = const {},
     this.collectionOf = const {},
     this.addedBlockIds = const {},
+    this.before,
     this.isIncomplete = false,
   });
 
@@ -284,6 +288,7 @@ class SeedCaptureResult extends Equatable {
         tasks,
         collectionOf,
         addedBlockIds,
+        before,
         isIncomplete,
       ];
 }
@@ -469,6 +474,7 @@ class SeedCaptureService {
     final failedMentions = <SeedMention>[];
     final unresolved = <String>{};
     LifeEntity? appendedTo;
+    LifeEntity? before;
     var problems = false;
 
     /// The home collection (`<Moduli`, `@Solducci/Moduli`), or the one to
@@ -572,6 +578,8 @@ class SeedCaptureService {
           target = updated == ownerEntity
               ? ownerEntity
               : await _entities.updateEntity(updated.copyWith(updatedAt: now));
+          // The first time, when more parts add to the same one
+          if (before?.id != ownerEntity.id) before = ownerEntity;
           appendedTo = target;
           first ??= target;
           final others = <SeedMention>[];
@@ -717,6 +725,7 @@ class SeedCaptureService {
       tasks: storedTasks,
       collectionOf: collectionOf,
       addedBlockIds: addedBlockIds,
+      before: before?.id == appendedTo?.id ? before : null,
       isIncomplete: problems,
     );
   }

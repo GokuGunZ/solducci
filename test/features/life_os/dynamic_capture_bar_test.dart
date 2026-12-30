@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/presentation/widgets/dynamic_capture_bar.dart';
-import 'package:solducci/features/life_os/presentation/widgets/entity_mention_picker.dart';
+import 'package:solducci/features/life_os/presentation/widgets/choice_picker.dart';
 import 'package:solducci/features/life_os/presentation/widgets/seed_relation_switcher_sheet.dart';
 
 void main() {
@@ -89,7 +89,7 @@ void main() {
       expect(find.text('Raccogli seme '), findsOneWidget);
     });
 
-    testWidgets('Typing @ triggers EntityMentionPicker', (tester) async {
+    testWidgets('Typing @ triggers ChoicePicker', (tester) async {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -104,7 +104,7 @@ void main() {
       await tester.enterText(input, '@Sol');
       await tester.pump();
 
-      expect(find.byType(EntityMentionPicker), findsOneWidget);
+      expect(find.byType(ChoicePicker), findsOneWidget);
       expect(find.text('Solducci Redesign'), findsOneWidget);
     });
 
@@ -171,7 +171,7 @@ void main() {
       await tester.enterText(input, 'Discutere di @Arch');
       await tester.pump();
 
-      expect(find.byType(EntityMentionPicker), findsOneWidget);
+      expect(find.byType(ChoicePicker), findsOneWidget);
       await tester.tap(find.text('Architettura Grafi'));
       await tester.pump();
 

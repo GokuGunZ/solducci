@@ -1,50 +1,53 @@
 import 'package:flutter/services.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_choices.dart';
 
-/// An '@' being typed: where it starts and what follows it up to the cursor.
-class MentionTrigger {
-  final int start;
-  final String query;
-
-  /// `~` (weak link) or `!` (blocked by), when written right after the '@'.
-  final String? modifier;
-  const MentionTrigger(this.start, this.query, {this.modifier});
-}
-
-/// The '@' mention the cursor is in, if any: the '@' starts the text or follows
-/// a space or a newline, and no space or newline comes between it and the cursor.
-/// `@~` and `@!` count too, with the symbol left out of the query.
-MentionTrigger? detectMentionTrigger(String text, TextSelection selection) {
-  if (!selection.isValid || !selection.isCollapsed) return null;
-  final cursor = selection.baseOffset;
-  if (cursor <= 0 || cursor > text.length) return null;
-  final before = text.substring(0, cursor);
-  final at = before.lastIndexOf('@');
-  if (at < 0) return null;
-  final isStart = at == 0 || before[at - 1] == ' ' || before[at - 1] == '\n';
-  var query = before.substring(at + 1);
-  if (!isStart || query.contains(' ') || query.contains('\n')) return null;
-  String? modifier;
-  if (query.startsWith('~') || query.startsWith('!')) {
-    modifier = query[0];
-    query = query.substring(1);
-  }
-  return MentionTrigger(at, query, modifier: modifier);
-}
+/// The value being written after a symbol, where the cursor is.
+ChoiceTrigger? detectTrigger(String text, TextSelection selection) =>
+    selection.isValid && selection.isCollapsed ? ChoiceTrigger.at(text, selection.baseOffset) : null;
 
 /// Replaces the '@query' of [trigger] with '@Title ' ([prefix] and title) and returns the new value.
 TextEditingValue applyMention(
   TextEditingValue value,
-  MentionTrigger trigger,
+  ChoiceTrigger trigger,
   String title, {
   String prefix = '@',
 }) {
+  final cursor = value.selection.baseOffset.clamp(0, value.text.length);
+  return _replace(value, trigger.start, cursor, '$prefix$title');
+}
+
+/// Replaces the whole value of [trigger] with [written]. With [open] its own
+/// value comes next, so no space is left after it.
+TextEditingValue applyChoice(
+  TextEditingValue value,
+  ChoiceTrigger trigger,
+  String written, {
+  bool open = false,
+}) =>
+    _replace(value, trigger.start, endOfTrigger(value, trigger), written, space: !open);
+
+/// Where the value of [trigger] ends, also past the cursor.
+int endOfTrigger(TextEditingValue value, ChoiceTrigger trigger) {
   final text = value.text;
   final cursor = value.selection.baseOffset.clamp(0, text.length);
-  final rest = text.substring(cursor);
-  final inserted = rest.startsWith(' ') ? '$prefix$title' : '$prefix$title ';
-  final updated = text.substring(0, trigger.start) + inserted + rest;
+  var quoted = '"'.allMatches(text.substring(trigger.start, cursor)).length.isOdd;
+  final line = text.indexOf('\n', cursor);
+  final lineEnd = line < 0 ? text.length : line;
+  // A quote never closed holds only what is before the cursor
+  if (quoted && !text.substring(cursor, lineEnd).contains('"')) return cursor;
+  var end = cursor;
+  while (end < lineEnd && (quoted || (text[end] != ' ' && text[end] != '\t'))) {
+    if (text[end] == '"') quoted = !quoted;
+    end++;
+  }
+  return end;
+}
+
+TextEditingValue _replace(TextEditingValue value, int start, int end, String written, {bool space = true}) {
+  final rest = value.text.substring(end);
+  final inserted = !space || rest.startsWith(' ') ? written : '$written ';
   return TextEditingValue(
-    text: updated,
-    selection: TextSelection.collapsed(offset: trigger.start + inserted.length),
+    text: value.text.substring(0, start) + inserted + rest,
+    selection: TextSelection.collapsed(offset: start + inserted.length),
   );
 }

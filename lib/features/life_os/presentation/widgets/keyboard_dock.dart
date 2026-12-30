@@ -16,6 +16,9 @@ class KeyboardDock extends StatefulWidget {
   final Widget child;
   const KeyboardDock({super.key, required this.child});
 
+  /// The most it adds to the keyboard: the symbols and the guide.
+  static const maxHeight = CaptureSymbolBar.height + _KeyboardDockState._guideRoom;
+
   @override
   State<KeyboardDock> createState() => _KeyboardDockState();
 }

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/theme/app_theme.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_choices.dart';
 import 'package:solducci/features/life_os/domain/capture/capture_preview.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
@@ -27,7 +28,7 @@ import 'package:uuid/uuid.dart';
 /// - 2x2 (H2 ~124px): Dominant spacious composer with ambient ∞ signature.
 ///
 /// Seamless Expansion:
-/// When text grows beyond 1 line or the user types '@' to link a parent/mention,
+/// When text grows beyond 1 line or the user types a symbol,
 /// smoothly morphs into [SeedCaptureFlow], a full-screen translucent overlay
 /// (preserving the ∞ icon seamlessly), which upon submit transitions directly into
 /// [ChainedCaptureOverlay].
@@ -116,26 +117,16 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
     final hasNewline = text.contains('\n');
     final exceedsSingleLine = text.length > wrapThreshold;
 
-    // Detect '@' mention trigger at start or after whitespace
-    bool hasAtTrigger = false;
+    // Something to choose from a list, which is in the full bar
     final selection = _textController.selection;
-    final cursor = selection.isValid ? selection.baseOffset : text.length;
-    if (cursor > 0 && cursor <= text.length) {
-      final before = text.substring(0, cursor);
-      final lastAt = before.lastIndexOf('@');
-      if (lastAt >= 0) {
-        final isStart =
-            lastAt == 0 || before[lastAt - 1] == ' ' || before[lastAt - 1] == '\n';
-        final query = before.substring(lastAt + 1);
-        if (isStart && !query.contains(' ') && !query.contains('\n')) {
-          hasAtTrigger = true;
-        }
-      }
-    }
+    final trigger =
+        ChoiceTrigger.at(text, selection.isValid ? selection.baseOffset : text.length);
+    final hasTrigger = trigger != null &&
+        (trigger.symbol == '@' || trigger.isRead(text, ChoiceTrigger.readCapture));
 
     // A symbol: there are its chips and what it will do
     final hasSymbol = CapturePreview.marks(text).isNotEmpty;
-    if (hasNewline || exceedsSingleLine || hasAtTrigger || hasSymbol) {
+    if (hasNewline || exceedsSingleLine || hasTrigger || hasSymbol) {
       _openSeamlessCaptureOverlay();
     }
   }

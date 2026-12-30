@@ -397,7 +397,7 @@ void main() {
       expect(entities.store, hasLength(1));
       expect(entities.store['root']!.blocks.single.content, 'Dove?');
       expect(tasks.byEntity['root']!.single.title, 'Andare');
-      expect(find.text('Aggiunta a Radice, 1 domanda, 1 task'), findsOneWidget);
+      expect(find.text('Appena aggiunti (2)'), findsOneWidget);
 
       // What is added after does not take it away
       await think(tester, 'Un figlio');
