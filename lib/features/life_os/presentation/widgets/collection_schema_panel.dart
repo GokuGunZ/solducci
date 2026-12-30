@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_symbol.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/services/collection_schema.dart';
 
-const _accent = Color(0xFF14B8A6);
+final _accent = LifeOsSymbol.collection.color;
 
 /// The schema of a collection: its type, the fields it expects of its
 /// members, and the fields its members already share (to adopt with a tap).
@@ -232,7 +233,7 @@ class _Frame extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.schema_outlined, size: 15, color: _accent),
+              Icon(Icons.schema_outlined, size: 15, color: _accent),
               const SizedBox(width: 6),
               Text(
                 title,
@@ -249,7 +250,7 @@ class _Frame extends StatelessWidget {
                   child: Text(
                     subtitle!,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: _accent, fontSize: 11.5),
+                    style: TextStyle(color: _accent, fontSize: 11.5),
                   ),
                 ),
               ] else
@@ -263,7 +264,7 @@ class _Frame extends StatelessWidget {
                   },
                   child: Text(
                     action!,
-                    style: const TextStyle(color: _accent, fontSize: 11, fontWeight: FontWeight.bold),
+                    style: TextStyle(color: _accent, fontSize: 11, fontWeight: FontWeight.bold),
                   ),
                 ),
             ],

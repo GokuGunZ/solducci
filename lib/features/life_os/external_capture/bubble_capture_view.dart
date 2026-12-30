@@ -11,7 +11,6 @@ import 'package:solducci/features/life_os/external_capture/capture_modes.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/capture_kind_grid.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/entity_capture_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/ring_carousel.dart';
-import 'package:solducci/features/life_os/presentation/widgets/dynamic_capture_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/seed_capture_flow.dart';
 
 const _size = 48.0;
@@ -20,9 +19,6 @@ const _margin = 12.0;
 
 /// From the bar to the middle of the icon.
 const _behindIcon = _gap + _size / 2;
-
-/// The symbols of the capture syntax, under the bar.
-const _symbols = DynamicCaptureBar.symbolsRoom;
 
 /// Room the open wheel takes above and below the front mode.
 const _wheelReach = 92.0;
@@ -358,11 +354,9 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
     final top = padding.top;
     final bottom = size.height - padding.bottom;
 
-    // The symbols come with the keyboard: until then the bar opens where the icon is
-    final symbolsRoom = math.min(_symbols, screen.viewInsets.bottom);
     final restY = lerpDouble(
-      _between(docked.dy, top, bottom - _gap - _size - symbolsRoom),
-      bottom - _margin - _size - _symbols,
+      _between(docked.dy, top, bottom - _gap - _size),
+      bottom - _margin - _size,
       isCapture ? Curves.easeInOutCubic.transform(_flow.value) : 0,
     )!;
     final pickY = _between(docked.dy, top + _wheelReach, bottom - _wheelReach - _size);
@@ -452,8 +446,6 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
   }) {
     Widget stage({required Widget header, required Widget bar, Widget? notice}) => _buildStage(
           y: y,
-          // Only seeds have them, but all the bars are in line with the icon
-          symbols: _controller.kind == CaptureKind.seed ? _symbols : 0,
           left: left,
           right: right,
           top: top,
@@ -673,7 +665,6 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
   /// Header, notice and bar, the bar beside the icon and coming out of it.
   Widget _buildStage({
     required double y,
-    required double symbols,
     required double left,
     required double right,
     required double top,
@@ -709,15 +700,19 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
           left: left,
           right: right,
           top: below ? y : top,
-          height: math.max(_size, below ? bottom - y : y + _size + symbols - top),
-          child: Align(
-            alignment: below ? Alignment.topCenter : Alignment.bottomCenter,
-            child: SingleChildScrollView(
-              reverse: !below,
-              clipBehavior: Clip.none,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: below ? [sliding, ...extras.reversed] : [...extras, sliding],
+          height: math.max(_size, below ? bottom - y : y + _size - top),
+          // What does not fit scrolls, without going under what is on the keyboard
+          child: ClipRect(
+            clipper: _AboveKeyboard(below: below),
+            child: Align(
+              alignment: below ? Alignment.topCenter : Alignment.bottomCenter,
+              child: SingleChildScrollView(
+                reverse: !below,
+                clipBehavior: Clip.none,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: below ? [sliding, ...extras.reversed] : [...extras, sliding],
+                ),
               ),
             ),
           ),
@@ -849,6 +844,19 @@ class _BesideBubble extends CustomClipper<Rect> {
 
   @override
   bool shouldReclip(_BesideBubble oldClipper) => oldClipper.onRight != onRight;
+}
+
+/// Cuts only at the bottom, where the bar has its suggestions under it.
+class _AboveKeyboard extends CustomClipper<Rect> {
+  final bool below;
+  const _AboveKeyboard({required this.below});
+
+  @override
+  Rect getClip(Size size) =>
+      Rect.fromLTRB(-1000, -1000, size.width + 1000, size.height + (below ? 0 : 40));
+
+  @override
+  bool shouldReclip(_AboveKeyboard oldClipper) => oldClipper.below != below;
 }
 
 /// The floating icon: the same drawing as the native `ic_capture_seed`, plus

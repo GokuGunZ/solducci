@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_symbol.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
-import 'package:solducci/theme/app_theme.dart';
 
 /// Base property row ("Connections") present on every LifeEntity.
 /// Displays all bilateral entity connections (incoming & outgoing) as tappable chips
@@ -19,44 +20,6 @@ class EntityConnectionsPropertyRow extends StatelessWidget {
     this.onAddConnection,
     this.onConnectionReturned,
   });
-
-  Color _roleColor(SemanticRole role) {
-    switch (role) {
-      case SemanticRole.project:
-        return const Color(0xFF6366F1);
-      case SemanticRole.practice:
-        return const Color(0xFF10B981);
-      case SemanticRole.concept:
-        return const Color(0xFF3B82F6);
-      case SemanticRole.idea:
-        return const Color(0xFFF59E0B);
-      case SemanticRole.entity:
-        return const Color(0xFFEC4899);
-      case SemanticRole.seed:
-        return const Color(0xFF10B981);
-      case SemanticRole.collection:
-        return const Color(0xFF14B8A6);
-    }
-  }
-
-  IconData _roleIcon(SemanticRole role) {
-    switch (role) {
-      case SemanticRole.project:
-        return Icons.rocket_launch_rounded;
-      case SemanticRole.practice:
-        return Icons.repeat_rounded;
-      case SemanticRole.concept:
-        return Icons.menu_book_rounded;
-      case SemanticRole.idea:
-        return Icons.lightbulb_outline_rounded;
-      case SemanticRole.entity:
-        return Icons.category_rounded;
-      case SemanticRole.seed:
-        return Icons.eco_outlined;
-      case SemanticRole.collection:
-        return Icons.folder_special_rounded;
-    }
-  }
 
   String _relationBadge(ConnectedEntityItem item) {
     final propLabel = item.relation.metadata['property_label'] as String?;
@@ -81,7 +44,7 @@ class EntityConnectionsPropertyRow extends StatelessWidget {
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: connections.isNotEmpty
-              ? AppTheme.primary.withOpacity(0.22)
+              ? LifeOsSymbol.link.color.withOpacity(0.22)
               : Colors.white.withOpacity(0.06),
         ),
       ),
@@ -90,7 +53,7 @@ class EntityConnectionsPropertyRow extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(Icons.link_rounded, size: 15, color: AppTheme.primary),
+              Icon(Icons.link_rounded, size: 15, color: LifeOsSymbol.link.color),
               const SizedBox(width: 6),
               const Text(
                 'Connections',
@@ -106,13 +69,13 @@ class EntityConnectionsPropertyRow extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
                   decoration: BoxDecoration(
-                    color: AppTheme.primary.withOpacity(0.18),
+                    color: LifeOsSymbol.link.color.withOpacity(0.18),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
                     '${connections.length}',
-                    style: const TextStyle(
-                      color: AppTheme.primary,
+                    style: TextStyle(
+                      color: LifeOsSymbol.link.color,
                       fontSize: 10.5,
                       fontWeight: FontWeight.bold,
                     ),
@@ -126,15 +89,15 @@ class EntityConnectionsPropertyRow extends StatelessWidget {
                     HapticFeedback.selectionClick();
                     onAddConnection!();
                   },
-                  child: const Row(
+                  child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.add_link_rounded, size: 14, color: AppTheme.primary),
-                      SizedBox(width: 4),
+                      Icon(Icons.add_link_rounded, size: 14, color: LifeOsSymbol.link.color),
+                      const SizedBox(width: 4),
                       Text(
                         'Collega',
                         style: TextStyle(
-                          color: AppTheme.primary,
+                          color: LifeOsSymbol.link.color,
                           fontSize: 11.5,
                           fontWeight: FontWeight.bold,
                         ),
@@ -156,7 +119,7 @@ class EntityConnectionsPropertyRow extends StatelessWidget {
               spacing: 8,
               runSpacing: 8,
               children: connections.map((item) {
-                final color = _roleColor(item.entity.semanticRole);
+                final color = LifeOsRoleStyle.roleColor(item.entity.semanticRole);
                 final badge = _relationBadge(item);
                 return InkWell(
                   onTap: () async {
@@ -187,7 +150,7 @@ class EntityConnectionsPropertyRow extends StatelessWidget {
                           ),
                         ),
                         const SizedBox(width: 5),
-                        Icon(_roleIcon(item.entity.semanticRole), size: 13, color: color),
+                        Icon(LifeOsRoleStyle.roleIcon(item.entity.semanticRole), size: 13, color: color),
                         const SizedBox(width: 5),
                         ConstrainedBox(
                           constraints: const BoxConstraints(maxWidth: 180),
@@ -334,7 +297,7 @@ class _EntityConnectionPickerSheetState extends State<_EntityConnectionPickerShe
                           ),
                           child: Row(
                             children: [
-                              const Icon(Icons.link_rounded, size: 15, color: AppTheme.primary),
+                              Icon(Icons.link_rounded, size: 15, color: LifeOsSymbol.link.color),
                               const SizedBox(width: 10),
                               Expanded(
                                 child: Text(

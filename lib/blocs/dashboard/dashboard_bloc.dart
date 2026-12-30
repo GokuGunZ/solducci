@@ -78,16 +78,16 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
           ];
         }
 
-        // Auto-migrate quick_expense and dense list widgets to 2x4 across all tabs
+        // Auto-migrate quick_expense (5 rows, to fit the description) and dense list widgets (4 rows) across all tabs
         bool changed = false;
         final updatedTabs = currentTabs.map((tab) {
           final newLayout = tab.layout.map((def) {
-            if (def.type == 'quick_expense' && def.size.mainAxisCellCount < 4) {
+            if (def.type == 'quick_expense' && def.size.mainAxisCellCount < 5) {
               changed = true;
               return BentoWidgetDef(
                 id: def.id, 
                 type: def.type, 
-                size: const BentoWidgetSize(2, 4),
+                size: BentoWidgetSize(def.size.crossAxisCellCount == 3 ? 3 : 2, 5),
                 customProps: def.customProps,
               );
             }
@@ -400,7 +400,7 @@ class DashboardBloc extends Bloc<DashboardEvent, DashboardState> {
   List<BentoWidgetDef> _getDefaultLayout() {
     return [
       BentoWidgetDef(id: 'w1', type: 'balance', size: const BentoWidgetSize(2, 1)),
-      BentoWidgetDef(id: 'w2', type: 'quick_expense', size: const BentoWidgetSize(2, 4)),
+      BentoWidgetDef(id: 'w2', type: 'quick_expense', size: const BentoWidgetSize(2, 5)),
       BentoWidgetDef(id: 'w3', type: 'focus_tasks', size: const BentoWidgetSize(2, 4)),
       BentoWidgetDef(id: 'w4', type: 'monthly_burn_rate', size: const BentoWidgetSize(2, 2)),
     ];

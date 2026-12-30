@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_symbol.dart';
 import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
@@ -112,7 +113,7 @@ class _LifeOsActiveEntitiesWidgetState extends State<LifeOsActiveEntitiesWidget>
       case SemanticRole.seed:
         return Colors.white54;
       case SemanticRole.collection:
-        return const Color(0xFF14B8A6);
+        return LifeOsSymbol.collection.color;
     }
   }
 

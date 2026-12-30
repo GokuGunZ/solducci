@@ -132,7 +132,7 @@ class DashboardWidgetFactory {
   static List<BentoWidgetDef> getAllAvailableWidgets() {
     return [
       BentoWidgetDef(id: 'w_bal', type: 'balance', size: const BentoWidgetSize(2, 1)),
-      BentoWidgetDef(id: 'w_exp', type: 'quick_expense', size: const BentoWidgetSize(2, 3)),
+      BentoWidgetDef(id: 'w_exp', type: 'quick_expense', size: const BentoWidgetSize(2, 5)),
       BentoWidgetDef(id: 'w_foc', type: 'focus_tasks', size: const BentoWidgetSize(2, 2)),
       BentoWidgetDef(id: 'w_brn', type: 'monthly_burn_rate', size: const BentoWidgetSize(2, 2)),
       BentoWidgetDef(id: 'w_dpr', type: 'daily_progress', size: const BentoWidgetSize(1, 1)),
@@ -174,7 +174,7 @@ class DashboardWidgetFactory {
       case 'balance':
         return [const BentoWidgetSize(1, 1), const BentoWidgetSize(2, 1), const BentoWidgetSize(2, 2), const BentoWidgetSize(2, 3), const BentoWidgetSize(4, 1)];
       case 'quick_expense':
-        return [const BentoWidgetSize(2, 4), const BentoWidgetSize(3, 4), const BentoWidgetSize(2, 2)];
+        return [const BentoWidgetSize(2, 5), const BentoWidgetSize(3, 5), const BentoWidgetSize(2, 2)];
       case 'focus_tasks':
         return [const BentoWidgetSize(2, 4), const BentoWidgetSize(2, 1), const BentoWidgetSize(2, 2), const BentoWidgetSize(2, 3), const BentoWidgetSize(3, 4)];
       case 'shopping_quick_list':

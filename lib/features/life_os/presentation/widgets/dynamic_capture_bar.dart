@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_mention_picker.dart';
+import 'package:solducci/features/life_os/presentation/widgets/keyboard_dock.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_symbol.dart';
 import 'package:solducci/features/life_os/presentation/widgets/mention_text_field.dart';
 import 'package:solducci/features/life_os/presentation/widgets/seed_relation_switcher_sheet.dart';
 import 'package:solducci/features/life_os/presentation/widgets/structured_capture_sheet.dart';
@@ -91,16 +93,9 @@ class DynamicCaptureBar extends StatefulWidget {
   /// Puts errors and suggestions under the bar, where there is no room above it.
   final bool suggestionsBelow;
 
-  /// Shows the symbols of the capture syntax and, while writing, what the
+  /// Shows the symbols of the capture syntax on the keyboard and, while writing, what the
   /// text will create.
   final bool showSyntaxHelp;
-
-  /// Keeps the room of the symbols even when they are hidden, so that the
-  /// field does not move (it lines up with the floating icon).
-  final bool keepSymbolsRoom;
-
-  /// What the symbols take under the field.
-  static const symbolsRoom = CaptureSymbolBar.height + 6;
 
   /// Collections whose schema is offered after `<Name`.
   final List<LifeEntity> collections;
@@ -133,7 +128,6 @@ class DynamicCaptureBar extends StatefulWidget {
     this.minHeight = 0,
     this.suggestionsBelow = false,
     this.showSyntaxHelp = true,
-    this.keepSymbolsRoom = false,
     this.collections = const [],
   });
 
@@ -419,9 +413,22 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
     _labelAnimController.reverse();
   }
 
-  void _insertSymbol(CaptureSymbol symbol) {
-    _controller.value = CaptureSymbols.insert(_controller.value, symbol);
+  void _insertSymbol(CaptureSymbol symbol) =>
+      _edit((value) => CaptureSymbols.insert(value, symbol));
+
+  /// An edit made by a key of ours: the field follows it as it does typing.
+  void _edit(TextEditingValue Function(TextEditingValue value) change) {
+    if (_isBusy) return;
+    _controller.value = change(_controller.value);
     if (!_focusNode.hasFocus) _focusNode.requestFocus();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final field = _fieldKey.currentState;
+      if (field is! TextSelectionGestureDetectorBuilderDelegate) return;
+      (field as TextSelectionGestureDetectorBuilderDelegate)
+          .editableTextKey
+          .currentState
+          ?.bringIntoView(_controller.selection.extent);
+    });
   }
 
   Future<void> _handleLongPress() async {
@@ -464,9 +471,6 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
       );
     }
   }
-
-  /// Scrolling to the cursor also leaves the symbols under it in view.
-  static const _scrollPadding = EdgeInsets.fromLTRB(20, 20, 20, 72);
 
   @override
   Widget build(BuildContext context) {
@@ -544,9 +548,8 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
           ),
 
     ];
-    final field = [
-        // 3. Dynamic Morphing Capture Container
-        AnimatedContainer(
+    // 3. Dynamic Morphing Capture Container
+    final field = AnimatedContainer(
           key: const ValueKey('capture_container'),
           duration: const Duration(milliseconds: 240),
           curve: Curves.easeInOutCubic,
@@ -569,26 +572,21 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
             ],
           ),
           child: _isMultiline || _mentions.isNotEmpty ? _buildMultiLineLayout() : _buildSingleLineLayout(),
-        ),
-
-        // 4. Symbols, always right under the field: next to the keyboard
-        if (widget.showSyntaxHelp)
-          ListenableBuilder(
-            listenable: _focusNode,
-            builder: (context, _) => _focusNode.hasFocus && !_isBusy
-                ? Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: CaptureSymbolBar(onInsert: _insertSymbol),
-                  )
-                : SizedBox(height: widget.keepSymbolsRoom ? DynamicCaptureBar.symbolsRoom : 0),
-          ),
-    ];
-    return Column(
+        );
+    final bar = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: widget.suggestionsBelow
-          ? [...field, ...suggestions.reversed]
-          : [...suggestions, ...field],
+          ? [field, ...suggestions.reversed]
+          : [...suggestions, field],
+    );
+    if (!widget.showSyntaxHelp) return bar;
+    return DockedSymbols(
+      focusNode: _focusNode,
+      symbols: CaptureSymbols.all,
+      onInsert: _insertSymbol,
+      onNewLine: () => _edit(CaptureSymbols.newLine),
+      child: bar,
     );
   }
 
@@ -628,6 +626,8 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
               child: SingleChildScrollView(
                 scrollDirection: Axis.horizontal,
                 physics: const BouncingScrollPhysics(),
+                // Room for the glow
+                padding: const EdgeInsets.all(5),
                 child: Row(
                   children: [
                     for (int i = 0; i < _mentions.length; i++)
@@ -689,7 +689,6 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
       focusNode: _focusNode,
       autofocus: widget.autofocus,
       readOnly: _isSubmitting,
-      scrollPadding: _scrollPadding,
       maxLines: multiline ? null : 1,
       keyboardType: TextInputType.text,
       textInputAction: TextInputAction.send,
@@ -712,39 +711,15 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
 
   Widget _buildMentionChip(SeedMention mention, int index) {
     final isChild = mention.relationType == RelationType.partOf;
-    return InkWell(
-      onTap: _isBusy ? null : () => _openMentionSwitcher(index),
-      borderRadius: BorderRadius.circular(12),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(
-          color: isChild ? const Color(0xFF8B5CF6).withOpacity(0.2) : Colors.white.withOpacity(0.08),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isChild ? const Color(0xFF8B5CF6).withOpacity(0.5) : Colors.white12,
-            width: 0.9,
-          ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              isChild ? Icons.subdirectory_arrow_right_rounded : Icons.link_rounded,
-              color: isChild ? const Color(0xFF8B5CF6) : Colors.white70,
-              size: 13,
-            ),
-            const SizedBox(width: 4),
-            Text(
-              '@${mention.entityTitle}',
-              style: TextStyle(
-                color: isChild ? Colors.white : Colors.white70,
-                fontSize: 11.5,
-                fontWeight: isChild ? FontWeight.bold : FontWeight.w500,
-              ),
-            ),
-          ],
-        ),
+    return SymbolChip(
+      symbol: LifeOsSymbol.link,
+      text: mention.entityTitle,
+      leading: Icon(
+        isChild ? Icons.subdirectory_arrow_right_rounded : Icons.link_rounded,
+        color: LifeOsSymbol.link.color,
+        size: 13,
       ),
+      onTap: _isBusy ? null : () => _openMentionSwitcher(index),
     );
   }
 

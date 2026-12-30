@@ -257,21 +257,31 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
                     ),
                   ),
                   SafeArea(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          SizedBox(height: topGap),
-                          _buildHeader(),
-                          const SizedBox(height: 8),
-                          _buildBar(),
-                          if (widget.notice != null) ...[
-                            const SizedBox(height: 8),
-                            widget.notice!,
-                          ],
-                        ],
-                      ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        SizedBox(height: topGap),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: _buildHeader(),
+                        ),
+                        // A long text scrolls above the keyboard
+                        Flexible(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                _buildBar(),
+                                if (widget.notice != null) ...[
+                                  const SizedBox(height: 8),
+                                  widget.notice!,
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
@@ -362,7 +372,6 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
       borderRadius: beside ? 24 : 16,
       minHeight: beside ? 48 : 0,
       suggestionsBelow: widget.suggestionsBelow,
-      keepSymbolsRoom: beside,
       leadingIconColor: const Color(0xFF8B5CF6),
       availableEntities: widget.availableEntities,
       isCapturing: _isCapturing,

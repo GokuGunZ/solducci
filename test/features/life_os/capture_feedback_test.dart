@@ -5,6 +5,7 @@ import 'package:solducci/features/life_os/domain/capture/capture_reader.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/presentation/widgets/capture_symbol_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/dynamic_capture_bar.dart';
+import 'package:solducci/features/life_os/presentation/widgets/keyboard_dock.dart';
 
 final _now = DateTime(2026, 12, 23);
 
@@ -61,12 +62,28 @@ void main() {
     test('every undoable symbol with its offset', () {
       const text = '@Solducci <Moduli\nTitolo #Urgente ^domani\n?Domanda lunga lunga lunga';
       expect(CapturePreview.marks(text), const [
-        CaptureMark('@Solducci', 0),
-        CaptureMark('<Moduli', 10),
-        CaptureMark('#Urgente', 25),
-        CaptureMark('^domani', 34),
-        CaptureMark('? Domanda lunga lun…', 42),
+        CaptureMark('@', 'Solducci', 0),
+        CaptureMark('<', 'Moduli', 10),
+        CaptureMark('#', 'Urgente', 25),
+        CaptureMark('^', 'domani', 34),
+        CaptureMark('?', ' Domanda lunga lun…', 42),
       ]);
+    });
+
+    test('nature, posture and progress too, each with its own value', () {
+      const text = '!progetto ~esecuzione %40\nTitolo\n[x] Fatto';
+      expect(CapturePreview.marks(text), const [
+        CaptureMark('!', 'progetto', 0, nature: SemanticRole.project),
+        CaptureMark('~', 'esecuzione', 10, posture: OperationMode.execution),
+        CaptureMark('%', '40', 22),
+        CaptureMark('[ ]', ' Fatto', 33, written: '[x]'),
+      ]);
+      final escaped = CaptureSymbols.escape(_v(text), 0).text;
+      expect(CaptureReader.read(escaped).nature, isNull);
+    });
+
+    test('an expense shows its symbol once', () {
+      expect(CapturePreview.marks('Titolo\n\$20 cena').single.label, r'$20 cena');
     });
 
     test('escaping a mark turns the symbol into text', () {
@@ -112,10 +129,13 @@ void main() {
 
     Future<TextField> pump(WidgetTester tester) async {
       await tester.pumpWidget(MaterialApp(
+        builder: (context, child) => KeyboardDock(child: child!),
         home: Scaffold(body: DynamicCaptureBar(availableEntities: entities)),
       ));
       await tester.tap(find.byType(TextField));
-      await tester.pump();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 900);
+      addTearDown(tester.view.reset);
+      await tester.pumpAndSettle();
       return tester.widget<TextField>(find.byType(TextField));
     }
 

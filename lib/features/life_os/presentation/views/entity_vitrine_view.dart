@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_symbol.dart';
 import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
@@ -1417,6 +1418,9 @@ class _PropertyItemRowState extends State<_PropertyItemRow> {
 
   @override
   Widget build(BuildContext context) {
+    // As it would be written in a capture
+    final symbol =
+        widget.property.type == PropertyType.date ? LifeOsSymbol.date : LifeOsSymbol.property;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
@@ -1429,8 +1433,14 @@ class _PropertyItemRowState extends State<_PropertyItemRow> {
         children: [
           SizedBox(
             width: 110,
-            child: Text(
-              widget.property.label,
+            child: Text.rich(
+              TextSpan(children: [
+                TextSpan(
+                  text: '${symbol.glyph} ',
+                  style: TextStyle(color: symbol.color, fontWeight: FontWeight.bold),
+                ),
+                TextSpan(text: widget.property.label),
+              ]),
               style: const TextStyle(
                 color: Colors.white54,
                 fontSize: 12,

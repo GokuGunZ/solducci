@@ -19,6 +19,7 @@ import 'package:solducci/features/life_os/external_capture/capture_app.dart';
 import 'package:solducci/features/life_os/external_capture/main_session_host.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/external_capture/fixed_infinity.dart';
+import 'package:solducci/features/life_os/presentation/widgets/keyboard_dock.dart';
 import 'package:solducci/core/cache/cache_manager.dart';
 import 'package:solducci/core/cache/persistent/hive_adapters.dart';
 import 'package:solducci/service/expense_service_cached.dart';
@@ -365,7 +366,8 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
       locale: const Locale('it', 'IT'),
       routerConfig: AppRouter.router,
       // The bar fixed at the bottom, under every page
-      builder: (context, child) => FixedInfinityFrame(
+      builder: (context, child) => KeyboardDock(
+        child: FixedInfinityFrame(
         navigatorKey: AppRouter.router.routerDelegate.navigatorKey,
         routeChanges: AppRouter.router.routerDelegate,
         currentPath: () => AppRouter.router.routerDelegate.currentConfiguration.uri.path,
@@ -379,7 +381,8 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
           CaptureKind.expense => AppRouter.router.push('/expense/$id'),
           _ => null,
         },
-        child: child ?? const SizedBox.shrink(),
+          child: child ?? const SizedBox.shrink(),
+        ),
       ),
     );
   }
