@@ -1,8 +1,11 @@
 package com.gokugunz.solducci
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.media.RingtoneManager
 import android.net.Uri
+import android.os.Build
+import android.os.UserManager
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
@@ -87,13 +90,57 @@ data class AlarmSyncConfig(
     val accessToken: String,
 )
 
-/** Alarms persisted on the device so they survive a reboot and work offline. */
+/**
+ * Alarms persisted on the device so they survive a reboot and work offline.
+ *
+ * Alarms and sound settings live in device-protected storage, readable before the
+ * first unlock after a reboot. The Supabase session stays in [privatePrefs].
+ */
 object AlarmStore {
     const val SNOOZE_PREFIX = "snooze:"
     const val TEST_PREFIX = "test:"
 
-    private fun prefs(context: Context) =
-        context.getSharedPreferences("solducci_alarms", Context.MODE_PRIVATE)
+    private const val FILE = "solducci_alarms"
+    private const val MIGRATED = "migrated"
+
+    /** The only keys allowed out of [privatePrefs]: never the session ones. */
+    private val MOVED_KEYS = listOf(
+        "alarms", "mode", "soundUri", "crescendo", "snoozeMinutes", "autoSilenceMinutes")
+
+    private fun isUnlocked(context: Context) =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.N ||
+            (context.getSystemService(Context.USER_SERVICE) as UserManager).isUserUnlocked
+
+    /** Credential-encrypted: throws before the first unlock. */
+    private fun privatePrefs(context: Context): SharedPreferences =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    @Synchronized
+    private fun prefs(context: Context): SharedPreferences {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return privatePrefs(context)
+        val prefs = context.createDeviceProtectedStorageContext()
+            .getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        if (!prefs.contains(MIGRATED) && isUnlocked(context)) migrate(privatePrefs(context), prefs)
+        return prefs
+    }
+
+    /**
+     * Copies what v1.07 saved. Values and marker are written together, so an
+     * interrupted copy starts over and a finished one never overwrites newer
+     * alarms. The originals stay, in case the app is downgraded.
+     */
+    private fun migrate(from: SharedPreferences, to: SharedPreferences) {
+        val old = from.all
+        val editor = to.edit()
+        for (key in MOVED_KEYS) {
+            when (val value = old[key]) {
+                is String -> editor.putString(key, value)
+                is Boolean -> editor.putBoolean(key, value)
+                is Int -> editor.putInt(key, value)
+            }
+        }
+        editor.putBoolean(MIGRATED, true).commit()
+    }
 
     @Synchronized
     fun load(context: Context): List<AlarmEntry> {
@@ -144,8 +191,10 @@ object AlarmStore {
         }
     }
 
+    /** Null also before the first unlock: the alarm then rings without the online check. */
     fun syncConfig(context: Context): AlarmSyncConfig? {
-        val p = prefs(context)
+        if (!isUnlocked(context)) return null
+        val p = privatePrefs(context)
         if (p.contains("sync_refresh_token")) {
             p.edit().remove("sync_refresh_token").apply()
         }
@@ -156,7 +205,7 @@ object AlarmStore {
     }
 
     fun saveSyncConfig(context: Context, url: String, anonKey: String, accessToken: String) {
-        prefs(context).edit()
+        privatePrefs(context).edit()
             .putString("sync_url", url.trimEnd('/'))
             .putString("sync_anon_key", anonKey)
             .putString("sync_access_token", accessToken)
@@ -165,7 +214,7 @@ object AlarmStore {
     }
 
     fun clearSyncConfig(context: Context) {
-        prefs(context).edit()
+        privatePrefs(context).edit()
             .remove("sync_url")
             .remove("sync_anon_key")
             .remove("sync_access_token")

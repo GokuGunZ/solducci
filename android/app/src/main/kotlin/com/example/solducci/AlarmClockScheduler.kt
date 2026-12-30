@@ -58,7 +58,9 @@ object AlarmClockScheduler {
     @Synchronized
     fun rescheduleAll(context: Context) {
         val now = System.currentTimeMillis()
-        val alive = AlarmStore.load(context).filter { it.nextTrigger(now) != null }
+        // A one-shot due in the last minute may still be on its way to the
+        // receiver (e.g. the phone is unlocked right then): keep it findable.
+        val alive = AlarmStore.load(context).filter { it.nextTrigger(now - 60_000L) != null }
         AlarmStore.save(context, alive)
         alive.forEach { register(context, it) }
     }

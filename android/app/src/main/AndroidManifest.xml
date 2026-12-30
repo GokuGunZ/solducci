@@ -50,9 +50,11 @@
                 <data android:pathPattern=".*\\..*\\.md" />
             </intent-filter>
         </activity>
+        <!-- The three alarm components also run before the first unlock after a reboot -->
         <!-- Full-screen alarm page, shown over the lock screen -->
         <activity
             android:name=".AlarmActivity"
+            android:directBootAware="true"
             android:exported="false"
             android:launchMode="singleInstance"
             android:taskAffinity="com.gokugunz.solducci.alarm"
@@ -65,12 +67,15 @@
             android:turnScreenOn="true" />
         <service
             android:name=".AlarmRingService"
+            android:directBootAware="true"
             android:exported="false"
             android:foregroundServiceType="systemExempted" />
         <receiver
             android:name=".AlarmReceiver"
+            android:directBootAware="true"
             android:exported="false">
             <intent-filter>
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.TIME_SET" />
