@@ -164,7 +164,7 @@ class _NoteStackWidgetState extends State<NoteStackWidget> with SingleTickerProv
         _isLoading = false;
         _filterNotes();
       }
-    });
+    }, onError: (Object e) => debugPrint('[NoteStackWidget] Stream error: $e'));
   }
 
   String _previewOf(String documentId) => noteText(_noteItems[documentId] ?? const []);

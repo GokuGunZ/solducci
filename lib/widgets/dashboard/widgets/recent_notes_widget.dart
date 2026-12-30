@@ -104,7 +104,7 @@ class _RecentNotesWidgetState extends State<RecentNotesWidget> {
           _isLoading = false;
         });
       }
-    });
+    }, onError: (Object e) => debugPrint('[RecentNotesWidget] Stream error: $e'));
   }
   String _formatDate(DateTime date) {
     final now = DateTime.now();

@@ -178,6 +178,21 @@ void main() {
     await close(tester);
   });
 
+  // Nothing answers the live updates here: refused at once, or after about 2 s on Windows.
+  testWidgets('a note stays open and editable when the live updates fail', (tester) async {
+    table.add('latte');
+    await openNote(tester);
+    await tester.runAsync(() => Future<void>.delayed(const Duration(seconds: 5)));
+    await settle(tester);
+    expect(tester.takeException(), isNull);
+    expect(shown(tester), 'latte');
+    await tester.enterText(editor, 'latte intero');
+    await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
+    expect(table.contentOf('row-1'), 'latte intero');
+    await close(tester);
+  });
+
   testWidgets('editing the note keeps every row and writes only the one edited', (tester) async {
     table.add('latte');
     table.add('pane');

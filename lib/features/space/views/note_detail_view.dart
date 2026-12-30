@@ -97,7 +97,11 @@ class _NoteDetailViewState extends State<NoteDetailView> {
       });
     });
     _draft = draft;
-    _itemsSubscription = _spaceService.watchNotes(widget.documentId).listen(draft.receive);
+    _itemsSubscription = _spaceService.watchNotes(widget.documentId).listen(
+          draft.receive,
+          // No live updates, e.g. offline: what is shown stays, and can be edited
+          onError: (Object e) => debugPrint('[NoteDetailView] Stream error: $e'),
+        );
   }
 
   void _onContentChanged(String value) {
