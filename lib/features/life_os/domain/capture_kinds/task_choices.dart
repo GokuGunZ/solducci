@@ -70,12 +70,16 @@ class CapturedTask extends Equatable {
   final DateTime? due;
   final TaskPriority? priority;
 
+  /// Among its siblings, as stored.
+  final int position;
+
   const CapturedTask({
     required this.id,
     this.parentId,
     required this.title,
     this.due,
     this.priority,
+    this.position = 0,
   });
 
   factory CapturedTask.fromRow(Map<String, dynamic> row) {
@@ -87,12 +91,24 @@ class CapturedTask extends Equatable {
       title: row['title'] as String,
       due: due == null ? null : DateTime.parse(due),
       priority: priority == null ? null : TaskPriority.fromValue(priority),
+      position: row['position'] as int? ?? 0,
     );
   }
 
-  CapturedTask renamed(String title) =>
-      CapturedTask(id: id, parentId: parentId, title: title, due: due, priority: priority);
+  CapturedTask renamed(String title) => _with(title, parentId, position);
+
+  CapturedTask placed({required String? parentId, required int position}) =>
+      _with(title, parentId, position);
+
+  CapturedTask _with(String title, String? parentId, int position) => CapturedTask(
+        id: id,
+        parentId: parentId,
+        title: title,
+        due: due,
+        priority: priority,
+        position: position,
+      );
 
   @override
-  List<Object?> get props => [id, parentId, title, due, priority];
+  List<Object?> get props => [id, parentId, title, due, priority, position];
 }

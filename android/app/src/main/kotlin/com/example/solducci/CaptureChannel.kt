@@ -60,6 +60,11 @@ class CaptureChannel(context: Context, messenger: BinaryMessenger, private val i
             "openApp" -> CaptureEngineHost.leaveTo(MainActivity.openIntent(context))
             "openEntity" ->
                 CaptureEngineHost.leaveTo(MainActivity.openIntent(context, call.arguments as? String))
+            "openCaptured" -> MainActivity.openCapturedIntent(
+                context,
+                call.argument<String>("kind"),
+                call.argument<String>("id"),
+            )?.let { CaptureEngineHost.leaveTo(it) }
             "seedsChanged" -> SessionBroker.notifySeedsChanged(call.arguments as? String)
             else -> return result.notImplemented()
         }

@@ -28,6 +28,9 @@ class TimeManagementService {
   final _refreshTrigger = StreamController<void>.broadcast();
   void _triggerRefresh() => _refreshTrigger.add(null);
 
+  /// Something was created without this service, e.g. by the floating bubble.
+  void refreshAfterOutsideChanges() => _triggerRefresh();
+
   /// Fires after every local change to scenarios, routines, alarms or check-ins.
   Stream<void> get changes => _refreshTrigger.stream;
 

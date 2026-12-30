@@ -27,12 +27,14 @@ const _wheelReach = 92.0;
 /// A long press that began outside the view, on the bar fixed in the app, and
 /// goes on inside it: held and turned in one gesture, as on the floating icon.
 class HeldPress extends ChangeNotifier {
-  /// How far the finger moved vertically since the press began.
-  double dy = 0;
+  /// How far the finger moved since the press began, and where it is.
+  Offset offset = Offset.zero;
+  Offset position = Offset.zero;
   bool ended = false;
 
-  void moveTo(double offsetFromOrigin) {
-    dy = offsetFromOrigin;
+  void moveTo(Offset offsetFromOrigin, Offset globalPosition) {
+    offset = offsetFromOrigin;
+    position = globalPosition;
     notifyListeners();
   }
 
@@ -120,7 +122,11 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
   /// Where the flow of an opened entity goes back to.
   CaptureMode _openedFrom = CaptureMode.capture;
   double _heldFrom = 0;
-  bool _turnedWhileHeld = false;
+
+  /// Which way the finger went first while held: up or down it turns the wheel,
+  /// sideways it goes to the kinds. The same until it is lifted.
+  Axis? _heldAxis;
+  final _pointer = KindPointer();
 
   /// Choosing another kind from the header, without the wheel.
   bool _choosingKind = false;
@@ -144,9 +150,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
       _open.forward();
       final held = widget.held;
       if (held != null) {
-        _heldFrom = 0;
-        _turnedWhileHeld = false;
-        _startPicking();
+        _holdStarted();
         held.addListener(_followHeld);
         _followHeld();
       }
@@ -169,6 +173,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
     _pick.dispose();
     _flow.dispose();
     _spin.dispose();
+    _pointer.dispose();
     for (final node in _focusNodes.values) {
       node.dispose();
     }
@@ -274,16 +279,44 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
   /// The wheel follows the finger.
   void _turn(double dy) => _spin.turn(-dy / 60);
 
-  void _heldMoved(double dy) {
-    if (dy.abs() > 12) _turnedWhileHeld = true;
-    _turn(dy - _heldFrom);
-    _heldFrom = dy;
+  void _holdStarted() {
+    _heldFrom = 0;
+    _heldAxis = null;
+    _pointer.point(null);
+    _startPicking();
   }
 
-  /// Held and turned in one gesture: letting go chooses. Otherwise the wheel
-  /// stays, to be turned calmly.
-  void _heldEnded() =>
-      _turnedWhileHeld ? _enter(CaptureMode.values[_spin.front]) : _spin.settle();
+  void _heldMoved(Offset offset, Offset position) {
+    if (_heldAxis == null && offset.distance > 12) {
+      final sideways = offset.dx.abs() > offset.dy.abs() && _controller.hasKinds;
+      _heldAxis = sideways ? Axis.horizontal : Axis.vertical;
+      if (sideways) _spin.bringToFront(CaptureMode.capture.index);
+    }
+    switch (_heldAxis) {
+      case Axis.vertical:
+        _turn(offset.dy - _heldFrom);
+        _heldFrom = offset.dy;
+      case Axis.horizontal:
+        final before = _pointer.value;
+        _pointer.point(position);
+        if (_pointer.value != before && _pointer.value != null) HapticFeedback.selectionClick();
+      case null:
+    }
+  }
+
+  /// All in one gesture: letting go chooses the mode turned to, or the kind
+  /// pointed at. Otherwise the wheel stays, to be used calmly.
+  void _heldEnded() {
+    final kind = _pointer.value;
+    _pointer.point(null);
+    if (_heldAxis == Axis.vertical) {
+      _enter(CaptureMode.values[_spin.front]);
+    } else if (kind != null) {
+      _pickKind(kind);
+    } else {
+      _spin.settle();
+    }
+  }
 
   void _followHeld() {
     final held = widget.held;
@@ -292,7 +325,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
       held.removeListener(_followHeld);
       _heldEnded();
     } else {
-      _heldMoved(held.dy);
+      _heldMoved(held.offset, held.position);
     }
   }
 
@@ -455,7 +488,9 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
     required double slide,
     required double hidden,
   }) {
+    final height = math.max(_size, below ? bottom - y : y + _size - top);
     Widget stage({required Widget header, required Widget bar, Widget? notice}) => _buildStage(
+          height: height,
           y: y,
           left: left,
           right: right,
@@ -478,7 +513,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
           if (!didPop) _back();
         },
         child: stage(
-          header: _buildKindHeader(),
+          header: _buildKindHeader(height),
           bar: EntityCaptureBar(
             controller: _controller,
             focusNode: _focusNodes[_controller.kind]!,
@@ -523,7 +558,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
       destination: widget.destination,
       notice: widget.notice,
       stageBuilder: (context, {required header, required bar, notice}) =>
-          stage(header: _withKinds(header), bar: bar, notice: notice),
+          stage(header: _withKinds(header, height), bar: bar, notice: notice),
     );
   }
 
@@ -548,12 +583,9 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
         key: key,
         behavior: HitTestBehavior.opaque,
         onTap: toggle,
-        onLongPressStart: (_) {
-          _heldFrom = 0;
-          _turnedWhileHeld = false;
-          _startPicking();
-        },
-        onLongPressMoveUpdate: (details) => _heldMoved(details.offsetFromOrigin.dy),
+        onLongPressStart: (_) => _holdStarted(),
+        onLongPressMoveUpdate: (details) =>
+            _heldMoved(details.offsetFromOrigin, details.globalPosition),
         onLongPressEnd: (_) => _heldEnded(),
         child: Container(
           constraints: const BoxConstraints(minHeight: 40),
@@ -619,7 +651,9 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
         ],
       );
 
-  Widget _withKinds(Widget header) => Column(
+  /// The kinds under [header] when asked for. In the [height] of everything they
+  /// scroll, or they would push out the very label that closes them.
+  Widget _withKinds(Widget header, double height) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           header,
@@ -630,9 +664,19 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
                 key: const Key('capture_kinds'),
                 color: const Color(0xFF18181B),
                 borderRadius: BorderRadius.circular(20),
-                child: Padding(
-                  padding: const EdgeInsets.all(12),
-                  child: CaptureKindGrid(selected: _controller.kind, onSelected: _pickKind),
+                clipBehavior: Clip.antiAlias,
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxHeight: math.max(
+                      116,
+                      height - (_controller.kind == CaptureKind.seed ? 130 : 210),
+                    ),
+                  ),
+                  child: SingleChildScrollView(
+                    key: const Key('capture_kinds_scroll'),
+                    padding: const EdgeInsets.all(12),
+                    child: CaptureKindGrid(selected: _controller.kind, onSelected: _pickKind),
+                  ),
                 ),
               ),
             ),
@@ -640,7 +684,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
       );
 
   /// What is being captured, to change it, and where it goes.
-  Widget _buildKindHeader() {
+  Widget _buildKindHeader(double height) {
     final kind = _controller.kind;
     return _withKinds(Row(
       children: [
@@ -672,11 +716,12 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
           child: Align(alignment: Alignment.centerRight, child: widget.destination),
         ),
       ],
-    ));
+    ), height);
   }
 
   /// Header, notice and bar, the bar beside the icon and coming out of it.
   Widget _buildStage({
+    required double height,
     required double y,
     required double left,
     required double right,
@@ -713,7 +758,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
           left: left,
           right: right,
           top: below ? y : top,
-          height: math.max(_size, below ? bottom - y : y + _size - top),
+          height: height,
           // What does not fit scrolls, without going under what is on the keyboard
           child: ClipRect(
             clipper: _AboveKeyboard(below: below),
@@ -757,6 +802,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
                     controller: _controller,
                     onOpen: _openInFlow,
                     onKind: _pickKind,
+                    kindPointer: _pointer,
                   ),
                 ),
               ),
@@ -797,13 +843,10 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
       child: GestureDetector(
         key: const Key('capture_bubble'),
         onTap: _tapBubble,
-        onLongPressStart: (_) {
-          _heldFrom = 0;
-          _turnedWhileHeld = false;
-          _startPicking();
-        },
+        onLongPressStart: (_) => _holdStarted(),
         // From the screen, because the icon itself may be moving
-        onLongPressMoveUpdate: (details) => _heldMoved(details.offsetFromOrigin.dy),
+        onLongPressMoveUpdate: (details) =>
+            _heldMoved(details.offsetFromOrigin, details.globalPosition),
         onLongPressEnd: (_) => _heldEnded(),
         onVerticalDragUpdate: (details) => _moveBubble(details, screen, room),
         onVerticalDragEnd: (_) {

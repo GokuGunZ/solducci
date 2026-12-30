@@ -152,6 +152,54 @@ void main() {
     expect(rest.documents, isEmpty);
   });
 
+  group('moving', () {
+    CapturedTask named(CaptureController c, String title) =>
+        c.tasks.firstWhere((t) => t.title == title);
+    List<(String, String?)> stored() {
+      final titles = {for (final t in rest.tasks) t['id']: t['title'] as String};
+      final rows = [...rest.tasks]
+        ..sort((a, b) => (a['position'] as int).compareTo(b['position'] as int));
+      return [for (final t in rows) (t['title'] as String, titles[t['parent_task_id']])];
+    }
+
+    test('inside another one, with what it contains', () async {
+      final c = await open();
+      await send(c, 'A\nB\n- C\nD');
+      await c.moveTask(named(c, 'B'), c.taskTree.inside(named(c, 'B').id, named(c, 'A').id)!);
+      expect(tree(c), [('A', 0, 2), ('B', 1, 1), ('C', 2, 0), ('D', 0, 0)]);
+      expect(stored(), [('A', null), ('B', 'A'), ('C', 'B'), ('D', null)]);
+    });
+
+    test('before another one, and the next written comes last', () async {
+      final c = await open();
+      await send(c, 'A\nB\nC');
+      final [a, _, last] = c.tasks;
+      await c.moveTask(last, c.taskTree.gap(last.id, a.id, 0));
+      expect(stored(), [('C', null), ('A', null), ('B', null)]);
+      await send(c, 'D');
+      expect(stored().last, ('D', null));
+      expect(tree(c).map((r) => r.$1), ['C', 'A', 'B', 'D']);
+    });
+
+    test('out of the one it was in, right after it', () async {
+      final c = await open();
+      await send(c, 'A\n- B\nC');
+      await c.moveTask(named(c, 'B'), c.taskTree.shift(named(c, 'B').id, 0));
+      expect(tree(c), [('A', 0, 0), ('B', 0, 0), ('C', 0, 0)]);
+      expect(stored(), [('A', null), ('B', null), ('C', null)]);
+    });
+
+    test('offline it stays where it was', () async {
+      final c = await open();
+      await send(c, 'A\nB');
+      rest.offline = true;
+      final [a, b] = c.tasks;
+      await c.moveTask(b, c.taskTree.inside(b.id, a.id)!);
+      expect(tree(c), [('A', 0, 0), ('B', 0, 0)]);
+      expect(c.notice, contains('Non spostata'));
+    });
+  });
+
   test('a list that was there stays, and offline nothing leaves the chain', () async {
     rest.addList('t1', 'Casa', type: 'todo');
     final c = await open();

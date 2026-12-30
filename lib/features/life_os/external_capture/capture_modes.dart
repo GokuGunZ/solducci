@@ -147,6 +147,7 @@ class CaptureModePanel extends StatefulWidget {
 
   /// Chooses what the bar creates.
   final ValueChanged<CaptureKind> onKind;
+  final KindPointer? kindPointer;
 
   const CaptureModePanel({
     super.key,
@@ -154,6 +155,7 @@ class CaptureModePanel extends StatefulWidget {
     required this.controller,
     required this.onOpen,
     required this.onKind,
+    this.kindPointer,
   });
 
   @override
@@ -237,7 +239,11 @@ class _CaptureModePanelState extends State<CaptureModePanel> {
           if (_mode == CaptureMode.capture && _controller.hasKinds)
             Padding(
               padding: const EdgeInsets.only(top: 6),
-              child: CaptureKindGrid(selected: _controller.kind, onSelected: widget.onKind),
+              child: CaptureKindGrid(
+                selected: _controller.kind,
+                onSelected: widget.onKind,
+                pointer: widget.kindPointer,
+              ),
             )
           else
             Text(

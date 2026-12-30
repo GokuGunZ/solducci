@@ -8,13 +8,16 @@ import 'package:solducci/features/life_os/data/capture_kinds/entity_capture_gate
 import 'package:solducci/features/life_os/data/capture_kinds/expense_capture_gateway.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/entity_draft.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/event_choices.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/expense_choices.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/capture_recipe.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/expense_recipe.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/recipes/income_recipe.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/note_recipe.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/task_choices.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/services/flow_tree.dart';
 import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
 import 'package:solducci/features/life_os/domain/services/seed_flow_writer.dart';
@@ -27,6 +30,7 @@ import 'package:solducci/features/life_os/external_capture/capture_week.dart';
 import 'package:solducci/features/life_os/presentation/widgets/seed_capture_flow.dart';
 import 'package:solducci/features/space/services/note_folder_service.dart';
 import 'package:solducci/models/expense_form.dart';
+import 'package:solducci/models/income_category.dart';
 import 'package:uuid/uuid.dart';
 
 enum CapturePhase {
@@ -332,8 +336,10 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
         ? 'Collegamenti rimossi: appartengono a "$destinationName".'
         : draft.entity.list != null && kind != CaptureKind.seed
             ? 'La ${kind.hasFolder ? 'cartella' : 'lista'} scelta appartiene a "$destinationName": controlla quella nuova.'
-            : kind == CaptureKind.expense && entity.expense != entity.expense.elsewhere
-                ? 'Portafoglio e divisione appartengono a "$destinationName": controlla quelli nuovi.'
+            : kind.isMovement && entity.expense != entity.expense.elsewhere
+                ? kind == CaptureKind.income
+                    ? 'Il portafoglio appartiene a "$destinationName": controlla quello nuovo.'
+                    : 'Portafoglio e divisione appartengono a "$destinationName": controlla quelli nuovi.'
                 : null;
     tasks = const [];
     _restartBar(draft.movedTo(newGroupId));
@@ -574,6 +580,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
               return _tell('Non riesco ad aprirla: serve la connessione.');
             }
           }
+          if (plan.kind == CaptureKind.event) id = plan.ids.single;
           await _bridge.openList(plan.kind, id);
         }
       : null;
@@ -584,6 +591,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
   /// For notes it is a folder, and without one a note goes outside all of them.
   CaptureList? get captureList {
     if (kind.list == null) return null;
+    if (kind == CaptureKind.event) return CaptureList.noFolder; // by itself
     if (entity.list != null) return entity.list;
     // The next of a chain goes with the others
     if (kind == CaptureKind.task && tasks.isNotEmpty) return tasksList;
@@ -677,6 +685,14 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     await _flushDraft();
   }
 
+  Future<void> chooseForEvent(EventChoices choices) async {
+    if (isStoring) return;
+    draft = draft.copyWith(entity: entity.copyWith(event: choices));
+    entityFailure = null;
+    notifyListeners();
+    await _flushDraft();
+  }
+
   // --- Tasks ----------------------------------------------------------------
 
   Future<void> chooseForTask(TaskChoices choices) async {
@@ -687,26 +703,70 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     await _flushDraft();
   }
 
+  /// The id above every task of the chain.
+  static const _chain = '';
+
+  FlowTree get taskTree {
+    final ids = {for (final task in tasks) task.id};
+    return FlowTree(
+      rootId: _chain,
+      order: [for (final task in tasks) task.id],
+      parents: {
+        for (final task in tasks)
+          if (ids.contains(task.parentId)) task.id: task.parentId!,
+      },
+    );
+  }
+
   /// [tasks] as a tree: each one followed by what is inside it, with how much
   /// that is.
   List<({CapturedTask task, int depth, int inside})> get taskRows {
-    final ids = {for (final task in tasks) task.id};
-    List<({CapturedTask task, int depth, int inside})> under(String? parent, int depth) => [
-          for (final task in tasks)
-            if ((ids.contains(task.parentId) ? task.parentId : null) == parent)
-              if (under(task.id, depth + 1) case final inside) ...[
-                (task: task, depth: depth, inside: inside.length),
-                ...inside,
-              ],
-        ];
-    return under(null, 0);
+    final tree = taskTree;
+    final byId = {for (final task in tasks) task.id: task};
+    return [
+      for (final row in tree.rows)
+        (task: byId[row.id]!, depth: row.depth, inside: tree.subtreeOf(row.id).length - 1),
+    ];
   }
+
+  /// Puts [task], with what is inside it, somewhere else in the chain.
+  Future<void> moveTask(CapturedTask task, FlowPlace place) => _changeTasks(() async {
+        final user = userId;
+        final moved = taskTree.move(task.id, place);
+        final byId = {for (final task in tasks) task.id: task};
+        // The places its new siblings already have, in their new order
+        final siblings = moved.childrenOf(place.parentId);
+        final places = [for (final id in siblings) byId[id]!.position]..sort();
+        for (var i = 1; i < places.length; i++) {
+          if (places[i] <= places[i - 1]) places[i] = places[i - 1] + 1;
+        }
+        // Outside the chain it may be inside another task already there
+        final parent = place.parentId == _chain
+            ? (byId.containsKey(task.parentId) ? null : task.parentId)
+            : place.parentId;
+        for (final (i, id) in siblings.indexed) {
+          final sibling = byId[id]!;
+          if (id == task.id || sibling.position == places[i]) continue;
+          final next = sibling.placed(parentId: sibling.parentId, position: places[i]);
+          await gateway!.placeTask(next);
+          if (user != userId) return;
+          tasks = [for (final t in tasks) t.id == id ? next : t];
+        }
+        final next = task.placed(parentId: parent, position: places[siblings.indexOf(task.id)]);
+        await gateway!.placeTask(next);
+        if (user != userId) return;
+        final now = {for (final t in tasks) t.id: t, task.id: next};
+        tasks = [for (final id in moved.order) now[id]!];
+      }, 'Non spostata: serve la connessione.');
 
   /// The task [id] and everything inside it.
   List<CapturedTask> _subtree(String id) => [
         for (final task in tasks)
           if (task.id == id) task else if (task.parentId == id) ..._subtree(task.id),
       ];
+
+  int get _nextPosition =>
+      tasks.fold(0, (next, task) => task.position < next ? next : task.position + 1);
 
   void _addTasks(EntityCapturePlan plan) {
     if (kind != plan.kind || groupId != plan.groupId) return;
@@ -862,8 +922,14 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     listsStatus = LoadStatus.loading;
     notifyListeners();
     bool current() => wanted == kind && group == groupId && user == userId;
-    if (wanted == CaptureKind.expense) {
-      final read = await gateway!.expenses.surroundings(userId: user, groupId: group);
+    if (wanted == CaptureKind.event) {
+      listsStatus = LoadStatus.ready;
+      return notifyListeners();
+    }
+    if (wanted.isMovement) {
+      final read = wanted == CaptureKind.income
+          ? await gateway!.expenses.incomeSurroundings(userId: user, groupId: group)
+          : await gateway!.expenses.surroundings(userId: user, groupId: group);
       if (!current()) return;
       surroundings = read;
       listsStatus = LoadStatus.ready;
@@ -936,8 +1002,8 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
   Future<bool> _storeEntity(int bar) async {
     final user = userId!;
     final earlier = entity.plan;
-    final plan = kind == CaptureKind.expense
-        ? await _planExpense(user, earlier)
+    final plan = kind.isMovement
+        ? await _planMovement(user, earlier)
         : await _planInList(user, earlier);
     if (plan == null) return false;
 
@@ -956,9 +1022,9 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     }
     if (arrived) return _stored(earlier, user, bar);
 
-    // An expense not there yet is written as the chips say now, not as they said
+    // A movement not there yet is written as the chips say now, not as they said
     final sent =
-        earlier != null && !plan.isExpense && _sameContent(plan, earlier) ? earlier : plan;
+        earlier != null && !plan.isMovement && _sameContent(plan, earlier) ? earlier : plan;
     // On disk before anything is sent: the next attempt writes the same rows
     draft = draft.copyWith(entity: entity.copyWith(plan: () => sent));
     await _flushDraft();
@@ -971,7 +1037,8 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
   }
 
   void _reportStored(EntityCapturePlan plan) {
-    if (plan.isExpense) unawaited(_bridge.expensesChanged());
+    if (plan.isMovement) unawaited(_bridge.expensesChanged());
+    if (plan.kind == CaptureKind.event) unawaited(_bridge.eventsChanged());
   }
 
   /// [plan] is on the server: the bar is free for the next one.
@@ -979,7 +1046,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     _reportStored(plan);
     if (user != userId) return false;
     final folder = plan.folder;
-    final place = plan.isExpense
+    final place = plan.isMovement || plan.kind == CaptureKind.event
         ? null
         : !plan.kind.hasFolder
             ? plan.list
@@ -992,6 +1059,13 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
         surroundings = surroundings?.remembering(
           row['description'] as String,
           Tipologia.values.byName(row['type'] as String),
+        );
+      }
+      if (plan.kind == CaptureKind.income) {
+        final row = plan.rows.single;
+        surroundings = surroundings?.rememberingIncome(
+          row['description'] as String,
+          IncomeCategory.fromDb(row['category'] as String),
         );
       }
       if (place != null && place != CaptureList.noFolder && !lists.any((l) => l.id == place.id)) {
@@ -1022,6 +1096,10 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
   }
 
   Future<EntityCapturePlan?> _planInList(String user, EntityCapturePlan? earlier) async {
+    if (CaptureRecipe.problem(draft.text, entity) case final problem?) {
+      entityFailure = problem;
+      return null;
+    }
     if (captureList == null) await _loadingLists;
     final list = captureList;
     if (list != null) return _planFor(list, user, earlier);
@@ -1029,7 +1107,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     return null;
   }
 
-  Future<EntityCapturePlan?> _planExpense(String user, EntityCapturePlan? earlier) async {
+  Future<EntityCapturePlan?> _planMovement(String user, EntityCapturePlan? earlier) async {
     if (surroundings == null) await _loadingLists;
     final around = surroundings;
     if (around == null || around.members == null) {
@@ -1041,25 +1119,39 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     final now = DateTime.now();
     final choices = entity.expense;
     final reading = ExpenseRecipe.read(draft.text, entity.ignored, choices, now);
-    final problem = reading.problem ??
-        (groupId != null && ExpenseRecipe.sharers(choices, around.members!).isEmpty
+    final isIncome = kind == CaptureKind.income;
+    final problem = (isIncome ? IncomeRecipe.problem(reading) : reading.problem) ??
+        (!isIncome &&
+                groupId != null &&
+                ExpenseRecipe.sharers(choices, around.members!).isEmpty
             ? 'Scegli chi partecipa alla spesa.'
             : null);
     if (problem != null) {
       entityFailure = problem;
       return null;
     }
-    final built = ExpenseRecipe.build(
-      reading: reading,
-      choices: choices,
-      around: around,
-      userId: user,
-      groupId: groupId,
-      now: now,
-    );
-    // Until it has arrived it is still the same expense, even if changed: with
+    final built = isIncome
+        ? (
+            row: IncomeRecipe.build(
+              reading: reading,
+              choices: choices,
+              around: around,
+              userId: user,
+              groupId: groupId,
+            ),
+            splits: const <Map<String, dynamic>>[],
+          )
+        : ExpenseRecipe.build(
+            reading: reading,
+            choices: choices,
+            around: around,
+            userId: user,
+            groupId: groupId,
+            now: now,
+          );
+    // Until it has arrived it is still the same movement, even if changed: with
     // the same id the server cannot take both
-    final id = earlier != null && earlier.isExpense ? earlier.ids.single : const Uuid().v4();
+    final id = earlier != null && earlier.kind == kind ? earlier.ids.single : const Uuid().v4();
     return EntityCapturePlan(
       kind: kind,
       userId: user,
@@ -1084,10 +1176,29 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
         row['parent_task_id'] = rows[parent]['id'];
       }
       // After those written before
-      if (kind == CaptureKind.task) row['position'] = tasks.length + (row['position'] as int);
+      if (kind == CaptureKind.task) row['position'] = _nextPosition + (row['position'] as int);
     }
     // An earlier attempt may have created this very list, or this very note
-    final samePlace = earlier != null && earlier.createsList && earlier.groupId == groupId;
+    final samePlace = earlier != null &&
+        earlier.kind == kind &&
+        earlier.createsList &&
+        earlier.groupId == groupId;
+    if (kind == CaptureKind.event) {
+      return EntityCapturePlan(
+        kind: kind,
+        userId: user,
+        groupId: groupId,
+        list: CaptureList(
+          id: samePlace ? earlier.list.id : uuid.v4(),
+          title: (rows.single['metadata'] as Map)['title'] as String,
+        ),
+        createsList: true,
+        // The same until it has arrived: one document never holds two
+        rows: [
+          {...rows.single, if (samePlace) 'id': earlier.ids.single},
+        ],
+      );
+    }
     if (kind.hasFolder) {
       return EntityCapturePlan(
         kind: kind,
@@ -1115,7 +1226,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
   }
 
   static bool _sameContent(EntityCapturePlan a, EntityCapturePlan b) {
-    if (a.isExpense) return b.isExpense && a.groupId == b.groupId && a.source == b.source;
+    if (a.isMovement) return a.kind == b.kind && a.groupId == b.groupId && a.source == b.source;
     String content(EntityCapturePlan plan) => jsonEncode([
           for (final row in plan.rows)
             {

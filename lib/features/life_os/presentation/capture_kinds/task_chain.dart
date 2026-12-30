@@ -2,13 +2,17 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/task_choices.dart';
+import 'package:solducci/features/life_os/domain/services/flow_tree.dart';
 import 'package:solducci/features/life_os/external_capture/capture_controller.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/task_chips.dart';
+import 'package:solducci/features/life_os/presentation/widgets/flow_drag.dart';
 
 /// The tasks written one after the other, as the flow of a seed: each with what
-/// is inside it, ready to have more added.
+/// is inside it, ready to have more added. A long press picks one up, with what is
+/// inside it, to move it.
 class TaskChain extends StatefulWidget {
   final CaptureController controller;
 
@@ -22,18 +26,23 @@ class TaskChain extends StatefulWidget {
   State<TaskChain> createState() => _TaskChainState();
 }
 
-class _TaskChainState extends State<TaskChain> {
+class _TaskChainState extends State<TaskChain> with FlowDrag<TaskChain> {
   static final _color = CaptureKind.task.color;
   static const _indent = 16.0;
   static const _maxIndentedDepth = 4;
 
   final _scroll = ScrollController();
-  final _last = GlobalKey();
   final _title = TextEditingController();
   String? _editing;
   int _shown = 0;
 
   CaptureController get _controller => widget.controller;
+
+  @override
+  FlowTree get flowTree => _controller.taskTree;
+
+  @override
+  ScrollController get flowScroll => _scroll;
 
   @override
   void initState() {
@@ -57,7 +66,8 @@ class _TaskChainState extends State<TaskChain> {
     _shown = count;
     if (!grown) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final card = _last.currentContext?.findRenderObject();
+      if (_controller.tasks.isEmpty) return;
+      final card = flowRowKeys[_controller.tasks.last.id]?.currentContext?.findRenderObject();
       // Only this list moves, not the bar around it
       if (!mounted || card == null || !_scroll.hasClients) return;
       final viewport = RenderAbstractViewport.of(card);
@@ -100,6 +110,14 @@ class _TaskChainState extends State<TaskChain> {
     if (_controller.isStoring) return;
     _controller.renameTask(task, _title.text);
     _stopEditing();
+  }
+
+  void _move(String id, FlowPlace? wanted) {
+    final place = allowedPlace(flowTree, id, wanted);
+    final task = _controller.tasks.where((t) => t.id == id).firstOrNull;
+    if (place == null || task == null || _controller.isStoring) return;
+    HapticFeedback.lightImpact();
+    _controller.moveTask(task, place);
   }
 
   Future<void> _remove(CapturedTask task, int inside) async {
@@ -180,25 +198,30 @@ class _TaskChainState extends State<TaskChain> {
         ),
         ConstrainedBox(
           constraints: BoxConstraints(maxHeight: (free * 0.35).clamp(96.0, 420.0)),
-          child: SingleChildScrollView(
-            key: const Key('task_chain'),
-            controller: _scroll,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                for (final (:task, :depth, :inside) in rows)
-                  Padding(
-                    key: ValueKey('task_${task.id}'),
-                    padding: EdgeInsets.only(
-                      left: _indent * math.min(depth, _maxIndentedDepth),
-                      bottom: 6,
+          // A drag the system cancels never gets here, so it moves nothing
+          child: DragTarget<DraggedFlowRow>(
+            key: flowAreaKey,
+            onAcceptWithDetails: (details) => _move(details.data.id, dropPlace.value),
+            builder: (context, _, __) => SingleChildScrollView(
+              key: const Key('task_chain'),
+              controller: _scroll,
+              // Not lazy: a card scrolled away while dragged must stay alive
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (rows.length > 1)
+                    const Padding(
+                      padding: EdgeInsets.only(bottom: 6),
+                      child: Text(
+                        'Tieni premuta una task per spostarla',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: Colors.white54, fontSize: 11),
+                      ),
                     ),
-                    child: KeyedSubtree(
-                      key: task.id == _controller.tasks.last.id ? _last : null,
-                      child: _buildCard(task, titles[task.parentId], inside),
-                    ),
-                  ),
-              ],
+                  for (final (i, row) in rows.indexed)
+                    _buildRow(row, titles[row.task.parentId], isLast: i == rows.length - 1),
+                ],
+              ),
             ),
           ),
         ),
@@ -206,9 +229,85 @@ class _TaskChainState extends State<TaskChain> {
     );
   }
 
+  double _indentOf(int depth) => _indent * math.min(depth, _maxIndentedDepth);
+
+  Widget _buildRow(
+    ({CapturedTask task, int depth, int inside}) row,
+    String? parentTitle, {
+    required bool isLast,
+  }) {
+    final (:task, :depth, :inside) = row;
+    final dragged = draggedId;
+    final moving = dragged != null && flowTree.subtreeOf(dragged).contains(task.id);
+    final place = dropPlace.value;
+    final lineHere = place != null &&
+        !place.inside &&
+        (place.lineBeforeId == task.id || place.lineBeforeId == null && isLast);
+    final line = FlowDropLine(color: _color);
+    return Stack(
+      key: ValueKey('task_${task.id}'),
+      clipBehavior: Clip.none,
+      children: [
+        Opacity(
+          opacity: moving ? 0.35 : 1,
+          child: Padding(
+            padding: EdgeInsets.only(left: _indentOf(depth), bottom: 6),
+            child: LongPressDraggable<DraggedFlowRow>(
+              data: DraggedFlowRow(task.id),
+              delay: const Duration(milliseconds: 300),
+              // One at a time, and never while something is being written
+              maxSimultaneousDrags: _controller.isStoring ||
+                      _controller.tasks.length < 2 ||
+                      _editing == task.id ||
+                      (dragged != null && dragged != task.id)
+                  ? 0
+                  : 1,
+              dragAnchorStrategy: pointerDragAnchorStrategy,
+              feedback: FlowDragFeedback(
+                title: inside == 0 ? task.title : '${task.title}  (+$inside)',
+                color: _color,
+                place: dropPlace,
+                describe: _describe,
+              ),
+              onDragStarted: () => flowDragStarted(task.id),
+              onDragUpdate: flowDragUpdate,
+              onDragEnd: (_) => flowDragEnd(),
+              child: Semantics(
+                container: true,
+                customSemanticsActions: flowMoveActions(
+                  task.id,
+                  (place) => _move(task.id, place),
+                  insidePrevious: 'Sposta dentro la task precedente',
+                ),
+                child: KeyedSubtree(
+                  key: flowRowKeys.putIfAbsent(task.id, GlobalKey.new),
+                  child: _buildCard(task, parentTitle, inside),
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (lineHere)
+          Positioned(
+            top: place.lineBeforeId == null ? null : -5,
+            bottom: place.lineBeforeId == null ? 1 : null,
+            left: _indentOf(place.depth),
+            right: 0,
+            child: line,
+          ),
+      ],
+    );
+  }
+
+  String _describe(FlowPlace place) {
+    final parent = _controller.tasks.where((t) => t.id == place.parentId).firstOrNull;
+    return parent == null ? 'Fuori dalle altre' : 'Dentro "${parent.title}"';
+  }
+
   Widget _buildCard(CapturedTask task, String? parentTitle, int inside) {
     final isParent = _controller.entity.task.parent?.id == task.id;
     final editing = _editing == task.id;
+    final lit = isParent || (dropPlace.value?.parentId == task.id && draggedId != null);
     final about = [
       if (task.due case final due?) TaskChips.dayLabel(due),
       if (task.priority case final priority?) 'Priorità ${priority.label.toLowerCase()}',
@@ -216,9 +315,9 @@ class _TaskChainState extends State<TaskChain> {
     return Container(
       padding: const EdgeInsets.only(left: 12),
       decoration: BoxDecoration(
-        color: Color.alphaBlend(_color.withOpacity(isParent ? 0.16 : 0), const Color(0xFF141418)),
+        color: Color.alphaBlend(_color.withOpacity(lit ? 0.16 : 0), const Color(0xFF141418)),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: isParent ? _color : Colors.white12),
+        border: Border.all(color: lit ? _color : Colors.white12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -248,6 +347,8 @@ class _TaskChainState extends State<TaskChain> {
                     : Tooltip(
                         message: 'Modifica ${task.title}',
                         excludeFromSemantics: true,
+                        // A long press moves the card
+                        triggerMode: TooltipTriggerMode.manual,
                         child: Semantics(
                           button: true,
                           label:

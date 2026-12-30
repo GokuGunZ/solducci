@@ -1,6 +1,8 @@
 import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/entity_draft.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/recipes/event_recipe.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/expense_recipe.dart';
+import 'package:solducci/features/life_os/domain/capture_kinds/recipes/income_recipe.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/note_recipe.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/recipes/resource_recipe.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/text_readers/amount_reader.dart';
@@ -14,11 +16,17 @@ abstract final class CaptureRecipe {
   static const parentRow = 'parent_row';
 
   /// The content of each row, still without id and list. Empty when there is
-  /// nothing to store. An expense needs more than its text: [ExpenseRecipe.build].
+  /// nothing to store. A movement needs more than its text: [ExpenseRecipe.build],
+  /// [IncomeRecipe.build].
   static List<Map<String, dynamic>> read(String text, EntityDraft entity) {
     switch (entity.kind) {
-      case CaptureKind.seed || CaptureKind.expense:
+      case CaptureKind.seed || CaptureKind.expense || CaptureKind.income:
         return const [];
+      case CaptureKind.event:
+        final reading = EventRecipe.read(text, entity.ignored, entity.event, DateTime.now());
+        return [
+          if (reading.problem == null) EventRecipe.row(reading, entity.event),
+        ];
       case CaptureKind.resource:
         return ResourceRecipe.read(text, entity.links);
       case CaptureKind.task:
@@ -60,8 +68,13 @@ abstract final class CaptureRecipe {
 
   /// What is missing before it can be stored, to say it; null when nothing is.
   static String? problem(String text, EntityDraft entity) {
-    if (entity.kind == CaptureKind.expense) {
-      return ExpenseRecipe.read(text, entity.ignored, entity.expense, DateTime.now()).problem;
+    final now = DateTime.now();
+    if (entity.kind.isMovement) {
+      final reading = ExpenseRecipe.read(text, entity.ignored, entity.expense, now);
+      return entity.kind == CaptureKind.income ? IncomeRecipe.problem(reading) : reading.problem;
+    }
+    if (entity.kind == CaptureKind.event) {
+      return EventRecipe.read(text, entity.ignored, entity.event, now).problem;
     }
     if (read(text, entity).isNotEmpty) return null;
     return switch (entity.kind) {
@@ -76,6 +89,9 @@ abstract final class CaptureRecipe {
   /// What was stored and where, in one line.
   static String describe(EntityCapturePlan plan) {
     final row = plan.rows.first;
+    if (plan.kind == CaptureKind.event) {
+      return '${plan.list.title}, ${EventRecipe.describe(row, DateTime.now())}';
+    }
     final what = switch (plan.kind) {
       _ when plan.rows.length > 1 =>
         '${plan.rows.length} ${plan.kind == CaptureKind.product ? 'prodotti' : 'link'}',
@@ -85,7 +101,8 @@ abstract final class CaptureRecipe {
       CaptureKind.asterisk =>
         NoteRecipe.shorten((row['content'] as String).replaceAll(RegExp(r'\s+'), ' '), 40),
       CaptureKind.note => plan.list.title,
-      CaptureKind.expense =>
+      CaptureKind.expense ||
+      CaptureKind.income =>
         '${row['description']} ${AmountReader.format((row['amount'] as num).toDouble())}',
       _ => row['title'] as String,
     };

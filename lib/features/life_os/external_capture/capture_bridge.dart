@@ -125,9 +125,16 @@ class CaptureBridge {
   Future<void> openApp() => _call<void>('openApp');
   Future<void> openEntity(String entityId) => _call<void>('openEntity', entityId);
   Future<void> seedsChanged() => _call<void>('seedsChanged');
-  Future<void> expensesChanged() => _call<void>('seedsChanged', 'expenses');
 
-  /// Whether [openList] leads anywhere: not yet from outside the app.
-  bool get canOpenList => false;
-  Future<void> openList(CaptureKind kind, String listId) async {}
+  /// Expenses or incomes: what they change is the same.
+  Future<void> expensesChanged() => _call<void>('seedsChanged', 'expenses');
+  Future<void> eventsChanged() => _call<void>('seedsChanged', 'events');
+
+  /// Whether [openList] leads anywhere.
+  bool get canOpenList => true;
+
+  /// Opens in the app what was captured: a list, or the thing itself for the
+  /// kinds that live in none.
+  Future<void> openList(CaptureKind kind, String id) =>
+      _call<void>('openCaptured', {'kind': kind.name, 'id': id});
 }

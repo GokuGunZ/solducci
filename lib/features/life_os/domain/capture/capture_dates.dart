@@ -130,6 +130,15 @@ class CaptureDates {
         : thisYear;
   }
 
+  /// To say it in few letters: `Oggi`, `Domani`, `ven 2/1`.
+  static String label(DateTime day, DateTime now) {
+    if (day == DateTime(now.year, now.month, now.day)) return 'Oggi';
+    if (day == DateTime(now.year, now.month, now.day + 1)) return 'Domani';
+    const names = ['lun', 'mar', 'mer', 'gio', 'ven', 'sab', 'dom'];
+    return '${names[day.weekday - 1]} ${day.day}/${day.month}'
+        '${day.year == now.year ? '' : '/${day.year}'}';
+  }
+
   /// `2027-01-15`, the way dates are stored in properties.
   static String format(DateTime date) =>
       '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-'

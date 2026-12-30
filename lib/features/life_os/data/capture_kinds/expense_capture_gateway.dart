@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/entity_draft.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/expense_choices.dart';
 import 'package:solducci/models/expense_form.dart';
+import 'package:solducci/models/income_category.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// The database does not have yet what keeps an expense from being stored
@@ -38,6 +39,22 @@ class ExpenseCaptureGateway {
       wallets: wallets,
       members: members,
       categories: categories ?? const {},
+    );
+  }
+
+  /// The same for an income, which is divided between nobody.
+  Future<ExpenseSurroundings> incomeSurroundings({
+    required String userId,
+    required String? groupId,
+  }) async {
+    final (wallets, categories) = await (
+      _orNull(_wallets(userId, groupId)),
+      _orNull(_incomeCategories(userId, groupId)),
+    ).wait;
+    return ExpenseSurroundings(
+      wallets: wallets,
+      members: const [],
+      incomeCategories: categories ?? const {},
     );
   }
 
@@ -103,6 +120,21 @@ class ExpenseCaptureGateway {
       if (type == null || type == Tipologia.investimento) continue;
       categories.putIfAbsent(
           ExpenseSurroundings.key(row['description'] as String? ?? ''), () => type);
+    }
+    return categories;
+  }
+
+  Future<Map<String, IncomeCategory>> _incomeCategories(String userId, String? groupId) async {
+    final rows =
+        await _placed(_client.from('incomes').select('description, category'), userId, groupId)
+            .order('date', ascending: false)
+            .limit(_history);
+    final categories = <String, IncomeCategory>{};
+    for (final row in rows) {
+      final category = IncomeCategory.values.where((c) => c.dbValue == row['category']).firstOrNull;
+      if (category == null) continue;
+      categories.putIfAbsent(
+          ExpenseSurroundings.key(row['description'] as String? ?? ''), () => category);
     }
     return categories;
   }
