@@ -2,6 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solducci/core/di/service_locator.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_reader.dart';
+import 'package:solducci/features/life_os/presentation/widgets/symbol_input.dart';
+import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
+import 'package:solducci/features/life_os/data/repositories/task_service_entity_tasks.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
@@ -9,7 +13,6 @@ import 'package:solducci/features/life_os/presentation/widgets/entity_action_dia
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'package:uuid/uuid.dart';
 
 /// Interactive Hierarchical Folder View for a Project entity.
 /// Displays multi-level nested structures with folding/unfolding chevrons,
@@ -39,7 +42,6 @@ class ProjectFolderView extends StatefulWidget {
 }
 
 class _ProjectFolderViewState extends State<ProjectFolderView> {
-  final _uuid = const Uuid();
   late final ProjectHierarchyService _hierarchyService;
   late final LifeEntityRepository _entityRepo;
   late final EntityRelationRepository _relationRepo;
@@ -94,9 +96,6 @@ class _ProjectFolderViewState extends State<ProjectFolderView> {
   }
 
   Future<void> _showAddChildDialog(String parentId, String parentTitle) async {
-    final titleCtrl = TextEditingController();
-    final descCtrl = TextEditingController();
-    SemanticRole selectedRole = SemanticRole.seed;
     bool linkExistingMode = false;
     String searchQuery = '';
     List<LifeEntity> existingCandidates = [];
@@ -261,99 +260,23 @@ class _ProjectFolderViewState extends State<ProjectFolderView> {
                     ),
                     const SizedBox(height: 14),
 
-                    if (!linkExistingMode) ...[
-                      // Nature selector chips
-                      SingleChildScrollView(
-                        scrollDirection: Axis.horizontal,
-                        child: Row(
-                          children: SemanticRole.values.map((role) {
-                            final isSel = selectedRole == role;
-                            final color = LifeOsRoleStyle.roleColor(role);
-                            return Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: ChoiceChip(
-                                avatar: Icon(
-                                  LifeOsRoleStyle.roleIcon(role),
-                                  size: 14,
-                                  color: isSel ? Colors.white : color,
-                                ),
-                                label: Text(LifeOsRoleStyle.roleLabel(role)),
-                                selected: isSel,
-                                selectedColor: color.withOpacity(0.32),
-                                backgroundColor: const Color(0xFF222228),
-                                labelStyle: TextStyle(
-                                  color: isSel ? Colors.white : Colors.white70,
-                                  fontSize: 12,
-                                  fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
-                                ),
-                                side: BorderSide(
-                                  color: isSel ? color : Colors.white.withOpacity(0.08),
-                                ),
-                                onSelected: (_) => setSheetState(() => selectedRole = role),
-                              ),
-                            );
-                          }).toList(),
+                    // Kept while looking among the existing ones
+                    Visibility(
+                      visible: !linkExistingMode,
+                      maintainState: true,
+                      child: _NewChildForm(
+                        parentTitle: parentTitle,
+                        source: SymbolSource.of(
+                          _entityRepo,
+                          _relationRepo,
+                          groupId: widget.rootProject.groupId,
                         ),
+                        onCreate: (title, note, role) =>
+                            _createChildUnder(parentId, title, note: note, role: role),
+                        onDone: () => Navigator.pop(sheetCtx),
                       ),
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: titleCtrl,
-                        autofocus: true,
-                        style: const TextStyle(color: Colors.white, fontSize: 15),
-                        decoration: InputDecoration(
-                          hintText: 'Titolo del nuovo elemento...',
-                          hintStyle: const TextStyle(color: Colors.white30),
-                          filled: true,
-                          fillColor: const Color(0xFF27272A),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: BorderSide.none,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                      TextField(
-                        controller: descCtrl,
-                        maxLines: 2,
-                        style: const TextStyle(color: Colors.white70, fontSize: 13),
-                        decoration: InputDecoration(
-                          hintText: 'Nota o contesto iniziale (opzionale)...',
-                          hintStyle: const TextStyle(color: Colors.white24, fontSize: 12.5),
-                          filled: true,
-                          fillColor: const Color(0xFF222228),
-                          border: OutlineInputBorder(
-                            borderRadius: BorderRadius.circular(12),
-                            borderSide: BorderSide.none,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(height: 14),
-                      ElevatedButton.icon(
-                        icon: const Icon(Icons.add_rounded, size: 18),
-                        label: Text(
-                          'Aggiungi ${LifeOsRoleStyle.roleLabel(selectedRole)}',
-                          style: const TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: AppTheme.primary,
-                          foregroundColor: Colors.white,
-                          padding: const EdgeInsets.symmetric(vertical: 13),
-                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                        ),
-                        onPressed: () async {
-                          final text = titleCtrl.text.trim();
-                          if (text.isEmpty) return;
-                          final desc = descCtrl.text.trim();
-                          Navigator.pop(sheetCtx);
-                          await _createChildUnder(
-                            parentId,
-                            text,
-                            role: selectedRole,
-                            description: desc.isEmpty ? null : desc,
-                          );
-                        },
-                      ),
-                    ] else ...[
+                    ),
+                    if (linkExistingMode) ...[
                       TextField(
                         autofocus: true,
                         style: const TextStyle(color: Colors.white, fontSize: 14),
@@ -474,11 +397,13 @@ class _ProjectFolderViewState extends State<ProjectFolderView> {
     await _loadTree();
   }
 
-  Future<void> _createChildUnder(
+  /// Creates a child from [title] and then writes its [note], if any. Safe to
+  /// repeat with the same submissions.
+  Future<bool> _createChildUnder(
     String parentId,
-    String title, {
-    SemanticRole role = SemanticRole.seed,
-    String? description,
+    SeedSubmission title, {
+    required SymbolInput note,
+    required SemanticRole role,
   }) async {
     String userId = 'local-user';
     try {
@@ -486,36 +411,37 @@ class _ProjectFolderViewState extends State<ProjectFolderView> {
       if (currentId != null) userId = currentId;
     } catch (_) {}
 
-    final now = DateTime.now();
-    final childId = _uuid.v4();
-
-    final child = LifeEntity(
-      id: childId,
-      userId: userId,
-      groupId: widget.rootProject.groupId,
-      title: title,
-      description: description,
-      semanticRole: role,
-      lifecycleState: LifecycleState.active,
-      currentMode: OperationMode.exploration,
-      createdAt: now,
-      updatedAt: now,
+    final service = SeedCaptureService(
+      entityRepository: _entityRepo,
+      relationRepository: _relationRepo,
+      taskGateway: TaskServiceEntityTasks.registered,
     );
-
-    final createdChild = await _entityRepo.createEntity(child);
-
-    final relation = EntityRelation(
-      id: _uuid.v4(),
-      userId: userId,
-      sourceId: createdChild.id,
-      targetType: TargetType.entity,
-      targetId: parentId,
-      relationType: RelationType.partOf,
-      createdAt: now,
+    bool isStored(SeedCaptureResult r) => r.isDone && r.failedMentions.isEmpty;
+    final result = await service.capture(
+      SeedDraft(
+        seedId: title.seedId,
+        userId: userId,
+        groupId: widget.rootProject.groupId,
+        title: title.text,
+        mentions: title.mentions,
+        role: role,
+        parentId: parentId,
+      ),
+      isRetry: title.isRetry,
     );
-
-    await _relationRepo.createRelation(relation);
-    await _loadTree();
+    result.throwIfRefused();
+    final child = result.seed;
+    if (child == null || !isStored(result)) return false;
+    // Without a title it was added to an entity that has its own description
+    if (!note.isUnchanged && result.appendedTo == null) {
+      final written = await note.send((submission) async => isStored(await service.capture(
+            submission.draftInto(child, userId: userId),
+            isRetry: submission.isRetry,
+          )));
+      if (!written) return false;
+    }
+    if (mounted) await _loadTree();
+    return true;
   }
 
   Future<void> _handleRemoveNode(LifeEntity nodeEntity) async {
@@ -816,5 +742,155 @@ class _ProjectFolderViewState extends State<ProjectFolderView> {
       case SemanticRole.collection:
         return Icons.folder_special_rounded;
     }
+  }
+}
+
+/// The new element of a folder: its nature, its name and a note, both with the
+/// capture symbols. It stays open until everything is stored.
+class _NewChildForm extends StatefulWidget {
+  final String parentTitle;
+  final SymbolSource source;
+  final Future<bool> Function(SeedSubmission title, SymbolInput note, SemanticRole role) onCreate;
+  final VoidCallback onDone;
+
+  const _NewChildForm({
+    required this.parentTitle,
+    required this.source,
+    required this.onCreate,
+    required this.onDone,
+  });
+
+  @override
+  State<_NewChildForm> createState() => _NewChildFormState();
+}
+
+class _NewChildFormState extends State<_NewChildForm> {
+  late final _title = SymbolInput.create(widget.source);
+  late final _note = SymbolInput.edit(widget.source, CaptureField.description, '');
+  bool _failed = false;
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _create() async {
+    if (_title.isEmpty || _title.isBusy) return;
+    setState(() => _failed = false);
+    final done = await _title.send((title) => widget.onCreate(title, _note, _title.role));
+    if (!mounted) return;
+    if (done) {
+      widget.onDone();
+    } else {
+      setState(() => _failed = !_title.needsUser && !_note.needsUser);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Nature selector chips
+        SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: SemanticRole.values.map((role) {
+              final isSel = _title.role == role;
+              final color = LifeOsRoleStyle.roleColor(role);
+              return Padding(
+                padding: const EdgeInsets.only(right: 6),
+                child: ChoiceChip(
+                  avatar: Icon(
+                    LifeOsRoleStyle.roleIcon(role),
+                    size: 14,
+                    color: isSel ? Colors.white : color,
+                  ),
+                  label: Text(LifeOsRoleStyle.roleLabel(role)),
+                  selected: isSel,
+                  selectedColor: color.withOpacity(0.32),
+                  backgroundColor: const Color(0xFF222228),
+                  labelStyle: TextStyle(
+                    color: isSel ? Colors.white : Colors.white70,
+                    fontSize: 12,
+                    fontWeight: isSel ? FontWeight.bold : FontWeight.normal,
+                  ),
+                  side: BorderSide(
+                    color: isSel ? color : Colors.white.withOpacity(0.08),
+                  ),
+                  onSelected: (_) => setState(() => _title.role = role),
+                ),
+              );
+            }).toList(),
+          ),
+        ),
+        const SizedBox(height: 12),
+        SymbolField(
+          input: _title,
+          parentName: widget.parentTitle,
+          autofocus: true,
+          minLines: 1,
+          maxLines: 4,
+          keyboardType: TextInputType.text,
+          textInputAction: TextInputAction.next,
+          style: const TextStyle(color: Colors.white, fontSize: 15),
+          onSubmitted: (_) => _note.focus.requestFocus(),
+          decoration: InputDecoration(
+            hintText: 'Titolo del nuovo elemento...',
+            hintStyle: const TextStyle(color: Colors.white30),
+            filled: true,
+            fillColor: const Color(0xFF27272A),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
+            ),
+          ),
+        ),
+        const SizedBox(height: 10),
+        SymbolField(
+          input: _note,
+          targetName: 'questo elemento',
+          minLines: 2,
+          maxLines: 4,
+          style: const TextStyle(color: Colors.white70, fontSize: 13),
+          decoration: InputDecoration(
+            hintText: 'Nota o contesto iniziale (opzionale)...',
+            hintStyle: const TextStyle(color: Colors.white24, fontSize: 12.5),
+            filled: true,
+            fillColor: const Color(0xFF222228),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
+            ),
+          ),
+        ),
+        if (_failed)
+          const Padding(
+            padding: EdgeInsets.only(top: 8),
+            child: Text(
+              'Non salvato del tutto. Il testo è ancora qui: riprova.',
+              style: TextStyle(color: AppTheme.error, fontSize: 12.5),
+            ),
+          ),
+        const SizedBox(height: 14),
+        ElevatedButton.icon(
+          icon: const Icon(Icons.add_rounded, size: 18),
+          label: Text(
+            'Aggiungi ${LifeOsRoleStyle.roleLabel(_title.role)}',
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AppTheme.primary,
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(vertical: 13),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+          ),
+          onPressed: _create,
+        ),
+      ],
+    );
   }
 }

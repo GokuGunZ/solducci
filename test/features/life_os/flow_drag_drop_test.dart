@@ -172,6 +172,9 @@ void main() {
     for (var i = 1; i <= 12; i++) {
       await add(tester, 'Pensiero numero $i');
     }
+    // The list follows what is added: back to the first ones
+    await tester.ensureVisible(find.text('Pensiero numero 1'));
+    await tester.pumpAndSettle();
     final list = tester.getRect(find.byType(SingleChildScrollView).first);
     final gesture = await pickUp(tester, 'Pensiero numero 1');
     await gesture.moveTo(Offset(list.center.dx, list.bottom - 80));

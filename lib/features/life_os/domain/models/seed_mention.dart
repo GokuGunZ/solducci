@@ -19,6 +19,16 @@ class SeedMention extends Equatable {
 
   bool get isChildRelation => relationType == RelationType.partOf;
 
+  /// The home collection, chosen among several with the same name.
+  bool get isHomeCollection => relationType == RelationType.memberOf;
+
+  /// The "figlio di" the capture goes in: the one at the start of the text,
+  /// else the first.
+  static SeedMention? ownerAmong(Iterable<SeedMention> mentions) {
+    final parents = mentions.where((m) => m.isChildRelation);
+    return parents.where((m) => m.isLeadingTag).firstOrNull ?? parents.firstOrNull;
+  }
+
   SeedMention copyWith({
     String? entityId,
     String? entityTitle,

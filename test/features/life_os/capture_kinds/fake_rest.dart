@@ -21,6 +21,7 @@ class FakeRest {
     'wallets': [],
     'group_members': [],
     'profiles': [],
+    'entity_relations': [],
   };
 
   /// Before its migration the server does not know `expenses.capture_id`.
@@ -115,6 +116,11 @@ class FakeRest {
           for (final row in body is List ? body : [body])
             {
               if (table == 'shopping_list_items') 'is_bought': false,
+              if (table == 'documents') ...{
+                'created_at': '2026-12-30T10:00:00Z',
+                'updated_at': '2026-12-30T10:00:00Z',
+              },
+              if (table == 'entity_relations') 'id': 'r${rows.length}',
               ...Map<String, dynamic>.from(row as Map),
             },
         ];
@@ -184,7 +190,12 @@ class FakeRest {
   }
 
   static http.Response _reply(http.Request request, Object? body, int status) => http.Response(
-        body == null ? '' : jsonEncode(body),
+        body == null
+            ? ''
+            : jsonEncode(
+                body is List && (request.headers['Accept'] ?? '').contains('vnd.pgrst.object')
+                    ? body.single
+                    : body),
         status,
         request: request,
         headers: {'content-type': 'application/json; charset=utf-8'},

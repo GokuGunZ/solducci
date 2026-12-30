@@ -33,6 +33,8 @@ class CaptureDraft extends Equatable {
   /// What to show of it in one line.
   String get preview => [text.trim(), ...entity.links].where((s) => s.isNotEmpty).join(' ');
 
+  CaptureDraft withText(String text) => copyWith(text: text);
+
   /// The same content for another destination. Mentions are dropped: they point
   /// to entities of the previous one. So are the chosen lists.
   CaptureDraft movedTo(String? groupId) => CaptureDraft(

@@ -127,8 +127,8 @@ class TagResolver {
     'reflection': OperationMode.reflection,
   };
 
-  static const _lifecycleKeys = {'stato', 'state', 'ciclo'};
-  static const _modeKeys = {'postura', 'modo', 'modalita', 'mode'};
+  static const lifecycleKeys = {'stato', 'state', 'ciclo'};
+  static const modeKeys = {'postura', 'modo', 'modalita', 'mode'};
 
   TagResolution resolve(Iterable<CaptureTag> tags) {
     LifecycleState? lifecycle;
@@ -163,11 +163,11 @@ class TagResolver {
       final nk = normalize(key);
       final value = tag.value.trim();
       if (nk.isEmpty || value.isEmpty) continue;
-      if (_lifecycleKeys.contains(nk) && lifecycleAliases[normalize(value)] != null) {
+      if (lifecycleKeys.contains(nk) && lifecycleAliases[normalize(value)] != null) {
         lifecycle = lifecycleAliases[normalize(value)];
         continue;
       }
-      if (_modeKeys.contains(nk) && modeAliases[normalize(value)] != null) {
+      if (modeKeys.contains(nk) && modeAliases[normalize(value)] != null) {
         mode = modeAliases[normalize(value)];
         continue;
       }

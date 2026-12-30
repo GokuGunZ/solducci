@@ -96,24 +96,41 @@ class CapturePlan extends Equatable {
     );
   }
 
-  /// No title and no owner to add to: the first line becomes the title.
+  /// What changing a saved text adds to its entity, besides the text itself.
+  factory CapturePlan.ofEdit(CaptureEdit edit, {required DateTime now}) {
+    final entityDate = edit.reading.entityDate;
+    return CapturePlan(
+      title: null,
+      reading: edit.reading,
+      items: _items(edit.reading.tree, now: now, textIsSeed: false, root: true),
+      deadline: entityDate == null ? null : CaptureDates.parse(entityDate, now),
+    );
+  }
+
+  /// No title and no owner to add to: a seed called like the first line, to
+  /// live in. A question, a decision, a source or a task stays one inside it.
   CapturePlan withTitleFromBody({required DateTime now}) {
     if (title != null) return this;
     final tree = reading.tree;
     if (tree.isEmpty) return this;
     final first = tree.first;
+    final isTyped = !const {CaptureLineKind.text, CaptureLineKind.expense}.contains(first.line.kind);
     return CapturePlan(
       title: first.line.text,
       reading: reading,
       items: [
-        ..._items(first.children, now: now, textIsSeed: false),
-        ..._items(tree.skip(1).toList(), now: now, textIsSeed: false, root: true),
+        if (!isTyped) ..._items(first.children, now: now, textIsSeed: false),
+        ..._items(tree.skip(isTyped ? 0 : 1).toList(), now: now, textIsSeed: false, root: true),
       ],
       deadline: deadline,
     );
   }
 
   bool get isAddition => title == null;
+
+  /// Only of symbols that say something of an entity, with none to say it of
+  /// but, if any, the one it names.
+  bool get isNameless => isAddition && items.isEmpty;
 
   /// A single line with at most `#tags` and inline `@`: stored the old way.
   bool get isPlain =>

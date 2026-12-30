@@ -29,6 +29,20 @@ class _FakeTasks implements EntityTaskGateway {
     return EntityTaskItem(id: id, title: title, dueDate: dueDate);
   }
 
+  /// All or none, like the real one.
+  @override
+  Future<void> storeTasks(String entityId, List<EntityTaskItem> tasks) async {
+    if (tasks.any((t) => t.title == failOnce)) {
+      failOnce = null;
+      throw StateError('offline');
+    }
+    for (final t in tasks) {
+      if (created.any((c) => c.id == t.id)) continue;
+      created.add((entity: entityId, title: t.title, parent: t.parentId, due: t.dueDate, id: t.id));
+      if (t.isDone) done.add(t.id);
+    }
+  }
+
   @override
   Future<Map<String, List<EntityTaskItem>>> tasksForAll(List<String> entityIds) async =>
       {for (final id in entityIds) id: await tasksFor(id)};
@@ -235,10 +249,23 @@ void main() {
       expect(plan('Comprare il pane ^domani').isPlain, isFalse);
     });
 
-    test('no owner: the first line becomes the title', () {
+    test('no owner: a seed called like the first line, which stays what it is', () {
       final p = plan('?Prima domanda\n=Una decisione').withTitleFromBody(now: _now);
       expect(p.title, 'Prima domanda');
-      expect(p.items, const [PlannedBlock(BlockKind.decision, 'Una decisione')]);
+      expect(p.items, const [
+        PlannedBlock(BlockKind.question, 'Prima domanda', status: BlockStatus.open),
+        PlannedBlock(BlockKind.decision, 'Una decisione'),
+      ]);
+      final task = plan('[ ] Pile ^2027-01-15\n  [x] Vedere quali').withTitleFromBody(now: _now);
+      expect(task.title, 'Pile');
+      expect(task.items, [
+        PlannedTask('Pile', dueDate: DateTime(2027, 1, 15), subtasks: const [
+          PlannedTask('Vedere quali', done: true),
+        ]),
+      ]);
+      final expense = plan(r'$12 cena').withTitleFromBody(now: _now);
+      expect(expense.title, r'$12 cena');
+      expect(expense.items, isEmpty);
     });
   });
 
@@ -266,17 +293,19 @@ void main() {
     SeedDraft draft(String text, {List<SeedMention> mentions = const []}) =>
         SeedDraft(seedId: 'seed-1', userId: 'u', title: text, mentions: mentions);
 
-    test('a retry stores the sub-tasks still missing, and only those', () async {
+    test('after a failure the text is to be sent again, and nothing is repeated', () async {
       const text = 'Tempo\n[ ] Timer\n  [ ] Pulsante\n  [ ] Suono';
       tasks.failOnce = 'Suono';
       final first = await service.capture(draft(text));
       expect(first.status, SeedCaptureStatus.partial);
+      expect(first.isIncomplete, isTrue);
+      expect(first.isDone, isFalse);
       final again = await service.capture(draft(text), isRetry: true);
       expect(again.status, SeedCaptureStatus.saved);
       expect([for (final t in tasks.created) (t.title, t.parent)], [
         ('Timer', null),
-        ('Pulsante', 't0'),
-        ('Suono', 't0'),
+        ('Pulsante', tasks.created.first.id),
+        ('Suono', tasks.created.first.id),
       ]);
     });
 
@@ -311,9 +340,10 @@ void main() {
 
       expect([for (final t in tasks.created) (t.entity, t.title, t.parent, t.due)], [
         ('seed-1', 'Timer', null, DateTime(DateTime.now().year, DateTime.now().month, DateTime.now().day + 1)),
-        ('seed-1', 'Pulsante', 't0', null),
+        ('seed-1', 'Pulsante', tasks.created.first.id, null),
       ]);
-      expect(tasks.done, {'t1'});
+      expect(tasks.done, {for (final t in tasks.created) t.id},
+          reason: 'as in the task module, a task is done with its last sub-task');
 
       // "Viste" with "Giorno" under it: two seeds, one inside the other.
       final viste = result.created.firstWhere((e) => e.title == 'Viste');

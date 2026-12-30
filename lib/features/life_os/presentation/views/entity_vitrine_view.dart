@@ -1,7 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
-import 'package:solducci/features/life_os/presentation/widgets/life_os_symbol.dart';
+import 'package:solducci/features/life_os/presentation/widgets/meta_item.dart';
 import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
@@ -17,7 +17,6 @@ import 'package:solducci/features/life_os/presentation/widgets/meta_entity_acces
 import 'package:solducci/features/life_os/presentation/views/meta_entity_view.dart';
 import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/data/repositories/task_service_entity_tasks.dart';
-import 'package:solducci/service/task_service.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connection_capture_sheet.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connections_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_copy_modal.dart';
@@ -25,7 +24,9 @@ import 'package:solducci/features/life_os/presentation/widgets/entity_genealogy_
 import 'package:solducci/features/life_os/presentation/widgets/human_intention_action_sheet.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
 import 'package:solducci/features/life_os/presentation/widgets/living_block_card.dart';
-import 'package:solducci/features/life_os/presentation/widgets/mention_text_field.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_reader.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_guide.dart';
+import 'package:solducci/features/life_os/presentation/widgets/symbol_input.dart';
 import 'package:solducci/theme/app_theme.dart';
 import 'package:solducci/widgets/context_switcher.dart';
 import 'package:solducci/widgets/solducci_app_bar.dart';
@@ -55,9 +56,7 @@ class EntityVitrineView extends StatelessWidget {
         entityRepository: getIt<LifeEntityRepository>(),
         relationRepository: getIt<EntityRelationRepository>(),
         overlayRepository: getIt<UserEntityOverlayRepository>(),
-        taskGateway: getIt.isRegistered<TaskService>()
-            ? TaskServiceEntityTasks(taskService: getIt<TaskService>())
-            : null,
+        taskGateway: TaskServiceEntityTasks.registered,
         initialEntity: initialEntity,
       )..load();
 
@@ -88,11 +87,8 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
   final ScrollController _scrollController = ScrollController();
   final Key _centerSliverKey = const ValueKey<String>('vitrine_center_sliver');
 
-  late TextEditingController _descController;
-  late TextEditingController _composerController;
-
-  final FocusNode _descFocusNode = FocusNode();
-  final FocusNode _composerFocusNode = FocusNode();
+  late final SymbolInput _description;
+  late final SymbolInput _composer;
 
   bool _isTechnicalDetailsExpanded = false;
   bool _isSiblingCarouselActive = false;
@@ -107,35 +103,35 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
     super.initState();
     final cubit = context.read<EntityVitrineCubit>();
     final initial = cubit.state.entity;
-    _descController = TextEditingController(text: initial?.description ?? '');
-    _composerController = TextEditingController();
+    final source = _symbolSource();
+    _description =
+        SymbolInput.edit(source, CaptureField.description, initial?.description ?? '');
+    _composer = SymbolInput.add(source);
 
-    _descFocusNode.addListener(() {
-      if (!_descFocusNode.hasFocus) {
-        _saveDescription();
-      }
+    _description.focus.addListener(() {
+      // The guide over the page takes the focus and gives it back
+      if (!mounted || _description.focus.hasFocus || LifeOsGuide.isOpen) return;
+      _saveDescription();
     });
   }
 
   @override
   void dispose() {
     _scrollController.dispose();
-    _descController.dispose();
-    _composerController.dispose();
-    _descFocusNode.dispose();
-    _composerFocusNode.dispose();
+    _description.dispose();
+    _composer.dispose();
     super.dispose();
   }
 
-  void _saveDescription() {
-    final entity = context.read<EntityVitrineCubit>().state.entity;
-    if (entity == null) return;
-    final clean = _descController.text.trim();
-    if (clean != (entity.description ?? '')) {
-      context.read<EntityVitrineCubit>().updateDetails(
-            title: entity.title,
-            description: clean,
-          );
+  Future<void> _saveDescription() async {
+    if (_description.isUnchanged || _description.isBusy) return;
+    final cubit = context.read<EntityVitrineCubit>();
+    final saved = await _description.send(cubit.write);
+    if (!mounted) return;
+    if (saved) {
+      _description.reset(cubit.state.entity?.description ?? '');
+    } else if (_description.mustChoose) {
+      _description.focus.requestFocus();
     }
   }
 
@@ -145,38 +141,17 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
       context,
       currentTitle: entity.title,
       currentRole: entity.semanticRole,
-      onRename: (newTitle) => cubit.updateDetails(
-        title: newTitle,
-        description: entity.description,
-      ),
+      onRename: cubit.write,
       onSelectRole: (role) => cubit.setRole(role),
-      mentionSource: _mentionSource(context, entity),
+      source: _symbolSource(),
     );
   }
 
-  /// '@' in a title, description or block edit: suggests the other active
-  /// entities of the same context and connects the one picked to [entity].
-  MentionEntitySource _mentionSource(BuildContext context, LifeEntity entity) {
-    final cubit = context.read<EntityVitrineCubit>();
-    return MentionEntitySource(
-      load: () async {
-        final all = await getIt<LifeEntityRepository>().getEntities(
-          groupId: entity.groupId,
-          isPersonal: entity.isPersonal,
-        );
-        return all.where((e) => e.isActive && e.id != entity.id).toList()
-          ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
-      },
-      onSelected: (target, {required blocker}) => cubit.connectMention(target, blocker: blocker),
-    );
-  }
+  /// The names every field of this page can use: the other active entities of
+  /// the same context.
+  SymbolSource _symbolSource() => context.read<EntityVitrineCubit>().symbolSource;
 
-  void _submitComposer() {
-    final text = _composerController.text.trim();
-    if (text.isEmpty) return;
-    context.read<EntityVitrineCubit>().addBlock(text);
-    _composerController.clear();
-  }
+  void _submitComposer() => _composer.send(context.read<EntityVitrineCubit>().write);
 
   @override
   Widget build(BuildContext context) {
@@ -237,9 +212,11 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
         }
 
         // Sync description if not focused
-        if (!_descFocusNode.hasFocus &&
-            _descController.text != (entity.description ?? '')) {
-          _descController.text = entity.description ?? '';
+        if (!_description.focus.hasFocus &&
+            !_description.isBusy &&
+            _description.isUnchanged &&
+            _description.text.text != (entity.description ?? '')) {
+          _description.reset(entity.description ?? '');
         }
 
         final isInWeeklyRail = state.overlay?.isInWeeklyRail ?? false;
@@ -353,10 +330,9 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                             ],
 
                             // --- Inline Editable Description / Context ---
-                            MentionTextField(
-                              controller: _descController,
-                              source: _mentionSource(context, entity),
-                              focusNode: _descFocusNode,
+                            SymbolField(
+                              input: _description,
+                              targetName: entity.title,
                               maxLines: null,
                               style: const TextStyle(
                                 color: Colors.white70,
@@ -527,12 +503,12 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                                   block: block,
                                   linkedEntity: linked?.entity,
                                   children: subChildren,
-                                  onUpdate: (newContent) {
-                                    cubit.updateBlock(block.id, newContent);
-                                  },
+                                  key: ValueKey('block_${block.id}'),
+                                  onSave: cubit.write,
                                   onDelete: () => _handleDeleteBlock(context, block),
                                   onEntityReturned: () => cubit.load(),
-                                  mentionSource: _mentionSource(context, entity),
+                                  source: _symbolSource(),
+                                  ownerName: entity.title,
                                 );
                               }),
                             ],
@@ -656,6 +632,14 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                 left: 16,
                 right: 16,
                 bottom: composerBottom,
+                // Away while something else is being written: it would cover it
+                child: ListenableBuilder(
+                  listenable: _composer.focus,
+                  builder: (context, child) => Visibility(
+                    visible: bottomInset == 0 || _composer.focus.hasFocus,
+                    maintainState: true,
+                    child: child!,
+                  ),
                 child: Container(
                   padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
                   decoration: BoxDecoration(
@@ -671,13 +655,20 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                     ],
                   ),
                   child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      const Icon(Icons.add_comment_rounded, color: AppTheme.primary, size: 18),
+                      const Padding(
+                        padding: EdgeInsets.only(bottom: 9),
+                        child: Icon(Icons.add_comment_rounded, color: AppTheme.primary, size: 18),
+                      ),
                       const SizedBox(width: 10),
                       Expanded(
-                        child: TextField(
-                          controller: _composerController,
-                          focusNode: _composerFocusNode,
+                        child: SymbolField(
+                          input: _composer,
+                          targetName: entity.title,
+                          helpAbove: true,
+                          keyboardType: TextInputType.text,
+                          textInputAction: TextInputAction.send,
                           autofocus: false,
                           minLines: 1,
                           maxLines: 4,
@@ -700,6 +691,7 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
                       ),
                     ],
                   ),
+                ),
                 ),
               ),
             ],
@@ -1002,19 +994,20 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
         candidateEntities: candidates,
         roleTemplates: roleTemplates,
         initialOptionId: initialOptionId,
+        source: cubit.symbolSource,
+        onCreate: (result) => cubit.createAndConnectEntity(
+          title: result.newTitle!,
+          submission: result.submission,
+          role: result.newRole,
+          relationType: result.option.relationType,
+          metadata: result.option.metadata,
+        ),
       );
       if (result == null || !mounted) return;
 
       if (result.existingEntity != null) {
         await cubit.addConnection(
           result.existingEntity!,
-          relationType: result.option.relationType,
-          metadata: result.option.metadata,
-        );
-      } else if (result.newTitle != null && result.newTitle!.isNotEmpty) {
-        await cubit.createAndConnectEntity(
-          title: result.newTitle!,
-          role: result.newRole,
           relationType: result.option.relationType,
           metadata: result.option.metadata,
         );
@@ -1261,7 +1254,7 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
             : RolePropertyPacks.getSuggestionsForRole(entity.semanticRole);
         return ProjectDashboardView(
           rootProject: entity,
-          mentionSource: _mentionSource(context, entity),
+          symbolSource: _symbolSource(),
           resumeNote: switch (ResumeNote.readFrom(entity.customMetadata)) {
             final note? => ResumeNoteCard(note: note, onDone: cubit.clearResumeNote),
             null => null,
@@ -1293,8 +1286,7 @@ class _EntityVitrineContentState extends State<_EntityVitrineContent> {
           onConnectionReturned: () => cubit.load(),
           onSwitchToFolders: () => setState(() => _projectTabMode = ProjectTabMode.cartelle),
           onSwitchToGraph: () => setState(() => _projectTabMode = ProjectTabMode.grafo),
-          onAddThought: (text) => cubit.addBlock(text),
-          onUpdateThought: (blockId, text) => cubit.updateBlock(blockId, text),
+          onWrite: cubit.write,
           onDeleteThought: (blockId) => cubit.deleteBlock(blockId),
           onDeleteBlock: (block) => _handleDeleteBlock(context, block),
           linkedEntityResolver: (block) => cubit.findLinkedSubNodeForBlock(block)?.entity,
@@ -1419,8 +1411,7 @@ class _PropertyItemRowState extends State<_PropertyItemRow> {
   @override
   Widget build(BuildContext context) {
     // As it would be written in a capture
-    final symbol =
-        widget.property.type == PropertyType.date ? LifeOsSymbol.date : LifeOsSymbol.property;
+    final symbol = symbolOfProperty(widget.property);
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),

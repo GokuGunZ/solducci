@@ -1,11 +1,11 @@
 import 'package:solducci/features/life_os/data/repositories/task_service_entity_tasks.dart';
-import 'package:solducci/service/task_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
 import 'package:solducci/features/life_os/external_capture/external_seed_changes.dart';
 import 'package:solducci/features/life_os/presentation/controllers/life_os_center_cubit.dart';
 import 'package:solducci/features/life_os/presentation/controllers/life_os_center_state.dart';
@@ -40,9 +40,7 @@ class LifeOsCenterView extends StatelessWidget {
       create: (context) => LifeOsCenterCubit(
         entityRepository: getIt<LifeEntityRepository>(),
         relationRepository: getIt<EntityRelationRepository>(),
-        taskGateway: getIt.isRegistered<TaskService>()
-            ? TaskServiceEntityTasks(taskService: getIt<TaskService>())
-            : null,
+        taskGateway: TaskServiceEntityTasks.registered,
       )..loadEntities(),
       child: _LifeOsCenterContent(showContextSwitcher: showContextSwitcher),
     );
@@ -61,7 +59,14 @@ class _LifeOsCenterContent extends StatefulWidget {
 class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
   LifeEntity? _activeChainRootSeed;
   List<SeedMention> _activeChainMentions = const [];
-  List<SeedMention> _activeChainFailedMentions = const [];
+  SeedCaptureResult? _activeChainCaptured;
+
+  /// What is in the capture bar. A new [_barId] starts it over from it.
+  CaptureDraft _barDraft = const CaptureDraft();
+  int _barId = 0;
+
+  /// What is being written in the flow, for the bar when it closes.
+  CaptureDraft _unsent = const CaptureDraft();
 
   @override
   void initState() {
@@ -74,6 +79,16 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
     ExternalSeedChanges.instance.removeListener(_reload);
     super.dispose();
   }
+
+  /// What was not sent goes on in the bar, still on its way to the same place.
+  /// In another context its links would not hold: they belong to the first.
+  void _closeChain(String? groupId) => setState(() {
+        _activeChainRootSeed = null;
+        if (_unsent.isEmpty) return;
+        _barDraft = _unsent.groupId == groupId ? _unsent : _unsent.movedTo(groupId);
+        _unsent = const CaptureDraft();
+        _barId++;
+      });
 
   void _reload() => context.read<LifeOsCenterCubit>().loadEntities();
 
@@ -148,6 +163,9 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
 
                     // 2. Redesigned Dynamic Capture Bar with Spatial Morphing & Mentions
                     DynamicCaptureBar(
+                      key: ValueKey('capture_bar_$_barId'),
+                      initialDraft: _barDraft,
+                      onDraftChanged: (draft) => _barDraft = draft,
                       availableEntities: allEntities,
                       collections: state.collections,
                       isCapturing: state.isCapturing,
@@ -160,14 +178,16 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
                           seedId: submission.seedId,
                           isRetry: submission.isRetry,
                         );
-                        if (result.seed != null && mounted) {
+                        result.throwIfRefused();
+                        if (result.isDone && mounted) {
                           setState(() {
+                            _unsent = const CaptureDraft();
                             _activeChainRootSeed = result.seed;
                             _activeChainMentions = submission.mentions;
-                            _activeChainFailedMentions = result.failedMentions;
+                            _activeChainCaptured = result;
                           });
                         }
-                        return result.seed != null;
+                        return result.isDone;
                       },
                     ),
                     const SizedBox(height: 24),
@@ -227,11 +247,21 @@ class _LifeOsCenterContentState extends State<_LifeOsCenterContent> {
                 ChainedCaptureOverlay(
                   initialSeed: _activeChainRootSeed!,
                   initialMentions: _activeChainMentions,
-                  failedMentions: _activeChainFailedMentions,
+                  key: ValueKey('chained_${_activeChainRootSeed!.id}'),
+                  captured: _activeChainCaptured,
                   availableEntities: allEntities,
                   entityRepository: getIt<LifeEntityRepository>(),
                   relationRepository: getIt<EntityRelationRepository>(),
-                  onDismiss: () => setState(() => _activeChainRootSeed = null),
+                  collections: state.collections,
+                  taskStore: TaskServiceEntityTasks.registered,
+                  keepUnsent: (unsent) {
+                    _unsent = unsent;
+                    return true;
+                  },
+                  onDismiss: () => _closeChain(cubit.captureGroupId),
+                  onReturned: () {
+                    if (mounted) cubit.loadEntities();
+                  },
                   onSeedUpdated: (updated) => cubit.onSeedUpdated(updated),
                   onChildSeedAdded: (newSeed, parentId) =>
                       cubit.onSeedAdded(newSeed, parentId: parentId),

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
+import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 
 /// The floating bubble: what the user chose, and whether Android allows it.
 class BubbleState {
@@ -123,7 +124,14 @@ class CaptureBridge {
   Future<void> setBusy(bool busy) => _call<void>('setBusy', busy);
   Future<void> close() => _call<void>('close');
   Future<void> openApp() => _call<void>('openApp');
-  Future<void> openEntity(String entityId) => _call<void>('openEntity', entityId);
+
+  /// Opens the app on an entity, or on one of its items.
+  Future<void> openEntity(String entityId, {MetaEntityItem? item}) => _call<void>(
+        'openEntity',
+        item == null
+            ? entityId
+            : {'id': entityId, 'item_kind': item.kind.name, 'item_id': item.id},
+      );
   Future<void> seedsChanged() => _call<void>('seedsChanged');
 
   /// Expenses or incomes: what they change is the same.

@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
+import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
+import 'package:solducci/features/life_os/presentation/widgets/symbol_input.dart';
 import 'package:solducci/theme/app_theme.dart';
 
 /// A selectable connection type in [EntityConnectionCaptureSheet]: either a
@@ -117,6 +119,9 @@ class ConnectionTypeOption {
 class ConnectionCaptureResult {
   final LifeEntity? existingEntity;
   final String? newTitle;
+
+  /// The same text with its names and its identity.
+  final SeedSubmission? submission;
   final SemanticRole newRole;
   final ConnectionTypeOption option;
 
@@ -125,12 +130,14 @@ class ConnectionCaptureResult {
     required this.option,
   })  : existingEntity = entity,
         newTitle = null,
+        submission = null,
         newRole = SemanticRole.seed;
 
   const ConnectionCaptureResult.create({
     required String title,
     required this.newRole,
     required this.option,
+    this.submission,
   })  : existingEntity = null,
         newTitle = title;
 }
@@ -143,6 +150,11 @@ class EntityConnectionCaptureSheet extends StatefulWidget {
   final List<LifeEntity> candidateEntities;
   final List<PropertyTemplate> roleTemplates;
   final String? initialOptionId;
+  final SymbolSource? source;
+
+  /// Creates the entity before the sheet closes; on false it stays open with
+  /// the text. Without it, whoever opened the sheet creates it.
+  final Future<bool> Function(ConnectionCaptureResult result)? onCreate;
 
   const EntityConnectionCaptureSheet({
     super.key,
@@ -150,6 +162,8 @@ class EntityConnectionCaptureSheet extends StatefulWidget {
     required this.candidateEntities,
     required this.roleTemplates,
     this.initialOptionId,
+    this.source,
+    this.onCreate,
   });
 
   static Future<ConnectionCaptureResult?> show(
@@ -158,6 +172,8 @@ class EntityConnectionCaptureSheet extends StatefulWidget {
     required List<LifeEntity> candidateEntities,
     required List<PropertyTemplate> roleTemplates,
     String? initialOptionId,
+    SymbolSource? source,
+    Future<bool> Function(ConnectionCaptureResult result)? onCreate,
   }) {
     return showModalBottomSheet<ConnectionCaptureResult>(
       context: context,
@@ -168,6 +184,8 @@ class EntityConnectionCaptureSheet extends StatefulWidget {
         candidateEntities: candidateEntities,
         roleTemplates: roleTemplates,
         initialOptionId: initialOptionId,
+        source: source,
+        onCreate: onCreate,
       ),
     );
   }
@@ -179,7 +197,8 @@ class EntityConnectionCaptureSheet extends StatefulWidget {
 
 class _EntityConnectionCaptureSheetState
     extends State<EntityConnectionCaptureSheet> {
-  final _controller = TextEditingController();
+  late final _input = SymbolInput.create(widget.source);
+  bool _failed = false;
   late final List<ConnectionTypeOption> _options;
   late ConnectionTypeOption _selectedOption;
   late SemanticRole _newEntityRole;
@@ -189,6 +208,7 @@ class _EntityConnectionCaptureSheetState
   @override
   void initState() {
     super.initState();
+    _input.text.addListener(_onText);
     _options = ConnectionTypeOption.buildOptions(
       parentRole: widget.parentEntity.semanticRole,
       roleTemplates: widget.roleTemplates,
@@ -205,8 +225,31 @@ class _EntityConnectionCaptureSheetState
 
   @override
   void dispose() {
-    _controller.dispose();
+    _input.dispose();
     super.dispose();
+  }
+
+  void _onText() {
+    if (_input.text.text != _query) setState(() => _query = _input.text.text);
+  }
+
+  Future<void> _create() async {
+    ConnectionCaptureResult? result;
+    final created = await _input.send((submission) async {
+      final wanted = result = ConnectionCaptureResult.create(
+        title: submission.text,
+        submission: submission,
+        newRole: _newEntityRole,
+        option: _selectedOption,
+      );
+      return await widget.onCreate?.call(wanted) ?? true;
+    });
+    if (!mounted) return;
+    if (created) {
+      Navigator.of(context).pop(result);
+    } else {
+      setState(() => _failed = !_input.needsUser);
+    }
   }
 
   void _selectOption(ConnectionTypeOption option) {
@@ -244,6 +287,7 @@ class _EntityConnectionCaptureSheetState
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final candidates = _filteredCandidates;
     final trimmed = _query.trim();
+    _input.role = _newEntityRole;
 
     return Container(
       margin: EdgeInsets.only(bottom: bottomInset),
@@ -355,9 +399,13 @@ class _EntityConnectionCaptureSheetState
                         size: 18, color: _selectedOption.color),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: TextField(
-                        key: const Key('connection_capture_input'),
-                        controller: _controller,
+                      child: SymbolField(
+                        fieldKey: const Key('connection_capture_input'),
+                        input: _input,
+                        minLines: 1,
+                        maxLines: 4,
+                        keyboardType: TextInputType.text,
+                        textInputAction: TextInputAction.send,
                         autofocus: true,
                         style: const TextStyle(color: Colors.white, fontSize: 15),
                         decoration: InputDecoration(
@@ -367,18 +415,7 @@ class _EntityConnectionCaptureSheetState
                           hintStyle: const TextStyle(color: Colors.white38, fontSize: 14),
                           border: InputBorder.none,
                         ),
-                        onChanged: (v) => setState(() => _query = v),
-                        onSubmitted: (_) {
-                          if (trimmed.isNotEmpty) {
-                            Navigator.of(context).pop(
-                              ConnectionCaptureResult.create(
-                                title: trimmed,
-                                newRole: _newEntityRole,
-                                option: _selectedOption,
-                              ),
-                            );
-                          }
-                        },
+                        onSubmitted: (_) => _create(),
                       ),
                     ),
                     if (trimmed.isNotEmpty)
@@ -386,17 +423,20 @@ class _EntityConnectionCaptureSheetState
                         key: const Key('connection_capture_submit'),
                         icon: Icon(Icons.arrow_upward_rounded,
                             color: _selectedOption.color),
-                        onPressed: () => Navigator.of(context).pop(
-                          ConnectionCaptureResult.create(
-                            title: trimmed,
-                            newRole: _newEntityRole,
-                            option: _selectedOption,
-                          ),
-                        ),
+                        onPressed: _create,
                       ),
                   ],
                 ),
               ),
+
+              if (_failed)
+                const Padding(
+                  padding: EdgeInsets.only(top: 8),
+                  child: Text(
+                    'Non salvato del tutto. Il testo è ancora qui: riprova.',
+                    style: TextStyle(color: AppTheme.error, fontSize: 12.5),
+                  ),
+                ),
 
               // Create new entity quick action + Nature selector
               if (trimmed.isNotEmpty) ...[
@@ -415,13 +455,7 @@ class _EntityConnectionCaptureSheetState
                     children: [
                       InkWell(
                         key: const Key('create_and_connect_btn'),
-                        onTap: () => Navigator.of(context).pop(
-                          ConnectionCaptureResult.create(
-                            title: trimmed,
-                            newRole: _newEntityRole,
-                            option: _selectedOption,
-                          ),
-                        ),
+                        onTap: _create,
                         child: Row(
                           children: [
                             Icon(Icons.add_circle_outline_rounded,

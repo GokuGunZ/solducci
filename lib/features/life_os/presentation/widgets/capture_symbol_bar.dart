@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:solducci/features/life_os/domain/capture/capture_preview.dart';
 import 'package:solducci/features/life_os/domain/capture/capture_reader.dart';
-import 'package:solducci/features/life_os/domain/capture/tag_resolver.dart';
+import 'package:solducci/features/life_os/domain/capture/collection_match.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/services/collection_schema.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
@@ -38,6 +38,12 @@ class CaptureSymbols {
     CaptureSymbol('=', atLineStart: true),
     CaptureSymbol('[ ]', atLineStart: true),
     CaptureSymbol('^'),
+  ];
+
+  /// In a title, which has no lines of its own.
+  static final title = [
+    for (final s in all)
+      if (!s.atLineStart) s,
   ];
 
   /// The same symbols in a search, where they filter.
@@ -144,16 +150,16 @@ class CaptureSymbols {
 
   /// The collection named by the first `<` of [text], among [collections],
   /// when exactly one has that title and it has a schema; with the capture
-  /// lines of its fields not written yet.
+  /// lines of its fields not written yet. One already [chosen] comes first.
   static ({LifeEntity collection, List<String> lines})? schemaLinesFor(
     String text,
-    List<LifeEntity> collections,
-  ) {
+    List<LifeEntity> collections, {
+    LifeEntity? chosen,
+  }) {
     final reading = CaptureReader.read(text);
     final ref = reading.collections.firstOrNull;
-    if (ref == null) return null;
-    final key = TagResolver.normalize(ref.name);
-    final matches = collections.where((c) => TagResolver.normalize(c.title) == key).toList();
+    if (ref == null && chosen == null) return null;
+    final matches = chosen != null ? [chosen] : CollectionMatch.named(ref!.name, collections);
     if (matches.length != 1) return null;
     final schema = CollectionSchema.of(matches.single);
     final lines = schema.captureLines(writtenKeys: [
@@ -161,6 +167,32 @@ class CaptureSymbols {
         if (t.key != null) t.key!,
     ]);
     return lines.isEmpty ? null : (collection: matches.single, lines: lines);
+  }
+
+  /// [value] without [ref]: all of `<Name`, or only the `/Name` of
+  /// `@Owner/Name`. A line left empty goes too.
+  static TextEditingValue withoutCollection(TextEditingValue value, CaptureCollectionRef ref) {
+    final text = value.text;
+    var start = ref.start;
+    var end = ref.end;
+    if (start < 0 || end > text.length) return value;
+    if (text[start] == '@') {
+      start = text.indexOf('/', start);
+      if (start < 0 || start >= end) return value;
+    } else {
+      while (end < text.length && text[end] == ' ') {
+        end++;
+      }
+      final lineStart = start == 0 || text[start - 1] == '\n';
+      if (lineStart && end < text.length && text[end] == '\n') end++;
+    }
+    final cursor = value.selection.isValid ? value.selection.end : text.length;
+    return TextEditingValue(
+      text: text.replaceRange(start, end, ''),
+      selection: TextSelection.collapsed(
+        offset: cursor >= end ? cursor - (end - start) : math.min(cursor, start),
+      ),
+    );
   }
 
   /// [value] with `\` written at [offset]: the symbol there becomes text.
@@ -372,7 +404,18 @@ class _SymbolKeyState extends State<_SymbolKey> {
 /// symbol read; tapping a chip turns that symbol back into text.
 class CaptureFeedback extends StatelessWidget {
   final String text;
+
+  /// How [text] is read and what it will do, when it is not a capture of its
+  /// own: an addition to an open entity, or a change to a saved text.
+  final CaptureReading? reading;
+  final String? summary;
+
+  /// The names chosen in the text.
+  final List<SeedMention> mentions;
   final String? ownerName;
+
+  /// What is created when the text does not say.
+  final SemanticRole role;
   final ValueChanged<int> onEscape;
   final DateTime? now;
 
@@ -382,22 +425,72 @@ class CaptureFeedback extends StatelessWidget {
   /// Writes the given capture lines (the fields of a schema).
   final ValueChanged<List<String>>? onAddLines;
 
+  /// What `<Name` stands for; null when there is none or it is not known.
+  final CollectionMatch? match;
+
+  /// Where the new collection of [match] goes.
+  final String? matchOwner;
+
+  /// The collection already picked among several.
+  final LifeEntity? chosenCollection;
+
+  /// Tells apart collections of the same name: what each is part of.
+  final String? Function(LifeEntity collection)? ownerNameOf;
+
+  /// Picks one of the options of [match].
+  final ValueChanged<LifeEntity>? onChooseCollection;
+
+  /// Takes the collection out of the text.
+  final VoidCallback? onRemoveCollection;
+
+  /// The user tried to go on without choosing.
+  final bool mustChoose;
+
   const CaptureFeedback({
     super.key,
     required this.text,
     required this.onEscape,
+    this.reading,
+    this.summary,
+    this.mentions = const [],
     this.ownerName,
+    this.role = SemanticRole.seed,
     this.now,
     this.collections = const [],
     this.onAddLines,
+    this.match,
+    this.matchOwner,
+    this.chosenCollection,
+    this.ownerNameOf,
+    this.onChooseCollection,
+    this.onRemoveCollection,
+    this.mustChoose = false,
   });
 
   @override
   Widget build(BuildContext context) {
     if (text.trim().isEmpty) return const SizedBox.shrink();
-    final summary = CapturePreview.describe(text, ownerName: ownerName, now: now ?? DateTime.now());
-    final marks = CapturePreview.marks(text);
-    final schema = onAddLines == null ? null : CaptureSymbols.schemaLinesFor(text, collections);
+    final match = this.match;
+    final creates = match?.kind == CollectionMatchKind.creates;
+    final reading = this.reading ?? CaptureReader.read(text);
+    final summary = this.reading != null ? this.summary : CapturePreview.describe(
+      text,
+      ownerName: ownerName,
+      homeName: chosenCollection?.title,
+      newCollection: creates ? match!.name : null,
+      newCollectionOwner: matchOwner,
+      role: role,
+      now: now ?? DateTime.now(),
+    );
+    final newRef = creates ? reading.collections.firstOrNull : null;
+    final marks = [
+      for (final m in CapturePreview.marksOf(reading, text, mentions: mentions))
+        // Its place is taken by the chip of the new collection
+        if (m.symbol != '<' || m.offset != newRef?.start) m,
+    ];
+    final schema = onAddLines == null
+        ? null
+        : CaptureSymbols.schemaLinesFor(text, collections, chosen: chosenCollection);
     if (summary == null && marks.isEmpty && schema == null) return const SizedBox.shrink();
     return Padding(
       key: const Key('capture_feedback'),
@@ -428,7 +521,8 @@ class CaptureFeedback extends StatelessWidget {
                 onTap: () => onAddLines!(schema.lines),
               ),
             ),
-          if (marks.isNotEmpty)
+          if (match != null && match.options.isNotEmpty) _buildOptions(match),
+          if (marks.isNotEmpty || newRef != null)
             SizedBox(
               height: 36,
               child: ListView(
@@ -436,6 +530,19 @@ class CaptureFeedback extends StatelessWidget {
                 // Room for the glow
                 padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 5),
                 children: [
+                  if (newRef != null)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 9),
+                      child: SymbolChip(
+                        key: const Key('capture_new_collection'),
+                        symbol: LifeOsSymbol.collection,
+                        text: ' Nuova: ${match!.name}',
+                        trailing: const Icon(Icons.close_rounded, size: 12, color: Colors.white54),
+                        onTap: text[newRef.start] == '@'
+                            ? onRemoveCollection
+                            : () => onEscape(newRef.start),
+                      ),
+                    ),
                   for (final m in marks)
                     Padding(
                       padding: const EdgeInsets.only(right: 9),
@@ -468,5 +575,53 @@ class CaptureFeedback extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  /// The existing collections the name may stand for, before a new one.
+  Widget _buildOptions(CollectionMatch match) {
+    final choosing = match.kind == CollectionMatchKind.ambiguous;
+    return Padding(
+      key: const Key('capture_collection_options'),
+      padding: const EdgeInsets.only(bottom: 4),
+      child: SizedBox(
+        height: 32,
+        child: Row(
+          children: [
+            Text(
+              choosing ? 'In quale?' : 'Esiste già:',
+              style: TextStyle(
+                color: mustChoose && choosing ? LifeOsSymbol.collection.color : Colors.white70,
+                fontSize: 12,
+                fontWeight: mustChoose && choosing ? FontWeight.bold : FontWeight.normal,
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                children: [
+                  for (final option in match.options)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 9),
+                      child: SymbolChip(
+                        key: Key('capture_collection_${option.id}'),
+                        symbol: LifeOsSymbol.collection,
+                        text: ' ${option.title}${_place(option, match)}',
+                        onTap: () => onChooseCollection?.call(option),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _place(LifeEntity option, CollectionMatch match) {
+    final owner = ownerNameOf?.call(option);
+    if (owner != null) return ' · $owner';
+    return match.kind == CollectionMatchKind.ambiguous ? ' · primo livello' : '';
   }
 }

@@ -1,3 +1,4 @@
+import 'package:solducci/features/life_os/domain/capture/capture_refusal.dart';
 import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
@@ -268,7 +269,7 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
       emit(_withHierarchy(
         state.copyWith(
           status: LifeOsCenterStatus.success,
-          collections: all.where((e) => e.isCollection && e.isActive).toList(),
+          collections: all.where((e) => e.isCollection && !e.isArchived).toList(),
         ),
         hierarchy,
         seeds,
@@ -314,7 +315,7 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
     bool isRetry = false,
   }) async {
     final actualTitle = SeedDraft.resolveTitle(title, mentions);
-    if (actualTitle.isEmpty) return const SeedCaptureResult.failed();
+    if (actualTitle.isEmpty) return const SeedCaptureResult.refused(CaptureRefusal.noTitle);
 
     return _capture(
       SeedDraft(
@@ -342,6 +343,24 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
       taskGateway: _taskGateway,
     ).capture(draft, isRetry: isRetry);
     if (isClosed) return result;
+
+    // The bar says what is missing
+    if (result.refusal != null) {
+      emit(state.copyWith(isCapturing: false));
+      return result;
+    }
+
+    // The text stays in the bar, to be sent again with the same identity.
+    if (result.isIncomplete) {
+      _lastFailedDraft = draft;
+      emit(state.copyWith(
+        isCapturing: false,
+        captureError: () => SeedCaptureResult.incompleteMessage,
+        lastFailedCaptureTitle: () => draft.title,
+      ));
+      await loadEntities();
+      return result;
+    }
 
     // Several seeds, children or an addition to an existing entity: the
     // lists are simpler to read again than to patch.
@@ -400,38 +419,44 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
 
   /// Updates an existing seed in state when edited via the chained overlay.
   void onSeedUpdated(LifeEntity updated) {
-    var updatedSeeds = state.seeds;
-    var updatedActive = state.activeEntities;
-    bool changed = false;
+    final known = [...state.seeds, ...state.activeEntities].any((e) => e.id == updated.id);
+    if (!known) return;
+    emit(_withHierarchy(
+      state,
+      _hierarchy,
+      _placed(state.seeds, updated, belongs: updated.isSeed),
+      _placed(state.activeEntities, updated, belongs: !updated.isSeed && !updated.isCollection),
+    ));
+  }
 
-    final sIdx = state.seeds.indexWhere((s) => s.id == updated.id);
-    if (sIdx != -1) {
-      updatedSeeds = List<LifeEntity>.from(state.seeds);
-      updatedSeeds[sIdx] = updated;
-      changed = true;
-    }
-    final aIdx = state.activeEntities.indexWhere((e) => e.id == updated.id);
-    if (aIdx != -1) {
-      updatedActive = List<LifeEntity>.from(state.activeEntities);
-      updatedActive[aIdx] = updated;
-      changed = true;
-    }
-
-    if (changed) {
-      emit(_withHierarchy(state, _hierarchy, updatedSeeds, updatedActive));
-    }
+  /// [list] with [entity] in its place, first when it is new there, or without
+  /// it: its nature may have changed.
+  static List<LifeEntity> _placed(
+    List<LifeEntity> list,
+    LifeEntity entity, {
+    required bool belongs,
+  }) {
+    final isIn = list.any((e) => e.id == entity.id);
+    if (!isIn) return belongs ? [entity, ...list] : list;
+    return [
+      for (final e in list)
+        if (e.id != entity.id) e else if (belongs) entity,
+    ];
   }
 
   /// Adds a newly created chained seed directly to the state list, optionally linking its parentId.
   void onSeedAdded(LifeEntity newSeed, {String? parentId}) {
-    final updatedSeeds = state.seeds.any((s) => s.id == newSeed.id)
-        ? state.seeds
-        : [newSeed, ...state.seeds];
     final hierarchy = parentId != null && parentId.isNotEmpty
         ? _hierarchy.withAddedParent(newSeed.id, parentId)
         : _hierarchy;
 
-    emit(_withHierarchy(state, hierarchy, updatedSeeds, state.activeEntities));
+    emit(_withHierarchy(
+      state,
+      hierarchy,
+      _placed(state.seeds, newSeed, belongs: newSeed.isSeed),
+      _placed(state.activeEntities, newSeed,
+          belongs: !newSeed.isSeed && !newSeed.isCollection),
+    ));
   }
 
   /// [childId] was moved while composing a flow; what it contains follows it.
@@ -549,6 +574,6 @@ class LifeOsCenterCubit extends Cubit<LifeOsCenterState> {
     final draft = _lastFailedDraft;
     if (draft == null) return false;
     final result = await _capture(draft, isRetry: true);
-    return result.seed != null;
+    return result.isDone;
   }
 }

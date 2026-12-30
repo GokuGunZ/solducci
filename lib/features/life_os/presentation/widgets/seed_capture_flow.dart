@@ -17,6 +17,11 @@ abstract interface class SeedCaptureHost {
 
   SeedFlowWriter writerFor(LifeEntity root);
 
+  /// Keeps for the next opening the text being written in the flow, at every
+  /// change of it: an empty one was sent or deleted. False when it cannot,
+  /// having another one already.
+  bool keepUnsent(CaptureDraft draft);
+
   /// What to tell the user about the last failed [capture].
   String get failureMessage;
 }
@@ -41,7 +46,13 @@ class SeedCaptureFlow extends StatefulWidget {
   final EntityRelationRepository? relationRepository;
   final String? targetUserId;
   final String? targetGroupId;
+
+  /// The collections for `<Name`, null while they are not known.
+  final List<LifeEntity>? collections;
   final ValueChanged<String> onTextSyncedBack;
+
+  /// Told of what is in the bar, for whoever takes it back without a [host].
+  final ValueChanged<CaptureDraft>? onDraftChanged;
   final ValueChanged<bool> onClose;
 
   /// Called when a submission succeeds after the user already closed this flow,
@@ -49,12 +60,15 @@ class SeedCaptureFlow extends StatefulWidget {
   final VoidCallback? onSavedAfterClose;
 
   /// Opens an entity created from the bar. Defaults to the app's own route.
-  final ValueChanged<LifeEntity>? onOpenEntity;
+  final OpenEntityCallback? onOpenEntity;
 
   final SeedCaptureHost? host;
 
+  /// Without a [host], the same as [SeedCaptureHost.keepUnsent].
+  final bool Function(CaptureDraft unsent)? keepUnsent;
+
   /// Stores `[ ]` lines as tasks when the flow stores the seed itself.
-  final EntityTaskGateway? taskGateway;
+  final CapturedTaskStore? taskGateway;
 
   /// Takes precedence over [initialText].
   final CaptureDraft? initialDraft;
@@ -97,8 +111,11 @@ class SeedCaptureFlow extends StatefulWidget {
     required this.onTextSyncedBack,
     required this.onClose,
     this.onSavedAfterClose,
+    this.collections,
+    this.onDraftChanged,
     this.onOpenEntity,
     this.host,
+    this.keepUnsent,
     this.taskGateway,
     this.initialDraft,
     this.destination,
@@ -136,7 +153,7 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
   // When non-null, transitions smoothly inside the exact same overlay to ChainedCaptureOverlay
   LifeEntity? _submittedRootSeed;
   List<SeedMention> _submittedMentions = const [];
-  List<SeedMention> _failedMentions = const [];
+  SeedCaptureResult? _captured;
 
   @override
   void initState() {
@@ -178,14 +195,18 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
           ).capture(draft, isRetry: submission.isRetry);
 
     final seed = result.seed;
-    if (!mounted) {
-      if (seed != null) onSavedAfterClose?.call();
-      return seed != null;
+    if (result.refusal != null) {
+      if (mounted) setState(() => _isCapturing = false);
+      result.throwIfRefused();
     }
-    if (seed == null) {
+    if (!mounted) {
+      if (result.isDone) onSavedAfterClose?.call();
+      return result.isDone;
+    }
+    if (seed == null || result.isIncomplete) {
       setState(() {
         _isCapturing = false;
-        _errorMessage = host?.failureMessage ??
+        _errorMessage = seed != null ? SeedCaptureResult.incompleteMessage : host?.failureMessage ??
             'Non salvato: connessione assente o errore di rete. Il testo è ancora qui.';
       });
       return false;
@@ -196,7 +217,7 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
         _isCapturing = false;
         _submittedRootSeed = seed;
         _submittedMentions = submission.mentions;
-        _failedMentions = result.failedMentions;
+        _captured = result;
       });
       widget.onStored?.call();
     } else {
@@ -224,8 +245,11 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
               key: ValueKey('chained_${_submittedRootSeed!.id}'),
               initialSeed: _submittedRootSeed!,
               initialMentions: _submittedMentions,
-              failedMentions: _failedMentions,
+              collections: widget.collections,
+              taskStore: widget.taskGateway,
+              captured: _captured,
               onOpenEntity: widget.onOpenEntity,
+              keepUnsent: widget.host?.keepUnsent ?? widget.keepUnsent,
               writerFor: widget.host?.writerFor,
               mentionStatus: widget.mentionStatus,
               composerInset: widget.composerInset,
@@ -380,10 +404,12 @@ class _SeedCaptureFlowState extends State<SeedCaptureFlow> {
       onOpenEntity: widget.onOpenEntity,
       onSubmit: _handleSubmit,
       initialDraft: widget.initialDraft,
-      onDraftChanged: widget.host?.draftChanged,
+      onDraftChanged: widget.host?.draftChanged ?? widget.onDraftChanged,
+      collections: widget.collections,
       mentionStatus: widget.mentionStatus,
       entityRepository: widget.entityRepository,
       relationRepository: widget.relationRepository,
+      taskStore: widget.taskGateway,
       userId: widget.targetUserId,
     );
   }

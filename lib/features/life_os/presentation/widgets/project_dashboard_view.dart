@@ -7,7 +7,8 @@ import 'package:solducci/features/life_os/presentation/controllers/entity_vitrin
 import 'package:solducci/features/life_os/presentation/widgets/entity_lists_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_connections_section.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_genealogy_hero.dart';
-import 'package:solducci/features/life_os/presentation/widgets/mention_text_field.dart';
+import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
+import 'package:solducci/features/life_os/presentation/widgets/symbol_input.dart';
 import 'package:solducci/features/life_os/presentation/widgets/living_block_card.dart';
 import 'package:solducci/theme/app_theme.dart';
 
@@ -32,9 +33,10 @@ class ProjectDashboardView extends StatefulWidget {
   final VoidCallback? onConnectionReturned;
   final VoidCallback onSwitchToFolders;
   final VoidCallback onSwitchToGraph;
-  final void Function(String text)? onAddThought;
-  final void Function(String blockId, String text)? onUpdateThought;
-  final MentionEntitySource? mentionSource;
+
+  /// Stores what is written here: a new thought or a change to one.
+  final Future<bool> Function(SeedSubmission submission)? onWrite;
+  final SymbolSource? symbolSource;
   final void Function(String blockId)? onDeleteThought;
   final void Function(EntityBlock block)? onDeleteBlock;
   final LifeEntity? Function(EntityBlock block)? linkedEntityResolver;
@@ -62,9 +64,8 @@ class ProjectDashboardView extends StatefulWidget {
     this.onConnectionReturned,
     required this.onSwitchToFolders,
     required this.onSwitchToGraph,
-    this.onAddThought,
-    this.onUpdateThought,
-    this.mentionSource,
+    this.onWrite,
+    this.symbolSource,
     this.onDeleteThought,
     this.onDeleteBlock,
     this.linkedEntityResolver,
@@ -80,7 +81,7 @@ class ProjectDashboardView extends StatefulWidget {
 
 class _ProjectDashboardViewState extends State<ProjectDashboardView> {
   ProjectHierarchyService? _hierarchyService;
-  final TextEditingController _thoughtController = TextEditingController();
+  late final SymbolInput _thought = SymbolInput.add(widget.symbolSource);
 
   ProjectScopeContext? _context;
 
@@ -95,7 +96,7 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
 
   @override
   void dispose() {
-    _thoughtController.dispose();
+    _thought.dispose();
     super.dispose();
   }
 
@@ -136,10 +137,8 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
   }
 
   void _submitThought() {
-    final text = _thoughtController.text.trim();
-    if (text.isEmpty) return;
-    widget.onAddThought?.call(text);
-    _thoughtController.clear();
+    final write = widget.onWrite;
+    if (write != null) _thought.send(write);
   }
 
   @override
@@ -313,8 +312,9 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
                   block: block,
                   linkedEntity: linked,
                   children: subChildren,
-                  onUpdate: (newText) => widget.onUpdateThought?.call(block.id, newText),
-                  mentionSource: widget.mentionSource,
+                  onSave: (submission) async => await widget.onWrite?.call(submission) ?? false,
+                  source: widget.symbolSource,
+                  ownerName: widget.rootProject.title,
                   onDelete: () {
                     if (widget.onDeleteBlock != null) {
                       widget.onDeleteBlock!(block);
@@ -329,10 +329,17 @@ class _ProjectDashboardViewState extends State<ProjectDashboardView> {
 
           const SizedBox(height: 8),
           Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Expanded(
-                child: TextField(
-                  controller: _thoughtController,
+                child: SymbolField(
+                  input: _thought,
+                  targetName: widget.rootProject.title,
+                  helpAbove: true,
+                  minLines: 1,
+                  maxLines: 4,
+                  keyboardType: TextInputType.text,
+                  textInputAction: TextInputAction.send,
                   style: const TextStyle(color: Colors.white, fontSize: 13),
                   onSubmitted: (_) => _submitThought(),
                   decoration: InputDecoration(

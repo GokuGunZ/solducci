@@ -19,7 +19,8 @@ class MainActivity: FlutterActivity() {
     private var initialFilePath: String? = null
     private var alarmChannel: AlarmChannel? = null
     private var calendarChannel: CalendarChannel? = null
-    private var initialEntityId: String? = null
+    /** An id, or a map with one of its items too. */
+    private var initialEntity: Any? = null
     private var initialCaptured: Map<String, String>? = null
     private var captureChannel: CaptureChannel? = null
 
@@ -52,13 +53,16 @@ class MainActivity: FlutterActivity() {
     private fun handleIntent(intent: Intent?, isInitial: Boolean) {
         if (intent?.action == ACTION_OPEN_ENTITY) {
             // This activity is exported: accept nothing but an id.
-            val entityId = intent.getStringExtra(EXTRA_ENTITY_ID)
-                ?.let { runCatching { UUID.fromString(it).toString() }.getOrNull() } ?: return
+            val entityId = uuid(intent.getStringExtra(EXTRA_ENTITY_ID)) ?: return
+            val itemKind = intent.getStringExtra(EXTRA_ITEM_KIND)?.takeIf { it in ITEM_KINDS }
+            val itemId = uuid(intent.getStringExtra(EXTRA_ITEM_ID))
+            val entity: Any = if (itemKind == null || itemId == null) entityId
+                else mapOf("id" to entityId, "item_kind" to itemKind, "item_id" to itemId)
             if (isInitial) {
-                initialEntityId = entityId
+                initialEntity = entity
             } else {
                 flutterEngine?.dartExecutor?.binaryMessenger?.let {
-                    MethodChannel(it, CHANNEL).invokeMethod("openEntity", entityId)
+                    MethodChannel(it, CHANNEL).invokeMethod("openEntity", entity)
                 }
             }
         }
@@ -143,8 +147,8 @@ class MainActivity: FlutterActivity() {
                 result.success(initialFilePath)
                 initialFilePath = null // consume it
             } else if (call.method == "getInitialEntity") {
-                result.success(initialEntityId)
-                initialEntityId = null
+                result.success(initialEntity)
+                initialEntity = null
             } else if (call.method == "getInitialCaptured") {
                 result.success(initialCaptured)
                 initialCaptured = null
@@ -177,6 +181,11 @@ class MainActivity: FlutterActivity() {
     companion object {
         private const val ACTION_OPEN_ENTITY = "com.gokugunz.solducci.OPEN_ENTITY"
         private const val EXTRA_ENTITY_ID = "entityId"
+        private const val EXTRA_ITEM_KIND = "itemKind"
+        private const val EXTRA_ITEM_ID = "itemId"
+
+        /** The lists of an entity that can be opened on one of their items. */
+        private val ITEM_KINDS = setOf("questions", "decisions", "tasks", "sources")
         private const val ACTION_OPEN_CAPTURED = "com.gokugunz.solducci.OPEN_CAPTURED"
         private const val EXTRA_KIND = "kind"
         private const val EXTRA_CAPTURED_ID = "capturedId"
@@ -184,11 +193,14 @@ class MainActivity: FlutterActivity() {
         /** What the capture can open: the kinds with a page of their own. */
         private val OPENABLE_KINDS = setOf("resource", "task", "note", "event", "expense")
 
+        private fun uuid(id: String?): String? =
+            id?.let { runCatching { UUID.fromString(it).toString() }.getOrNull() }
+
         private fun captured(kind: String?, id: String?): Map<String, String>? {
             if (kind == null || id == null || kind !in OPENABLE_KINDS) return null
             val valid = when (kind) {
                 "expense" -> id.toLongOrNull()?.takeIf { it > 0 }?.toString()
-                else -> runCatching { UUID.fromString(id).toString() }.getOrNull()
+                else -> uuid(id)
             }
             return if (valid == null) null else mapOf("kind" to kind, "id" to valid)
         }
@@ -203,14 +215,21 @@ class MainActivity: FlutterActivity() {
             }
         }
 
-        /** Opens the app, on the given entity if any. */
-        fun openIntent(context: Context, entityId: String? = null): Intent =
+        /** Opens the app, on the given entity if any, or on one of its items. */
+        fun openIntent(
+            context: Context,
+            entityId: String? = null,
+            itemKind: String? = null,
+            itemId: String? = null,
+        ): Intent =
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
                 .apply {
                     if (entityId != null) {
                         action = ACTION_OPEN_ENTITY
                         putExtra(EXTRA_ENTITY_ID, entityId)
+                        putExtra(EXTRA_ITEM_KIND, itemKind)
+                        putExtra(EXTRA_ITEM_ID, itemId)
                     }
                 }
     }

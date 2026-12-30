@@ -1,38 +1,20 @@
-import 'package:solducci/features/life_os/presentation/widgets/capture_symbol_bar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
-import 'package:solducci/features/life_os/presentation/widgets/entity_mention_picker.dart';
+import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
+import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
+import 'package:solducci/features/life_os/presentation/widgets/capture_symbol_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/keyboard_dock.dart';
-import 'package:solducci/features/life_os/presentation/widgets/life_os_symbol.dart';
-import 'package:solducci/features/life_os/presentation/widgets/mention_text_field.dart';
-import 'package:solducci/features/life_os/presentation/widgets/seed_relation_switcher_sheet.dart';
 import 'package:solducci/features/life_os/presentation/widgets/structured_capture_sheet.dart';
+import 'package:solducci/features/life_os/presentation/widgets/symbol_input.dart';
 import 'package:solducci/theme/app_theme.dart';
-import 'package:uuid/uuid.dart';
+
+export 'package:solducci/features/life_os/domain/services/seed_capture_service.dart' show SeedSubmission;
 
 /// Callback delivering the captured seed text and any associated @mentions.
 typedef SeedCaptureCallback = void Function(String text, List<SeedMention> mentions);
-
-/// One confirmed seed, as handed to [DynamicCaptureBar.onSubmit].
-class SeedSubmission {
-  /// Identity of the seed, the same for every attempt to store it.
-  final String seedId;
-  final String text;
-  final List<SeedMention> mentions;
-
-  /// True when an earlier attempt failed and may still have reached the server.
-  final bool isRetry;
-
-  const SeedSubmission({
-    required this.seedId,
-    required this.text,
-    required this.mentions,
-    required this.isRetry,
-  });
-}
 
 /// Stores a submission and tells whether the seed is safe. Must not throw.
 typedef SeedSubmitCallback = Future<bool> Function(SeedSubmission submission);
@@ -76,7 +58,11 @@ class DynamicCaptureBar extends StatefulWidget {
   /// Used by the structured capture; default to the app's own.
   final LifeEntityRepository? entityRepository;
   final EntityRelationRepository? relationRepository;
+  final CapturedTaskStore? taskStore;
   final String? userId;
+
+  /// What the capture goes in, when the text names nobody.
+  final String? parentName;
   final bool isCapturing;
   final String? errorMessage;
   final VoidCallback? onRetry;
@@ -97,8 +83,9 @@ class DynamicCaptureBar extends StatefulWidget {
   /// text will create.
   final bool showSyntaxHelp;
 
-  /// Collections whose schema is offered after `<Name`.
-  final List<LifeEntity> collections;
+  /// The collections `<Name` can stand for. Null while they are not known:
+  /// then nothing is said of a name, new or not.
+  final List<LifeEntity>? collections;
 
   const DynamicCaptureBar({
     super.key,
@@ -114,7 +101,9 @@ class DynamicCaptureBar extends StatefulWidget {
     this.mentionStatus,
     this.entityRepository,
     this.relationRepository,
+    this.taskStore,
     this.userId,
+    this.parentName,
     this.isCapturing = false,
     this.errorMessage,
     this.onRetry,
@@ -128,7 +117,7 @@ class DynamicCaptureBar extends StatefulWidget {
     this.minHeight = 0,
     this.suggestionsBelow = false,
     this.showSyntaxHelp = true,
-    this.collections = const [],
+    this.collections,
   });
 
   @override
@@ -141,28 +130,15 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
   bool _ownsController = false;
   bool _ownsFocusNode = false;
 
+  /// What is written and what it stands for, the same as in every other field.
+  late final SymbolInput _input;
+
   bool _isMultiline = false;
-  final List<SeedMention> _mentions = [];
 
   /// The one field of both layouts: moved, never rebuilt, so the keyboard stays.
   final _fieldKey = GlobalKey();
 
-  // Set from the first failed attempt until the seed is stored or discarded.
-  String? _unsavedSeedId;
-  bool _isSubmitting = false;
-
-  // The controller also notifies for cursor movements.
-  String _reportedText = '';
-
-  bool get _isBusy => widget.isCapturing || _isSubmitting;
-
-  // Mention picker overlay state
-  bool _showMentionPicker = false;
-  String _mentionQuery = '';
-  int _mentionStartIndex = -1;
-
-  /// `~` for `@~Name` (simple link), `!` for `@!Name` (blocker), else null.
-  String? _mentionModifier;
+  bool get _isBusy => widget.isCapturing || _input.isBusy;
 
   // Animation controller for the slide-in "Raccogli seme " label
   late final AnimationController _labelAnimController;
@@ -186,15 +162,16 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
       _ownsFocusNode = true;
     }
 
-    final initialDraft = widget.initialDraft;
-    if (initialDraft != null) {
-      _mentions.addAll(initialDraft.mentions);
-      _unsavedSeedId = initialDraft.seedId;
-    }
-    _reportedText = _controller.text;
-
+    _input = SymbolInput(
+      text: _controller,
+      focus: _focusNode,
+      onChanged: _reportDraft,
+      mentions: widget.initialDraft?.mentions,
+      unsavedId: widget.initialDraft?.seedId,
+    );
+    _giveNames();
+    _input.addListener(_handleInputChanged);
     _controller.addListener(_handleTextChanged);
-    _focusNode.addListener(_handleFocusChanged);
 
     _labelAnimController = AnimationController(
       vsync: this,
@@ -223,25 +200,34 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
   }
 
   @override
+  void didUpdateWidget(DynamicCaptureBar oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _giveNames();
+  }
+
+  void _giveNames() => _input.giveNames(
+        entities: widget.availableEntities,
+        collections: widget.collections,
+        status: widget.mentionStatus,
+        relations: widget.relationRepository,
+      );
+
+  @override
   void dispose() {
     _controller.removeListener(_handleTextChanged);
-    _focusNode.removeListener(_handleFocusChanged);
+    _input.dispose();
     _labelAnimController.dispose();
     if (_ownsController) _controller.dispose();
     if (_ownsFocusNode) _focusNode.dispose();
     super.dispose();
   }
 
-  void _handleFocusChanged() {
-    if (!_focusNode.hasFocus && _showMentionPicker) {
-      setState(() => _showMentionPicker = false);
-    }
+  void _handleInputChanged() {
+    if (mounted) setState(() {});
   }
 
   void _handleTextChanged() {
     final text = _controller.text;
-    _forgetDiscardedSeed();
-    if (text != _reportedText) _reportDraft();
 
     // 1. Line count calculation
     final newlineCount = '\n'.allMatches(text).length;
@@ -261,155 +247,35 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
       }
     }
 
-    // 2. Mention trigger (@) detection
-    final trigger = detectMentionTrigger(text, _controller.selection);
-    if (trigger != null) {
-      setState(() {
-        _showMentionPicker = true;
-        _mentionQuery = trigger.query;
-        _mentionStartIndex = trigger.start;
-        _mentionModifier = trigger.modifier;
-      });
-      return;
-    }
-
-    if (_showMentionPicker) {
-      setState(() => _showMentionPicker = false);
-    }
-  }
-
-  void _selectMention(LifeEntity entity) {
-    HapticFeedback.lightImpact();
-    final text = _controller.text;
-    final cursor = _controller.selection.baseOffset;
-
-    final modifier = _mentionModifier;
-    final before0 = text.substring(0, _mentionStartIndex);
-    final after0 = cursor <= text.length ? text.substring(cursor) : '';
-    if (modifier == '!') {
-      // `@!Name` is a blocker: kept as text, linked when the seed is stored.
-      final inserted = '$before0@!${entity.title.contains(' ') ? '"${entity.title}"' : entity.title} ';
-      setState(() => _showMentionPicker = false);
-      _controller.text = '$inserted$after0';
-      _controller.selection = TextSelection.collapsed(offset: inserted.length);
-      _reportDraft();
-      return;
-    }
-
-    // Determine if this mention is at the very start of the text
-    final isLeading = modifier == null &&
-        (_mentionStartIndex == 0 || text.substring(0, _mentionStartIndex).trim().isEmpty);
-
-    // Heuristic rule: Leading tag defaults to 'partOf', mid-text defaults to 'relatesTo'
-    final relationType = isLeading ? RelationType.partOf : RelationType.relatesTo;
-
-    final newMention = SeedMention(
-      entityId: entity.id,
-      entityTitle: entity.title,
-      role: entity.semanticRole,
-      relationType: relationType,
-      isLeadingTag: isLeading,
-    );
-
-    // Replace @query in text with clean title or remove if leading
-    String before = text.substring(0, _mentionStartIndex);
-    String after = cursor <= text.length ? text.substring(cursor) : '';
-
-    String updatedText;
-    if (isLeading) {
-      // Clean leading space if present
-      updatedText = after.trimLeft();
-    } else {
-      updatedText = '$before@${entity.title} $after';
-    }
-
-    setState(() {
-      _mentions.add(newMention);
-      _showMentionPicker = false;
-    });
-
-    _controller.text = updatedText;
-    _controller.selection = TextSelection.collapsed(offset: updatedText.length);
-    _reportDraft();
-  }
-
-  void _openMentionSwitcher(int index) async {
-    HapticFeedback.selectionClick();
-    final current = _mentions[index];
-    final result = await SeedRelationSwitcherSheet.show(context, mention: current);
-
-    if (!mounted || result == null) {
-      // Dismissed or dragged down: Keep existing tag intact!
-      return;
-    }
-    setState(() {
-      if (result.remove) {
-        _mentions.removeAt(index);
-      } else if (result.updatedMention != null) {
-        _mentions[index] = result.updatedMention!;
-      }
-    });
-    _forgetDiscardedSeed();
-    _reportDraft();
   }
 
   void _reportDraft() {
-    _reportedText = _controller.text;
     widget.onDraftChanged?.call(CaptureDraft(
       text: _controller.text,
-      mentions: List.of(_mentions),
+      mentions: List.of(_input.mentions),
       groupId: widget.groupId,
-      seedId: _unsavedSeedId,
+      seedId: _input.unsavedId,
     ));
   }
 
-  /// Emptying the bar means the next text is a different seed: it must not
-  /// overwrite the previous one.
-  void _forgetDiscardedSeed() {
-    if (!_isSubmitting && _controller.text.trim().isEmpty && _mentions.isEmpty) {
-      _unsavedSeedId = null;
-    }
-  }
-
   Future<void> _submit() async {
-    final text = _controller.text.trim();
-    if (text.isEmpty && _mentions.isEmpty) return;
-    if (_isBusy) return;
-
+    if (_isBusy || _input.isEmpty) return;
     HapticFeedback.mediumImpact();
-
-    final capturedText = text.isNotEmpty ? text : (_mentions.isNotEmpty ? 'Seme collegato a ${_mentions.map((m) => m.entityTitle).join(', ')}' : '');
-    final capturedMentions = List<SeedMention>.from(_mentions);
-
-    if (widget.onSubmit != null) {
-      final isRetry = _unsavedSeedId != null;
-      final seedId = _unsavedSeedId ??= const Uuid().v4();
-      setState(() => _isSubmitting = true);
-      _reportDraft();
-      var saved = false;
-      try {
-        saved = await widget.onSubmit!(SeedSubmission(
-          seedId: seedId,
-          text: capturedText,
-          mentions: capturedMentions,
-          isRetry: isRetry,
-        ));
-      } finally {
-        if (mounted) setState(() => _isSubmitting = false);
-      }
-      if (!mounted || !saved) return;
-    } else if (widget.onCaptureWithMentions != null) {
-      widget.onCaptureWithMentions!(capturedText, capturedMentions);
-    } else if (widget.onCapture != null) {
-      widget.onCapture!(capturedText);
-    }
-
-    _controller.clear();
-    setState(() {
-      _mentions.clear();
-      _isMultiline = false;
-      _showMentionPicker = false;
-    });
+    final onSubmit = widget.onSubmit;
+    final sent = await _input.send(
+      onSubmit ??
+          (submission) async {
+            if (widget.onCaptureWithMentions != null) {
+              widget.onCaptureWithMentions!(submission.text, submission.mentions);
+            } else {
+              widget.onCapture?.call(submission.text);
+            }
+            return true;
+          },
+      keepsIdentity: onSubmit != null,
+    );
+    if (!mounted || !sent) return;
+    setState(() => _isMultiline = false);
     _labelAnimController.reverse();
   }
 
@@ -444,6 +310,8 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
     final created = await StructuredCaptureSheet.show(
       context,
       initialTitle: text.isNotEmpty ? text : null,
+      initialMentions: _input.mentions,
+      taskStore: widget.taskStore,
       groupId: widget.groupId,
       userId: widget.userId,
       entityRepository: widget.entityRepository,
@@ -451,7 +319,7 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
     );
 
     if (created != null && mounted) {
-      _controller.clear();
+      _input.reset('');
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('Progetto "${created.title}" creato!'),
@@ -504,49 +372,14 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
             ),
           ),
 
-        // 2. Floating Entity Mention Picker (when @ is active)
-        if (_showMentionPicker)
-          EntityMentionPicker(
-            entities: widget.availableEntities,
-            query: _mentionQuery,
-            status: widget.mentionStatus,
-            onSelected: _selectMention,
-          ),
-
-        if (widget.showSyntaxHelp)
-          ListenableBuilder(
-            listenable: Listenable.merge([_controller, _focusNode]),
-            builder: (context, _) {
-              if (!_focusNode.hasFocus && _controller.text.trim().isEmpty) {
-                return const SizedBox.shrink();
-              }
-              final owner = _mentions
-                  .where((m) => m.relationType == RelationType.partOf)
-                  .firstOrNull
-                  ?.entityTitle;
-              return Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  CaptureFeedback(
-                    text: _controller.text,
-                    ownerName: owner,
-                    onEscape: _isBusy
-                        ? (_) {}
-                        : (offset) => _controller.value = CaptureSymbols.escape(_controller.value, offset),
-                    collections: widget.collections,
-                    onAddLines: _isBusy
-                        ? null
-                        : (lines) {
-                            _controller.value = CaptureSymbols.appendLines(_controller.value, lines);
-                            if (!_focusNode.hasFocus) _focusNode.requestFocus();
-                          },
-                  ),
-                ],
-              );
-            },
-          ),
-
+        // 2. Names to pick, and what the symbols will do
+        SymbolHelp(
+          input: _input,
+          isBusy: _isBusy,
+          showSyntax: widget.showSyntaxHelp,
+          below: widget.suggestionsBelow,
+          parentName: widget.parentName,
+        ),
     ];
     // 3. Dynamic Morphing Capture Container
     final field = AnimatedContainer(
@@ -571,7 +404,7 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
                 ),
             ],
           ),
-          child: _isMultiline || _mentions.isNotEmpty ? _buildMultiLineLayout() : _buildSingleLineLayout(),
+          child: _isMultiline || _input.mentions.isNotEmpty ? _buildMultiLineLayout() : _buildSingleLineLayout(),
         );
     final bar = Column(
       mainAxisSize: MainAxisSize.min,
@@ -624,21 +457,7 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
 
             // Tag Chips Tray
             Expanded(
-              child: SingleChildScrollView(
-                scrollDirection: Axis.horizontal,
-                physics: const BouncingScrollPhysics(),
-                // Room for the glow
-                padding: const EdgeInsets.all(5),
-                child: Row(
-                  children: [
-                    for (int i = 0; i < _mentions.length; i++)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 6),
-                        child: _buildMentionChip(_mentions[i], i),
-                      ),
-                  ],
-                ),
-              ),
+              child: MentionChips(input: _input, isBusy: _isBusy),
             ),
 
             // Slide-in Text Label: "Raccogli seme "
@@ -689,7 +508,7 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
       controller: _controller,
       focusNode: _focusNode,
       autofocus: widget.autofocus,
-      readOnly: _isSubmitting,
+      readOnly: _input.isBusy,
       maxLines: multiline ? null : 1,
       keyboardType: TextInputType.text,
       textInputAction: TextInputAction.send,
@@ -707,20 +526,6 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
         isDense: true,
         contentPadding: EdgeInsets.symmetric(vertical: multiline ? 4 : 8),
       ),
-    );
-  }
-
-  Widget _buildMentionChip(SeedMention mention, int index) {
-    final isChild = mention.relationType == RelationType.partOf;
-    return SymbolChip(
-      symbol: LifeOsSymbol.link,
-      text: mention.entityTitle,
-      leading: Icon(
-        isChild ? Icons.subdirectory_arrow_right_rounded : Icons.link_rounded,
-        color: LifeOsSymbol.link.color,
-        size: 13,
-      ),
-      onTap: _isBusy ? null : () => _openMentionSwitcher(index),
     );
   }
 

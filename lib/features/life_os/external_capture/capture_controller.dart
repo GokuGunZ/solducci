@@ -18,8 +18,10 @@ import 'package:solducci/features/life_os/domain/capture_kinds/task_choices.dart
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/domain/services/flow_tree.dart';
+import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
 import 'package:solducci/features/life_os/domain/services/seed_flow_writer.dart';
+import 'package:solducci/features/life_os/presentation/widgets/symbol_input.dart';
 import 'package:solducci/features/life_os/external_capture/capture_bridge.dart';
 import 'package:solducci/features/life_os/external_capture/capture_destinations.dart';
 import 'package:solducci/features/life_os/external_capture/capture_session.dart';
@@ -69,9 +71,13 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
 
   /// Creates what is not a seed. Without it only seeds can be captured.
   final EntityCaptureGateway? gateway;
+
+  /// Stores the `[ ]` lines of a seed as tasks. Without it they stay text.
+  final CapturedTaskStore? taskStore;
   late final SeedCaptureService _service = SeedCaptureService(
     entityRepository: entityRepository,
     relationRepository: relationRepository,
+    taskGateway: taskStore,
   );
 
   CapturePhase phase = CapturePhase.hidden;
@@ -90,6 +96,11 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
 
   List<LifeEntity> entities = const [];
   LoadStatus entitiesStatus = LoadStatus.loading;
+  List<LifeEntity> _collections = const [];
+
+  /// The collections of this destination, null while they are not known.
+  List<LifeEntity>? get collections =>
+      entitiesStatus == LoadStatus.ready ? _collections : null;
   List<CaptureDestination> destinations = const [];
 
   /// The focuses chosen for the week, from every destination.
@@ -99,6 +110,14 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
 
   final Map<String, SeedFlowWriter> _writers = {};
   Timer? _draftTimer;
+
+  /// The bar's own draft, empty, while [draft] is what is being written in the
+  /// flow.
+  CaptureDraft? _beforeFlow;
+
+  /// Something is written in the flow that has no place here: the bar holds
+  /// another text.
+  bool hasUnkept = false;
   int _capturing = 0;
   bool _resuming = false;
 
@@ -141,6 +160,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     required this.relationRepository,
     this.week,
     this.gateway,
+    this.taskStore,
     CaptureBridge bridge = const CaptureBridge(),
   })  : _session = session,
         _store = store,
@@ -232,6 +252,8 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     // Outside the app nothing reminds the user of a group chosen earlier.
     if (draft.isEmpty) draft = const CaptureDraft();
     _writers.removeWhere((_, w) => !w.hasPending && !w.hasFailures);
+    _beforeFlow = null;
+    hasUnkept = false;
     opened = null;
     receipt = null;
     entityFailure = null;
@@ -277,6 +299,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
             snapshot,
             entityRepository: entityRepository,
             relationRepository: relationRepository,
+            taskStore: taskStore,
             onPersist: _keeperOf(rootId),
           ));
         } catch (e) {
@@ -310,9 +333,9 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     await _bridge.openApp();
   }
 
-  Future<void> openEntity(LifeEntity entity) async {
+  Future<void> openEntity(LifeEntity entity, {MetaEntityItem? item}) async {
     await _flushDraft();
-    await _bridge.openEntity(entity.id);
+    await _bridge.openEntity(entity.id, item: item);
   }
 
   /// Changes destination. Links are dropped, with a notice: they belong to the old one.
@@ -364,15 +387,35 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
 
   /// Leaves on [entity] where the user stopped, the first thing shown when it
   /// is opened again. An empty [text] removes it.
-  Future<bool> saveResumeNote(LifeEntity entity, String text) async {
+  /// Stores the note written on [entity], and what its symbols say of it.
+  Future<bool> saveResumeNote(LifeEntity entity, SeedSubmission note) async {
+    final result = await _service.capture(
+      note.draftInto(entity, userId: userId),
+      isRetry: note.isRetry,
+    );
+    final updated = result.appendedTo;
+    if (updated != null) {
+      entities = [for (final e in entities) e.id == entity.id ? updated : e];
+      notifyListeners();
+      if (result.createdCollections.isNotEmpty) unawaited(_loadEntities());
+    }
+    return result.isDone && result.failedMentions.isEmpty;
+  }
+
+  /// The names a field of [entity] can use.
+  SymbolSource symbolsFor(LifeEntity entity) => SymbolSource.of(
+        entityRepository,
+        relationRepository,
+        groupId: entity.groupId,
+        except: entity.id,
+      );
+
+  Future<bool> removeResumeNote(LifeEntity entity) async {
     final LifeEntity updated;
     try {
       final current = await entityRepository.getEntityById(entity.id) ?? entity;
       updated = current.copyWith(
-        customMetadata: ResumeNote.writeInto(
-          current.customMetadata,
-          text.trim().isEmpty ? null : ResumeNote(text.trim(), DateTime.now(), userId),
-        ),
+        customMetadata: ResumeNote.writeInto(current.customMetadata, null),
       );
       await entityRepository.updateEntity(updated);
     } catch (_) {
@@ -422,8 +465,28 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
 
   @override
   void draftChanged(CaptureDraft changed) {
+    _beforeFlow = null;
     // The bar of the seeds knows nothing of what other kinds keep aside
     _keep(changed.copyWith(entity: draft.entity));
+  }
+
+  @override
+  bool keepUnsent(CaptureDraft unsent) {
+    final before = _beforeFlow ?? (draft.isEmpty ? draft : null);
+    if (before == null) {
+      hasUnkept = !unsent.isEmpty;
+      return !hasUnkept;
+    }
+    if (unsent.isEmpty) {
+      // Sent or deleted: at once, or the next opening would offer it again
+      if (_beforeFlow != null) draft = before;
+      _beforeFlow = null;
+      unawaited(_flushDraft());
+      return true;
+    }
+    _beforeFlow = before;
+    _keep(CaptureDraft(text: unsent.text, mentions: unsent.mentions, groupId: groupId));
+    return true;
   }
 
   void _keep(CaptureDraft changed) {
@@ -434,6 +497,10 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
 
   @override
   Future<SeedCaptureResult> capture(SeedDraft seed, {required bool isRetry}) async {
+    // Before asking anything of the network, which may not be there
+    if (seed.refusal(now: DateTime.now()) case final refusal?) {
+      return SeedCaptureResult.refused(refusal);
+    }
     final bar = barId;
     _capturing++;
     _updateBusy();
@@ -456,6 +523,21 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
       final result = await _service.capture(seed, isRetry: isRetry);
       final stored = result.seed;
       if (stored == null) return result;
+      if (seed.groupId == groupId && result.createdCollections.isNotEmpty) {
+        final known = {for (final c in _collections) c.id};
+        final added = result.createdCollections.where((c) => !known.contains(c.id));
+        entities = [...entities, ...added];
+        _collections = [..._collections, ...added];
+      }
+      if (result.isIncomplete) {
+        // The draft stays, on the device too: sent again it adds what is missing
+        unawaited(_bridge.seedsChanged());
+        if (draft.seedId == seed.seedId && bar != barId && phase == CapturePhase.ready) {
+          notice = SeedCaptureResult.incompleteMessage;
+          _restartBar(draft);
+        }
+        return result;
+      }
 
       if (result.failedMentions.isNotEmpty) {
         writerFor(stored).reportFailedLinks(result.failedMentions);
@@ -501,6 +583,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
         root: root,
         entityRepository: entityRepository,
         relationRepository: relationRepository,
+        taskStore: taskStore,
         onPersist: _keeperOf(root.id),
       ));
 
@@ -1250,6 +1333,8 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
 
   void _restartBar(CaptureDraft content) {
     draft = content;
+    _beforeFlow = null;
+    hasUnkept = false;
     opened = null;
     barId++;
     notifyListeners();
@@ -1275,6 +1360,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
           await entityRepository.getEntities(groupId: group, isPersonal: group == null);
       if (group != groupId || phase != CapturePhase.ready) return;
       entities = loaded.where((e) => e.isActive).toList();
+      _collections = loaded.where((e) => e.isCollection && !e.isArchived).toList();
       entitiesStatus = LoadStatus.ready;
     } catch (_) {
       if (group != groupId) return;

@@ -7,6 +7,7 @@ import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart
 import 'package:solducci/features/life_os/domain/capture_kinds/task_choices.dart';
 import 'package:solducci/features/life_os/domain/services/flow_tree.dart';
 import 'package:solducci/features/life_os/external_capture/capture_controller.dart';
+import 'package:solducci/features/life_os/presentation/widgets/open_captured_button.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/task_chips.dart';
 import 'package:solducci/features/life_os/presentation/widgets/flow_drag.dart';
 
@@ -180,10 +181,7 @@ class _TaskChainState extends State<TaskChain> with FlowDrag<TaskChain> {
               ),
             ),
             if (open != null)
-              TextButton(
-                onPressed: open,
-                child: const Text('Apri', style: TextStyle(color: Colors.white70)),
-              ),
+              OpenCapturedButton(onPressed: open),
             if (widget.onDone case final done?)
               TextButton.icon(
                 key: const Key('task_chain_done'),

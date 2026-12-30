@@ -3,8 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/features/life_os/data/capture_kinds/entity_capture_gateway.dart';
+import 'package:solducci/features/life_os/data/repositories/task_service_entity_tasks.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
+import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/external_capture/bubble_capture_view.dart';
 import 'package:solducci/features/life_os/external_capture/capture_app.dart';
 import 'package:solducci/features/life_os/external_capture/capture_bridge.dart';
@@ -14,6 +16,7 @@ import 'package:solducci/features/life_os/external_capture/capture_session.dart'
 import 'package:solducci/features/life_os/external_capture/capture_store.dart';
 import 'package:solducci/features/life_os/external_capture/capture_week.dart';
 import 'package:solducci/features/life_os/external_capture/external_seed_changes.dart';
+import 'package:solducci/service/task_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Pages without the bar: before signing in there is nobody to capture for.
@@ -26,7 +29,7 @@ class AppCaptureBridge extends CaptureBridge {
   VoidCallback? onClose;
 
   /// The capture view asked to show an entity in the app.
-  ValueChanged<String>? onOpenEntity;
+  void Function(String entityId, {MetaEntityItem? item})? onOpenEntity;
 
   /// The capture view asked to show a list in the app.
   void Function(CaptureKind kind, String listId)? onOpenList;
@@ -40,7 +43,8 @@ class AppCaptureBridge extends CaptureBridge {
   Future<void> close() async => onClose?.call();
 
   @override
-  Future<void> openEntity(String entityId) async => onOpenEntity?.call(entityId);
+  Future<void> openEntity(String entityId, {MetaEntityItem? item}) async =>
+      onOpenEntity?.call(entityId, item: item);
 
   @override
   bool get canOpenList => onOpenList != null;
@@ -92,6 +96,7 @@ class FixedInfinity {
       relationRepository: getIt<EntityRelationRepository>(),
       week: SupabaseCaptureWeek(client),
       gateway: EntityCaptureGateway(client),
+      taskStore: TaskServiceEntityTasks(taskService: getIt<TaskService>()),
       bridge: bridge,
     );
   }
@@ -120,6 +125,9 @@ class FixedInfinityFrame extends StatefulWidget {
   /// Shows an entity in the app.
   final ValueChanged<String> openEntity;
 
+  /// Shows one of its questions, tasks...; by default, the entity.
+  final void Function(String entityId, MetaEntityItem item)? openItem;
+
   /// Shows in the app the list something was put in.
   final void Function(CaptureKind kind, String listId)? openList;
 
@@ -132,6 +140,7 @@ class FixedInfinityFrame extends StatefulWidget {
     required this.controller,
     required this.bridge,
     required this.openEntity,
+    this.openItem,
     this.openList,
   });
 
@@ -234,9 +243,14 @@ class _FixedInfinityFrameState extends State<FixedInfinityFrame> {
     unawaited(widget.controller().closed());
   }
 
-  void _openEntity(String entityId) {
+  void _openEntity(String entityId, {MetaEntityItem? item}) {
     _closed();
-    widget.openEntity(entityId);
+    final openItem = widget.openItem;
+    if (item != null && openItem != null) {
+      openItem(entityId, item);
+    } else {
+      widget.openEntity(entityId);
+    }
   }
 
   void Function(CaptureKind, String)? get _openList {

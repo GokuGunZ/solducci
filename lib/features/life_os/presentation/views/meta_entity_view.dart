@@ -2,11 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_symbol.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_reader.dart';
 import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_cubit.dart';
 import 'package:solducci/features/life_os/presentation/controllers/entity_vitrine_state.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
 import 'package:solducci/features/life_os/presentation/widgets/meta_entity_access_row.dart';
+import 'package:solducci/features/life_os/presentation/widgets/meta_item.dart';
+import 'package:solducci/features/life_os/presentation/widgets/symbol_dialog.dart';
+import 'package:solducci/features/life_os/presentation/widgets/symbol_input.dart';
 
 enum _QuestionFilter { open, answered, all }
 
@@ -37,7 +41,16 @@ class MetaEntityView extends StatefulWidget {
 }
 
 class _MetaEntityViewState extends State<MetaEntityView> {
-  final _input = TextEditingController();
+  /// A line without a symbol is what the page is about.
+  late final SymbolInput _input = SymbolInput.add(
+    context.read<EntityVitrineCubit>().symbolSource,
+    lineKind: switch (widget.kind) {
+      MetaEntityKind.questions => CaptureLineKind.question,
+      MetaEntityKind.decisions => CaptureLineKind.decision,
+      MetaEntityKind.tasks => CaptureLineKind.task,
+      MetaEntityKind.sources => CaptureLineKind.source,
+    },
+  );
   _QuestionFilter _filter = _QuestionFilter.open;
   bool _subtree = false;
   List<LifeEntity>? _subtreeEntities;
@@ -47,8 +60,6 @@ class _MetaEntityViewState extends State<MetaEntityView> {
 
   final _highlightKey = GlobalKey();
   bool _highlightShown = false;
-
-  static const _answerColor = Color(0xFF10B981);
 
   MetaEntityKind get kind => widget.kind;
   Color get color => MetaEntityStyle.color(kind);
@@ -137,14 +148,7 @@ class _MetaEntityViewState extends State<MetaEntityView> {
   }
 
   Future<void> _submit() async {
-    final text = _input.text.trim();
-    if (text.isEmpty) return;
-    final cubit = context.read<EntityVitrineCubit>();
-    final ok = kind == MetaEntityKind.tasks
-        ? await cubit.addTask(text)
-        : await cubit.addTypedBlock(kind.blockKind!, text);
-    if (ok) {
-      _input.clear();
+    if (await _input.send(context.read<EntityVitrineCubit>().write) && mounted) {
       _subtreeEntities = null;
       if (_subtree) _toggleSubtree(true);
     }
@@ -293,41 +297,7 @@ class _MetaEntityViewState extends State<MetaEntityView> {
               padding: const EdgeInsets.only(bottom: 8),
               child: _ownerChip(item.owner),
             ),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              SymbolBadge(MetaEntityStyle.symbol(kind)),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Text(
-                  block.content,
-                  style: TextStyle(
-                    color: answered ? Colors.white60 : Colors.white,
-                    fontSize: 14,
-                  ),
-                ),
-              ),
-              if (isOwn) _menu(context, cubit, block),
-            ],
-          ),
-          if (block.answer != null)
-            Padding(
-              key: Key('meta_answer_${block.id}'),
-              padding: const EdgeInsets.only(left: 18, top: 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const Icon(Icons.subdirectory_arrow_right_rounded, size: 18, color: _answerColor),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      block.answer!,
-                      style: const TextStyle(color: Colors.white, fontSize: 13.5),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          MetaBlockBody(block, trailing: isOwn ? _menu(context, cubit, block) : null),
           if (block.linkedEntityId != null)
             const Padding(
               padding: EdgeInsets.only(left: 18, top: 6),
@@ -383,36 +353,24 @@ class _MetaEntityViewState extends State<MetaEntityView> {
     );
   }
 
-  Future<void> _answer(BuildContext context, EntityVitrineCubit cubit, EntityBlock block) async {
-    final controller = TextEditingController(text: block.answer ?? '');
-    final answer = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: const Color(0xFF18181B),
-        title: Text(block.content, style: const TextStyle(color: Colors.white, fontSize: 15)),
-        content: TextField(
-          key: const Key('answer_field'),
-          controller: controller,
-          autofocus: true,
-          maxLines: null,
-          style: const TextStyle(color: Colors.white),
-          decoration: const InputDecoration(
-            hintText: 'Risposta (vuota = riapre la domanda)',
-            hintStyle: TextStyle(color: Colors.white38),
+  Future<void> _answer(BuildContext context, EntityVitrineCubit cubit, EntityBlock block) =>
+      showDialog<void>(
+        context: context,
+        builder: (_) => SymbolDialog(
+          title: block.content,
+          input: () => SymbolInput.edit(
+            cubit.symbolSource,
+            CaptureField.answer,
+            block.answer ?? '',
+            blockId: block.id,
           ),
+          store: cubit.write,
+          targetName: cubit.state.entity?.title ?? '',
+          hint: 'Risposta (vuota = riapre la domanda)',
+          fieldKey: const Key('answer_field'),
+          saveKey: const Key('answer_save'),
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Annulla')),
-          TextButton(
-            key: const Key('answer_save'),
-            onPressed: () => Navigator.pop(ctx, controller.text),
-            child: const Text('Salva'),
-          ),
-        ],
-      ),
-    );
-    if (answer != null) await cubit.answerQuestion(block.id, answer);
-  }
+      );
 
   Widget _buildTasks(BuildContext context, EntityVitrineState state, LifeEntity entity) {
     final cubit = context.read<EntityVitrineCubit>();
@@ -462,7 +420,7 @@ class _MetaEntityViewState extends State<MetaEntityView> {
     final highlighted = _isHighlighted(task.id);
     return Padding(
       key: highlighted ? _highlightKey : null,
-      padding: EdgeInsets.only(left: 24.0 * depth.clamp(0, 5)),
+      padding: EdgeInsets.only(left: MetaTaskText.indentOf(depth)),
       child: CheckboxListTile(
         key: Key('task_${task.id}'),
         value: task.isDone,
@@ -472,13 +430,7 @@ class _MetaEntityViewState extends State<MetaEntityView> {
           borderRadius: BorderRadius.circular(12),
           side: highlighted ? BorderSide(color: color, width: 2) : BorderSide.none,
         ),
-        title: Text(
-          task.title,
-          style: TextStyle(
-            color: task.isDone ? Colors.white38 : Colors.white,
-            decoration: task.isDone ? TextDecoration.lineThrough : null,
-          ),
-        ),
+        title: MetaTaskText(task),
         subtitle: isOwn
             ? null
             : Padding(
@@ -498,13 +450,20 @@ class _MetaEntityViewState extends State<MetaEntityView> {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(16, 4, 8, 12),
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
           children: [
             SymbolBadge(MetaEntityStyle.symbol(kind)),
             const SizedBox(width: 8),
             Expanded(
-              child: TextField(
-                key: const Key('meta_composer'),
-                controller: _input,
+              child: SymbolField(
+                fieldKey: const Key('meta_composer'),
+                input: _input,
+                targetName: context.read<EntityVitrineCubit>().state.entity?.title ?? '',
+                helpAbove: true,
+                minLines: 1,
+                maxLines: 4,
+                keyboardType: TextInputType.text,
+                textInputAction: TextInputAction.send,
                 style: const TextStyle(color: Colors.white),
                 decoration: InputDecoration(
                   hintText: 'Nuova ${MetaEntityStyle.singular(kind)}',

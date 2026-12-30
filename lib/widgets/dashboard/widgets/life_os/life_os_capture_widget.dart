@@ -1,14 +1,16 @@
 import 'package:solducci/features/life_os/data/repositories/task_service_entity_tasks.dart';
-import 'package:solducci/service/task_service.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:solducci/core/di/service_locator.dart';
 import 'package:solducci/theme/app_theme.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_choices.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_preview.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/repositories/repositories.dart';
 import 'package:solducci/features/life_os/external_capture/external_seed_changes.dart';
 import 'package:solducci/features/life_os/presentation/widgets/chained_capture_overlay.dart';
+import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
 import 'package:solducci/features/life_os/presentation/widgets/seed_capture_flow.dart';
 import 'package:solducci/features/life_os/presentation/widgets/structured_capture_sheet.dart';
@@ -26,7 +28,7 @@ import 'package:uuid/uuid.dart';
 /// - 2x2 (H2 ~124px): Dominant spacious composer with ambient ∞ signature.
 ///
 /// Seamless Expansion:
-/// When text grows beyond 1 line or the user types '@' to link a parent/mention,
+/// When text grows beyond 1 line or the user types a symbol,
 /// smoothly morphs into [SeedCaptureFlow], a full-screen translucent overlay
 /// (preserving the ∞ icon seamlessly), which upon submit transitions directly into
 /// [ChainedCaptureOverlay].
@@ -49,10 +51,21 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
 
   // Set from the first failed quick save until the seed is stored or discarded.
   String? _unsavedSeedId;
+
+  /// What the text handed back by the full bar goes in. Shown there only, so
+  /// it is sent from there.
+  List<SeedMention> _links = const [];
+  String? _linksGroupId;
   bool _isExpandedOverlayOpen = false;
   String? _statusBanner;
+
+  /// The text [_statusBanner] says something is missing in.
+  String? _refusedText;
   Timer? _bannerTimer;
   List<LifeEntity> _cachedEntities = const [];
+
+  /// Null until they have been read.
+  List<LifeEntity>? _collections;
 
   @override
   void initState() {
@@ -85,16 +98,31 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
         isPersonal: targetGroupId == null,
       );
       if (mounted) {
-        _cachedEntities = fetched.where((e) => e.isActive).toList();
+        _keepEntities(fetched);
       }
     } catch (_) {}
   }
 
+  void _keepEntities(List<LifeEntity> all) {
+    _cachedEntities = all.where((e) => e.isActive).toList();
+    _collections = all.where((e) => e.isCollection && !e.isArchived).toList();
+  }
+
+  EntityTaskGateway? get _tasks => TaskServiceEntityTasks.registered;
+
   void _onTextChanged() {
     if (_isExpandedOverlayOpen || _isSaving) return;
     final text = _textController.text;
+    // What was missing may be there now
+    if (_refusedText != null && _refusedText != text) {
+      setState(() {
+        _refusedText = null;
+        _statusBanner = null;
+      });
+    }
     if (text.isEmpty) {
       _unsavedSeedId = null;
+      if (_links.isNotEmpty) setState(() => _links = const []);
       return;
     }
 
@@ -105,24 +133,16 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
     final hasNewline = text.contains('\n');
     final exceedsSingleLine = text.length > wrapThreshold;
 
-    // Detect '@' mention trigger at start or after whitespace
-    bool hasAtTrigger = false;
+    // Something to choose from a list, which is in the full bar
     final selection = _textController.selection;
-    final cursor = selection.isValid ? selection.baseOffset : text.length;
-    if (cursor > 0 && cursor <= text.length) {
-      final before = text.substring(0, cursor);
-      final lastAt = before.lastIndexOf('@');
-      if (lastAt >= 0) {
-        final isStart =
-            lastAt == 0 || before[lastAt - 1] == ' ' || before[lastAt - 1] == '\n';
-        final query = before.substring(lastAt + 1);
-        if (isStart && !query.contains(' ') && !query.contains('\n')) {
-          hasAtTrigger = true;
-        }
-      }
-    }
+    final trigger =
+        ChoiceTrigger.at(text, selection.isValid ? selection.baseOffset : text.length);
+    final hasTrigger = trigger != null &&
+        (trigger.symbol == '@' || trigger.isRead(text, ChoiceTrigger.readCapture));
 
-    if (hasNewline || exceedsSingleLine || hasAtTrigger) {
+    // A symbol: there are its chips and what it will do
+    final hasSymbol = CapturePreview.marks(text).isNotEmpty;
+    if (_links.isNotEmpty || hasNewline || exceedsSingleLine || hasTrigger || hasSymbol) {
       _openSeamlessCaptureOverlay();
     }
   }
@@ -147,7 +167,10 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
       targetUserId = Supabase.instance.client.auth.currentUser?.id;
     } catch (_) {}
 
-    if (currentContext?.isView == true) {
+    // Already on its way somewhere: there is nothing to ask
+    if (currentContext?.isView == true && _links.isNotEmpty) {
+      targetGroupId = _linksGroupId;
+    } else if (currentContext?.isView == true) {
       if (!mounted) {
         _isExpandedOverlayOpen = false;
         return;
@@ -180,7 +203,7 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
           groupId: targetGroupId,
           isPersonal: targetGroupId == null,
         );
-        _cachedEntities = fetched.where((e) => e.isActive).toList();
+        _keepEntities(fetched);
       } catch (_) {}
     }
 
@@ -188,6 +211,16 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
       _isExpandedOverlayOpen = false;
       return;
     }
+
+    // The links belong to the context they were made in
+    var draft = CaptureDraft(
+      text: initialText,
+      mentions: _linksGroupId == targetGroupId ? _links : const [],
+      groupId: targetGroupId,
+      // An earlier attempt may have stored part of it
+      seedId: _unsavedSeedId,
+    );
+    var unsent = const CaptureDraft();
 
     _focusNode.unfocus();
     String? textHandedBack;
@@ -206,27 +239,36 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
               type: MaterialType.transparency,
               child: SeedCaptureFlow(
                 initialText: initialText,
+                initialDraft: draft,
+                onDraftChanged: (changed) {
+                  draft = changed;
+                  _unsavedSeedId = changed.seedId;
+                },
+                keepUnsent: (changed) {
+                  unsent = changed;
+                  return true;
+                },
+                // Those read are of the current context, not of a group picked now
+                collections: currentContext?.isView == true && targetGroupId != null
+                    ? null
+                    : _collections,
                 anchorTop: anchorTop,
                 availableEntities: _cachedEntities,
                 entityRepository: entityRepo,
                 relationRepository: relationRepo,
-                taskGateway: getIt.isRegistered<TaskService>()
-                    ? TaskServiceEntityTasks(taskService: getIt<TaskService>())
-                    : null,
+                taskGateway: _tasks,
                 targetUserId: targetUserId,
                 targetGroupId: targetGroupId,
                 onTextSyncedBack: (remainingText) {
                   textHandedBack = remainingText;
-                  if (mounted) {
-                    _textController.value = TextEditingValue(
-                      text: remainingText,
-                      selection: TextSelection.collapsed(offset: remainingText.length),
-                    );
-                  }
+                  if (mounted) _takeBack(draft.withText(remainingText));
                 },
                 onSavedAfterClose: () {
                   if (!mounted) return;
-                  if (_textController.text == textHandedBack) _textController.clear();
+                  if (_textController.text == textHandedBack) {
+                    _unsavedSeedId = null;
+                    _takeBack(const CaptureDraft());
+                  }
                   _showSavedBanner();
                 },
                 onClose: (submitted) {
@@ -241,11 +283,28 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
       ),
     );
 
+    if (didSubmit == true && mounted) _takeBack(unsent);
     _isExpandedOverlayOpen = false;
     if (didSubmit == true && mounted) {
-      _textController.clear();
+      // It may have created collections
+      unawaited(_prefetchAvailableEntities());
       _showSavedBanner();
     }
+  }
+
+  /// The text of the full bar or of the flow, without opening either again.
+  void _takeBack(CaptureDraft draft) {
+    final wasOpen = _isExpandedOverlayOpen;
+    _isExpandedOverlayOpen = true;
+    _textController.value = TextEditingValue(
+      text: draft.text,
+      selection: TextSelection.collapsed(offset: draft.text.length),
+    );
+    _isExpandedOverlayOpen = wasOpen;
+    setState(() {
+      _links = draft.mentions;
+      _linksGroupId = draft.groupId;
+    });
   }
 
   void _showSavedBanner() {
@@ -261,7 +320,9 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
 
   Future<void> _submitCapture() async {
     final text = _textController.text.trim();
-    if (text.isEmpty || _isSaving) return;
+    if (_isSaving) return;
+    if (_links.isNotEmpty) return _openSeamlessCaptureOverlay();
+    if (text.isEmpty) return;
 
     HapticFeedback.lightImpact();
     setState(() {
@@ -298,7 +359,13 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
 
       final isRetry = _unsavedSeedId != null;
       final seedId = _unsavedSeedId ??= _uuid.v4();
-      final result = await SeedCaptureService(entityRepository: repository).capture(
+      final result = await SeedCaptureService(
+        entityRepository: repository,
+        relationRepository: getIt.isRegistered<EntityRelationRepository>()
+            ? getIt<EntityRelationRepository>()
+            : null,
+        taskGateway: _tasks,
+      ).capture(
         SeedDraft(
           seedId: seedId,
           userId: targetUserId,
@@ -307,12 +374,23 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
         ),
         isRetry: isRetry,
       );
-      final createdSeed = result.seed;
-      if (createdSeed == null) {
+      if (result.refusal case final refusal?) {
+        if (!isRetry) _unsavedSeedId = null;
         if (mounted) {
           setState(() {
             _isSaving = false;
-            _statusBanner = 'Errore';
+            _refusedText = _textController.text;
+            _statusBanner = refusal.short;
+          });
+        }
+        return;
+      }
+      final createdSeed = result.seed;
+      if (createdSeed == null || result.isIncomplete) {
+        if (mounted) {
+          setState(() {
+            _isSaving = false;
+            _statusBanner = createdSeed == null ? 'Errore' : 'Salvato in parte: riprova';
           });
         }
         return;
@@ -326,8 +404,8 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
             groupId: targetGroupId,
             isPersonal: targetGroupId == null,
           );
-          availableEntities = fetched.where((e) => e.isActive).toList();
-          _cachedEntities = availableEntities;
+          _keepEntities(fetched);
+          availableEntities = _cachedEntities;
         } catch (_) {}
       }
 
@@ -348,13 +426,24 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
 
         // Open the exact same ChainedCaptureOverlay experience as LifeOS Center
         if (getIt.isRegistered<EntityRelationRepository>()) {
+          var unsent = const CaptureDraft();
           await ChainedCaptureOverlay.showModal(
             context,
+            keepUnsent: (changed) {
+              unsent = changed;
+              return true;
+            },
             initialSeed: createdSeed,
+            captured: result,
             availableEntities: availableEntities,
+            collections: currentContext?.isView == true && targetGroupId != null
+                ? null
+                : _collections,
+            taskStore: _tasks,
             entityRepository: repository,
             relationRepository: getIt<EntityRelationRepository>(),
           );
+          if (mounted && !unsent.isEmpty) _takeBack(unsent);
         }
       }
     } catch (e) {
@@ -375,7 +464,9 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
       currentContext = DashboardContextScope.of(context);
     } catch (_) {}
     String? targetGroupId = currentContext?.groupId;
-    if (currentContext?.isView == true) {
+    if (currentContext?.isView == true && _links.isNotEmpty) {
+      targetGroupId = _linksGroupId;
+    } else if (currentContext?.isView == true) {
       final choice = await ViewGroupPickerSheet.show(
         context,
         title: 'Life OS',
@@ -388,10 +479,11 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
     final created = await StructuredCaptureSheet.show(
       context,
       initialTitle: text.isNotEmpty ? text : null,
+      initialMentions: _linksGroupId == targetGroupId ? _links : const [],
       groupId: targetGroupId,
     );
     if (created != null && mounted) {
-      _textController.clear();
+      _takeBack(const CaptureDraft());
       setState(() {
         _statusBanner = '✓ Progetto creato';
       });
@@ -435,6 +527,10 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
             color: Color(0xFF8B5CF6),
           ),
           const SizedBox(width: 10),
+          if (_links.isNotEmpty) ...[
+            _buildDestination(is4x1 ? 120 : 64),
+            const SizedBox(width: 8),
+          ],
 
           // Direct input line
           Expanded(
@@ -499,6 +595,26 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
               ),
             ),
         ],
+      ),
+    );
+  }
+
+  /// Where the text left in the flow was going.
+  Widget _buildDestination(double maxWidth) {
+    final to = SeedMention.ownerAmong(_links) ?? _links.first;
+    return ConstrainedBox(
+      key: const Key('capture_destination'),
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: Text(
+        '@${to.entityTitle}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        semanticsLabel: 'Va in ${to.entityTitle}',
+        style: const TextStyle(
+          color: Color(0xFFA5B4FC),
+          fontSize: 11.5,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }
@@ -580,6 +696,10 @@ class _LifeOsCaptureWidgetState extends State<LifeOsCaptureWidget> {
           Row(
             mainAxisAlignment: MainAxisAlignment.end,
             children: [
+              if (_links.isNotEmpty) ...[
+                Flexible(child: _buildDestination(160)),
+                const SizedBox(width: 8),
+              ],
               GestureDetector(
                 onTap: _submitCapture,
                 onLongPress: _handleStructuredCapture,

@@ -28,8 +28,22 @@ class LifeOsGuide extends StatelessWidget {
 
   const LifeOsGuide({super.key, this.now});
 
+  static bool _isOpen = false;
+
+  /// While it is read, the field below has no focus but is still being written.
+  static bool get isOpen => _isOpen;
+
   /// Over the page of [context]; completes when it is closed.
-  static Future<void> show(BuildContext context) => showModalBottomSheet<void>(
+  static Future<void> show(BuildContext context) async {
+    _isOpen = true;
+    try {
+      await _show(context);
+    } finally {
+      _isOpen = false;
+    }
+  }
+
+  static Future<void> _show(BuildContext context) => showModalBottomSheet<void>(
         context: context,
         useRootNavigator: true,
         useSafeArea: true,
@@ -124,11 +138,17 @@ class LifeOsGuide extends StatelessWidget {
           const _Heading('Buono a sapersi', null),
           const _Note(Icons.search_rounded, 'Nella ricerca, i simboli della barra filtrano i risultati.'),
           const _Note(Icons.link_off_rounded,
-              'Dopo @ e < serve il nome di qualcosa che esiste già. Un nome sconosciuto non crea nulla.'),
+              'Dopo @ serve il nome di qualcosa che esiste già. Un nome sconosciuto non crea nulla.'),
+          const _Note(Icons.create_new_folder_outlined,
+              'Una collezione nuova nasce quando salvi, dentro l\'entità scritta con @ se c\'è. Togli la chip "Nuova" per non crearla. Se il nome esiste in più posti, scegli quale prima di salvare.'),
           const _Note(Icons.check_box_outlined,
-              'I task diventano veri task dal Centro LifeOS. Dalla bolla e dalla barra in basso, per ora, restano testo nel seme.'),
+              'I task diventano veri task, collegati al seme, anche dalla bolla e dalla barra in basso.'),
+          const _Note(Icons.wifi_off_rounded,
+              'Se la rete manca a metà, il testo resta nella barra. Riprova: si aggiunge solo quello che manca.'),
           const _Note(Icons.all_inclusive_rounded,
-              'I simboli valgono nella prima cattura. Nei pensieri aggiunti dopo, nel flusso, per ora restano testo, tranne i collegamenti scelti con @.'),
+              'I simboli valgono in tutti i campi in cui scrivi. Dentro un\'entità già aperta, quello che scrivi va su di lei.'),
+          const _Note(Icons.edit_outlined,
+              'Quando modifichi un testo, contano solo i simboli che scrivi in quel momento. Quelli che c\'erano già restano testo. In un blocco, ? = o " all\'inizio ne cambiano il tipo e [ ] lo trasforma in un task.'),
         ],
       ),
     );

@@ -5,6 +5,10 @@ import 'package:solducci/features/life_os/domain/services/collection_schema.dart
 import 'package:solducci/features/life_os/domain/services/collection_service.dart';
 import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
 import 'package:solducci/features/life_os/domain/services/project_hierarchy_service.dart';
+import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_plan.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_refusal.dart';
+import 'package:solducci/features/life_os/presentation/widgets/symbol_input.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'package:uuid/uuid.dart';
 import 'entity_vitrine_state.dart';
@@ -322,6 +326,64 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
       ));
       return false;
     }
+  }
+
+  /// The names a field of this entity can use, in its own context.
+  SymbolSource get symbolSource => SymbolSource(
+        relations: _relationRepository,
+        load: () => SymbolSource.of(
+          _entityRepository,
+          _relationRepository,
+          groupId: state.entity?.groupId,
+          except: entityId,
+        ).load(),
+      );
+
+  SeedCaptureService get _capture => SeedCaptureService(
+        entityRepository: _entityRepository,
+        relationRepository: _relationRepository,
+        taskGateway: _taskGateway,
+      );
+
+  /// Stores what was written in a field of this entity: an addition, or a change
+  /// to one of its texts. The one way in for both. When false, the same
+  /// [submission] can be sent again: only what is missing is added.
+  Future<bool> write(SeedSubmission submission) async {
+    final current = state.entity;
+    if (current == null) return false;
+    if ((submission.change?.written.isUnchanged ?? false) && submission.mentions.isEmpty) {
+      return true;
+    }
+    if (!isClosed) emit(state.copyWith(isSaving: true, errorMessage: () => null));
+    final draft = submission.draftInto(current, userId: _currentUserId);
+    final result = await _capture.capture(draft, isRetry: submission.isRetry);
+    if (isClosed) return result.isDone && result.failedMentions.isEmpty;
+
+    final saved = result.appendedTo;
+    if (saved == null) {
+      emit(state.copyWith(
+        isSaving: false,
+        errorMessage: () => 'Impossibile salvare: verifica la connessione. Il testo è ancora qui.',
+      ));
+      return false;
+    }
+    emit(state.copyWith(entity: saved));
+    final onlyBlocks = submission.mentions.isEmpty &&
+        draft.plans(now: DateTime.now()).every((p) =>
+            p.reading.links.isEmpty &&
+            p.reading.collections.isEmpty &&
+            p.items.every((i) => i is PlannedBlock));
+    if (!onlyBlocks) await load();
+    if (isClosed) return true;
+    final done = result.isDone && result.failedMentions.isEmpty;
+    emit(state.copyWith(
+      isSaving: false,
+      errorMessage: () => done ? null : SeedCaptureResult.incompleteMessage,
+      successMessage: () => !done || result.unresolvedNames.isEmpty
+          ? null
+          : 'Non collegato: ${result.unresolvedNames.join(', ')}. Il nome non è di una sola entità.',
+    ));
+    return done;
   }
 
   /// Appends a new living content block to the entity (INT-D015)
@@ -1096,37 +1158,68 @@ class EntityVitrineCubit extends Cubit<EntityVitrineState> {
     }
   }
 
-  /// Creates a new [LifeEntity] with [title] and [role] and connects it to this
-  /// entity with [relationType] and [metadata].
+  /// Creates an entity from [submission] (or from a plain [title]), a [role]
+  /// unless the text says another, and connects it to this one with
+  /// [relationType] and [metadata]. Safe to repeat with the same submission.
   Future<bool> createAndConnectEntity({
     required String title,
     required SemanticRole role,
+    SeedSubmission? submission,
     RelationType relationType = RelationType.relatesTo,
     Map<String, dynamic> metadata = const {},
   }) async {
     final trimmed = title.trim();
-    if (trimmed.isEmpty) return false;
+    if (trimmed.isEmpty) {
+      if (submission != null) throw const CaptureRefused(CaptureRefusal.noTitle);
+      return false;
+    }
     final userId = _currentUserId ?? '';
-    final now = DateTime.now();
+    final isChild = relationType == RelationType.partOf;
 
     emit(state.copyWith(isSaving: true, errorMessage: () => null));
     try {
-      final created = await _entityRepository.createEntity(
-        LifeEntity(
-          id: _uuid.v4(),
+      final result = await _capture.capture(
+        SeedDraft(
+          seedId: submission?.seedId ?? _uuid.v4(),
           userId: userId,
           groupId: state.entity?.groupId,
           title: trimmed,
-          semanticRole: role,
-          createdAt: now,
-          updatedAt: now,
+          mentions: submission?.mentions ?? const [],
+          role: role,
+          parentId: isChild ? entityId : null,
+          parentMetadata: isChild ? metadata : const {},
         ),
+        isRetry: submission?.isRetry ?? false,
       );
-      return await addConnection(
-        created,
-        relationType: relationType,
-        metadata: metadata,
-      );
+      result.throwIfRefused();
+      final created = result.seed;
+      if (created == null) throw StateError('Not created');
+      if (!isChild && created.id != entityId) {
+        await _capture.ensureRelation(
+          EntityRelation(
+            id: _uuid.v4(),
+            userId: userId,
+            sourceId: entityId,
+            targetType: TargetType.entity,
+            targetId: created.id,
+            relationType: relationType,
+            metadata: metadata,
+            createdAt: DateTime.now(),
+          ),
+          verifyFirst: true,
+        );
+      }
+      await load();
+      final done = result.isDone && result.failedMentions.isEmpty;
+      emit(state.copyWith(
+        isSaving: false,
+        errorMessage: () => done ? null : SeedCaptureResult.incompleteMessage,
+        successMessage: () => done ? 'Connessione aggiunta con "${created.title}".' : null,
+      ));
+      return done;
+    } on CaptureRefused {
+      emit(state.copyWith(isSaving: false));
+      rethrow;
     } catch (e) {
       emit(state.copyWith(
         isSaving: false,

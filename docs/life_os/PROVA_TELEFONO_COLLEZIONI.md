@@ -57,8 +57,10 @@ Nell'esploratore:
 - [ ] Cancellare Prova collezioni, Moduli prova, Ricerca veloce e Modulo uno.
 
 ## Non sono errori
-- La bolla sopra le altre app salva i task come testo.
-- Un nome sconosciuto non crea nulla; tra due nomi uguali la cattura non sceglie.
+- Un `@Nome` sconosciuto non crea nulla. Un `<Nome` sconosciuto crea la collezione.
+- I task salvati come testo dalla bolla prima della sesta prova restano testo.
+- I simboli in un testo salvato prima restano testo, anche se lo si apre e lo si risalva. Contano solo quelli scritti in quel momento.
+- Importi, valori delle proprietà, nomi dei campi e ricerche non leggono i simboli (elenco in `INVENTARIO_CAMPI_TESTO.md`).
 - La ricerca dentro la cartella di un progetto cerca solo testo.
 
 ## Seconda prova, dopo le correzioni (5 min)
@@ -91,3 +93,76 @@ Come deve apparire: `images/barra_fissa.png` e `images/simboli_barra.png`.
 - [ ] Tab, accanto a ↵: rientra la riga di due spazi con il cursore all'inizio, a metà e alla fine. Con più righe selezionate le rientra tutte. La tastiera resta aperta.
 - [ ] A telefono chiuso: l'ultimo simbolo visibile è tagliato a metà, e scorrendo si arriva a `^` senza toccare Tab per sbaglio.
 - [ ] Nella ricerca dell'Esploratore non ci sono né Tab né ↵.
+
+## Sesta prova, task veri e collezioni nuove (8 min)
+Come deve apparire: `images/barra_fissa.png`. Usare nomi di prova e cancellarli alla fine.
+- [ ] Dalla bolla sopra un'altra app, e poi dalla barra fissa in basso: `@"Prova collezioni" <"Prova nuova"`, a capo `Seme task`, a capo `[ ] Primo ^ven`, a capo e rientrato `[x] Secondo`, a capo e rientrato `[ ] Terzo`. Nella vetrina del seme i task sono 3, rientrati, con la scadenza e "Secondo" già fatto.
+- [ ] Prima di salvare: la chip dice "Nuova: Prova nuova" e l'anteprima che verrà creata in Prova collezioni. Dopo, la collezione è lì dentro e contiene il seme. Dalla seconda cattura la chip "Nuova" non c'è più.
+- [ ] Togliere la chip "Nuova" prima di salvare: la collezione non nasce.
+- [ ] `<"prova  NUOVA"` usa quella esistente. `<"Prova nuov"` propone prima "Prova nuova".
+- [ ] Creare un'altra "Prova nuova" al primo livello dall'Esploratore, poi catturare con `<"Prova nuova"` senza `@`: la barra chiede "In quale?" e non salva finché non si sceglie.
+- [ ] Due semi separati da `---` con la stessa collezione nuova: ne nasce una sola.
+- [ ] Modalità aereo, dalla bolla: il testo resta con un messaggio. Tornata la rete, "Riprova": un solo seme, task non doppi.
+- [ ] Con destinazione un gruppo: seme, task e collezione sono nel gruppo e non in Personale.
+- [ ] La guida (i) dice le stesse cose in "Collezione" e "Buono a sapersi".
+- [ ] Cancellare ciò che è stato creato.
+
+## Settima prova, gli stessi simboli in ogni campo (10 min)
+Usare un progetto di prova, "Prova campi", e cancellarlo alla fine. In ogni campo: barra dei simboli sulla tastiera, chip e anteprima mentre si scrive.
+- [ ] Prima cosa, un'entità **vecchia** con `#`, `?` o `@` nel testo: aprire la descrizione, un blocco e il nome, e salvare senza cambiare nulla. Non cambia niente. Aggiungere una parola: cambia solo il testo.
+- [ ] Vetrina, "Aggiungi qualcosa": `?Una domanda`, a capo `[ ] Un task`, a capo `^ven`. L'anteprima dice "Aggiunta a Prova campi…". Domanda, task e scadenza sono sull'entità.
+- [ ] Vetrina, modifica di un blocco: `?` all'inizio lo fa diventare una domanda, `=` una decisione. `[ ]` all'inizio lo sposta tra i task.
+- [ ] Descrizione e nome: aggiungere `#Alta`. Il tag finisce tra le proprietà; il nome resta pulito.
+- [ ] Pagina Domande: una riga senza simbolo è una domanda, una con `=` è una decisione. Una risposta già data si apre e si salva senza cambiare.
+- [ ] Flusso: un pensiero `!progetto Titolo` con `[ ] Un task` sotto diventa un figlio con il suo task. Poi solo `?Una domanda`: va sul seme, e sotto il seme compare "Aggiunta a…".
+- [ ] Flusso dalla bolla sopra un'altra app: le stesse due cose. In modalità aereo compare "Riprova", che poi completa senza doppioni.
+- [ ] Cartelle, "Aggiungi elemento": titolo con una domanda sotto, e una nota. Scegliere una natura: vale se nel testo non c'è `!`.
+- [ ] Progetto strutturato (pressione lunga sull'invio): una sotto-idea normale e una che inizia con `?`. La prima è un figlio, la seconda una domanda del progetto.
+- [ ] "Collega a…": creare un'entità nuova con una domanda sotto. Cercarne una esistente funziona come prima.
+- [ ] Esploratore, "Nuova collezione": nome e, a capo, una domanda.
+- [ ] Bolla, "Riprendi da qui": un segno con `[ ] Un task` a capo. Il segno resta, il task va sul progetto.
+- [ ] Widget in home: scrivendo un simbolo si apre la barra completa.
+- [ ] A telefono chiuso: con la tastiera aperta, nella vetrina e nella finestra della risposta si vedono sempre campo e pulsante per salvare.
+
+## Ottava prova, dopo la cattura: contenuti e "Apri" (8 min)
+Come deve apparire: `images/flusso_nuovo_dopo.png`, `images/flusso_dopo.png`, `images/flusso_aggiunta_dopo.png` e `images/flusso_telefono_chiuso_dopo.png`. Prima era `images/flusso_prima.png`. Usare un seme di prova e cancellarlo alla fine.
+- [ ] Dal Centro: `!progetto Prova flusso #Alta ^ven`, a capo `?Una domanda`, a capo e rientrato `La risposta`, a capo `=Una decisione`, a capo `[ ] Un task ^ven`, a capo e rientrato `[x] Fatto`. Sotto il titolo ci sono natura, priorità, scadenza, domanda con la risposta, decisione e task, con i colori della vetrina.
+- [ ] Aggiungere un pensiero con una domanda e un task sotto: si vedono nel pensiero. Poi solo `?Altra domanda`: compare sul seme.
+- [ ] Toccare una domanda e poi un task: si apre il loro elenco, con la voce evidenziata.
+- [ ] Trascinare un pensiero e modificarne il testo: come prima.
+- [ ] "Apri" dal Centro, dal widget in home, dalla barra fissa e dalla **bolla sopra un'altra app**: si apre la pagina del seme. Dalla bolla provarlo con Solducci già aperta e con Solducci chiusa, e provare anche a toccare una domanda.
+- [ ] `@"Prova flusso"`, a capo `?Ancora una`: "Apri" porta su Prova flusso.
+- [ ] Scrivere un pensiero senza inviarlo e premere "Apri". Dal Centro: tornando indietro il testo è ancora lì. Dalla barra fissa e dalla bolla: il testo è nella barra, con la chip "Prova flusso".
+- [ ] Modalità aereo dopo aver salvato il seme: aggiungere un pensiero e premere "Apri". Dice che non è tutto salvato. Tornata la rete, "Riprova" salva e apre.
+- [ ] A telefono chiuso, con molte voci: "Apri", "Fatto" e il campo restano sempre visibili; "Mostra tutto" apre il resto.
+- [ ] Bolla, task e link: "Apri" ha lo stesso aspetto.
+
+## Nona prova, una riga sola, aggiunte in evidenza e liste (8 min)
+Come deve apparire: `images/aggiunta_progetto_dopo.png`, `images/aggiunta_progetto_ancora_dopo.png`, `images/aggiunta_progetto_chiuso_dopo.png`, `images/una_riga_dopo.png` e `images/lista_*_dopo.png`. Accanto ci sono le stesse con `_prima`. Usare nomi di prova e cancellarli alla fine.
+- [ ] Dal Centro, da solo: `?Quanto costa`. Dopo la cattura c'è "DOMANDA" e la domanda, una volta sola. "Apri" porta alla sua pagina, dove è una domanda aperta. Lo stesso con `[ ] Comprare le pile ^ven` (task), `=Si parte` (decisione) e `"Un libro` (fonte).
+- [ ] Il task di prima è anche nell'elenco dei task, e si ritrova dal Centro tra i recenti.
+- [ ] A un progetto che ha già contenuti: `@Progetto`, a capo `?Una domanda`, a capo e rientrato `La risposta`, a capo `[ ] Un task`, a capo e rientrato `[ ] Un sotto-task`. Il progetto compare **una volta sola**, in alto. Sotto c'è il riquadro "Appena aggiunti (3)", con risposta e sotto-task rientrati.
+- [ ] Ciò che c'era già è in "Altri N elementi che c'erano già". Toccandolo si apre, più tenue, e si richiude.
+- [ ] Nello stesso overlay, aggiungere `=Una decisione` e poi un pensiero normale. La decisione entra nel riquadro, il pensiero ha il segno "Nuovo".
+- [ ] Un progetto che sta dentro un altro dice "Dentro …" sotto il nome.
+- [ ] Un seme nuovo con `@Progetto` nella riga del titolo: sopra al seme c'è una sola riga "Dentro", con il progetto.
+- [ ] Scrivere solo `<`, `!`, `~`, `#`, `@`: la lista si apre subito, senza lettere. Scrivendo si restringe, toccando completa il testo.
+- [ ] `#Stato:` e `#Priorità:` aprono i loro valori. Una proprietà già usata altrove propone i valori già usati.
+- [ ] `<Viaggi`, a capo un titolo e `#`: i campi della collezione sono in cima.
+- [ ] `<"Nome mai usato"`: la lista propone "Nuova", e salvando nasce. `#parolamaiusata`: nessuna lista, e si salva lo stesso.
+- [ ] Le stesse liste nella bolla, nella barra fissa, in "Aggiungi qualcosa a questa entità" e in una descrizione.
+- [ ] A telefono chiuso, con la tastiera aperta: lista e campo si vedono insieme. La lista è bassa, circa una riga, e scorre.
+
+## Decima prova, titolo mancante e testo non inviato (6 min)
+Usare nomi di prova e cancellarli alla fine.
+- [ ] Dal Centro, solo `!idea`: compare "Manca un titolo: scrivi come si chiama". Non parla di rete, il testo resta e la tastiera è aperta. Aggiungere un titolo a capo e inviare: il messaggio sparisce e il seme nasce.
+- [ ] Lo stesso con `<Viaggi`, scritto e anche scelto dalla lista, e con `#Stato:Pausa`. Provarlo anche dalla bolla e dalla barra fissa.
+- [ ] `@Nomechenonesiste`: dice quale nome non trova.
+- [ ] `@Progetto #Stato:Pausa`, con un progetto vero: cambia il progetto, come prima.
+- [ ] Modalità aereo, un titolo normale: qui il messaggio parla di rete.
+- [ ] Dal Centro: catturare `Prova testo`, scrivere `?Una domanda` senza inviarla e premere "Fatto". Il testo è nella barra del Centro, con la chip "Prova testo". Inviandolo, la domanda va su Prova testo e non nasce un altro seme.
+- [ ] Lo stesso con il tasto indietro e toccando fuori.
+- [ ] Lo stesso dalla barra fissa e dalla **bolla sopra un'altra app**: il testo si ritrova riaprendole. Dalla bolla provare anche a chiudere toccando l'icona.
+- [ ] Dal widget in home: il testo torna nel widget, con accanto `@Prova testo`. Toccandolo si apre la barra completa con la chip.
+- [ ] Inviare un pensiero e poi premere "Fatto": la barra è vuota.
+- [ ] Bolla: lasciare un testo nella barra, aprire un seme dalla ruota e scrivere anche lì, poi "Fatto". Non si chiude e dice di inviare o cancellare quel testo, perché la barra ne ha già uno.

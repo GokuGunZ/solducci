@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:solducci/features/life_os/external_capture/capture_controller.dart';
+import 'package:solducci/features/life_os/presentation/widgets/open_captured_button.dart';
 
 /// Says what has just been stored and lets it be taken back, for a few seconds.
 class CaptureReceiptStrip extends StatefulWidget {
@@ -64,10 +65,7 @@ class _CaptureReceiptStripState extends State<CaptureReceiptStrip> {
     ];
     final actions = [
       if (open != null && receipt.plan.kind.canOpen)
-        TextButton(
-          onPressed: receipt.undoing ? null : () => open(receipt.plan),
-          child: const Text('Apri', style: TextStyle(fontSize: 12.5)),
-        ),
+        OpenCapturedButton(onPressed: receipt.undoing ? null : () => open(receipt.plan)),
       TextButton(
         onPressed: receipt.undoing
             ? null

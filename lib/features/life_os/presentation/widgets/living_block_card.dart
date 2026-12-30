@@ -7,7 +7,9 @@ import 'package:go_router/go_router.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/presentation/widgets/entity_copy_modal.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
-import 'package:solducci/features/life_os/presentation/widgets/mention_text_field.dart';
+import 'package:solducci/features/life_os/domain/capture/capture_reader.dart';
+import 'package:solducci/features/life_os/domain/services/seed_capture_service.dart';
+import 'package:solducci/features/life_os/presentation/widgets/symbol_input.dart';
 import 'package:solducci/theme/app_theme.dart';
 
 /// Unified Living Content Block Tile (matches the exact visual design of RecentSeedsSection / LifeEntityTile,
@@ -17,20 +19,26 @@ class LivingBlockCard extends StatefulWidget {
   final EntityBlock block;
   final LifeEntity? linkedEntity;
   final List<LifeEntity> children;
-  final ValueChanged<String> onUpdate;
+
+  /// Stores a change to the text; false keeps it open.
+  final Future<bool> Function(SeedSubmission submission) onSave;
   final VoidCallback onDelete;
   final VoidCallback? onEntityReturned;
-  final MentionEntitySource? mentionSource;
+
+  /// The names for `@` and `<`, and whose block it is.
+  final SymbolSource? source;
+  final String ownerName;
 
   const LivingBlockCard({
     super.key,
     required this.block,
     this.linkedEntity,
     this.children = const [],
-    required this.onUpdate,
+    required this.onSave,
     required this.onDelete,
     this.onEntityReturned,
-    this.mentionSource,
+    this.source,
+    this.ownerName = 'questa entità',
   });
 
   @override
@@ -38,40 +46,34 @@ class LivingBlockCard extends StatefulWidget {
 }
 
 class _LivingBlockCardState extends State<LivingBlockCard> {
-  bool _isEditing = false;
-  late TextEditingController _editController;
-
-  @override
-  void initState() {
-    super.initState();
-    _editController = TextEditingController(text: widget.block.content);
-  }
-
-  @override
-  void didUpdateWidget(covariant LivingBlockCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.block.content != widget.block.content && !_isEditing) {
-      _editController.text = widget.block.content;
-    }
-  }
+  /// What is being changed; null while reading.
+  SymbolInput? _input;
+  bool get _isEditing => _input != null;
 
   @override
   void dispose() {
-    _editController.dispose();
+    _input?.dispose();
     super.dispose();
   }
 
-  void _save() {
-    final clean = _editController.text.trim();
-    if (clean.isNotEmpty && clean != widget.block.content) {
-      widget.onUpdate(clean);
-    }
-    setState(() => _isEditing = false);
+  void _edit() => setState(() => _input ??= SymbolInput.edit(
+        widget.source,
+        CaptureField.block,
+        widget.block.content,
+        blockId: widget.block.id,
+      ));
+
+  Future<void> _save() async {
+    final input = _input!;
+    final nothing = input.isUnchanged || input.text.text.trim().isEmpty;
+    if (!nothing && !await input.send(widget.onSave)) return;
+    if (mounted) _close();
   }
 
-  void _cancel() {
-    _editController.text = widget.block.content;
-    setState(() => _isEditing = false);
+  void _close() {
+    final input = _input;
+    setState(() => _input = null);
+    WidgetsBinding.instance.addPostFrameCallback((_) => input?.dispose());
   }
 
   /// The MetaEntità this block belongs to, if it is typed.
@@ -109,9 +111,9 @@ class _LivingBlockCardState extends State<LivingBlockCard> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  MentionTextField(
-                    controller: _editController,
-                    source: widget.mentionSource,
+                  SymbolField(
+                    input: _input!,
+                    targetName: widget.ownerName,
                     autofocus: true,
                     maxLines: null,
                     style: const TextStyle(color: Colors.white, fontSize: 14, height: 1.45),
@@ -126,7 +128,7 @@ class _LivingBlockCardState extends State<LivingBlockCard> {
                     mainAxisAlignment: MainAxisAlignment.end,
                     children: [
                       TextButton(
-                        onPressed: _cancel,
+                        onPressed: _close,
                         child: const Text('Annulla',
                             style: TextStyle(color: Colors.white54, fontSize: 12)),
                       ),
@@ -136,6 +138,7 @@ class _LivingBlockCardState extends State<LivingBlockCard> {
                         label: const Text('Salva', style: TextStyle(fontSize: 12)),
                         style: ElevatedButton.styleFrom(
                           backgroundColor: AppTheme.primary,
+                          foregroundColor: Colors.white,
                           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                         ),
                         onPressed: _save,
@@ -162,7 +165,7 @@ class _LivingBlockCardState extends State<LivingBlockCard> {
                                   widget.onEntityReturned?.call();
                                 }
                               : null,
-                          onDoubleTap: () => setState(() => _isEditing = true),
+                          onDoubleTap: _edit,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(vertical: 2),
                             child: Row(
@@ -274,7 +277,7 @@ class _LivingBlockCardState extends State<LivingBlockCard> {
                               }
                             }
                           } else if (val == 'edit') {
-                            setState(() => _isEditing = true);
+                            _edit();
                           } else if (val == 'delete') {
                             widget.onDelete();
                           }
