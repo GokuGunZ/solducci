@@ -83,3 +83,11 @@ Come deve apparire: `images/simboli_barra.png` e `images/guida.png`.
 - [ ] La bolla (i) è a destra sopra la barra. Non copre campo, chip, invio o icona della bolla, a telefono aperto e chiuso, con l'icona in alto e in basso. Su uno schermo molto basso diventa un tasto della barra.
 - [ ] Scrivere due righe, mettere il cursore a metà, aprire la guida e chiuderla con la X e poi con Indietro: tornano testo, cursore e tastiera. **Da guardare nella bolla sopra un'altra app**: Indietro deve chiudere solo la guida.
 - [ ] Scorrere la guida: si legge bene anche a telefono chiuso.
+
+## Quinta prova, Tab e (i) nella barra fissa (3 min)
+Come deve apparire: `images/barra_fissa.png` e `images/simboli_barra.png`.
+- [ ] Barra fissa in basso: la (i) è sopra il cerchio con l'infinito e il campo poggia sulla barra dei simboli, senza lo spazio vuoto. Anche con molte righe la (i) non copre nulla.
+- [ ] Bolla sopra un'altra app: la (i) è ancora a destra, appena sopra la barra dei simboli.
+- [ ] Tab, accanto a ↵: rientra la riga di due spazi con il cursore all'inizio, a metà e alla fine. Con più righe selezionate le rientra tutte. La tastiera resta aperta.
+- [ ] A telefono chiuso: l'ultimo simbolo visibile è tagliato a metà, e scorrendo si arriva a `^` senza toccare Tab per sbaglio.
+- [ ] Nella ricerca dell'Esploratore non ci sono né Tab né ↵.

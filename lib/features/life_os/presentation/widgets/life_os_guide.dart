@@ -71,7 +71,7 @@ class LifeOsGuide extends StatelessWidget {
 
   static const structure = [
     GuideLine('Righe rientrate', 'Viaggio\n  Voli\n  Albergo',
-        'Due spazi a inizio riga: Voli e Albergo diventano semi dentro Viaggio.'),
+        'Voli e Albergo diventano semi dentro Viaggio.'),
     GuideLine('Risposta', 'Viaggio\n?Dove andiamo\n  In Grecia',
         'Rientrata sotto la domanda, è la risposta: la domanda risulta risolta.'),
     GuideLine('Sotto-task', 'Viaggio\n[ ] Prenotare\n  [ ] Voli',
@@ -106,7 +106,12 @@ class LifeOsGuide extends StatelessWidget {
           const _Path(),
           const _Heading('I simboli', 'Tutti facoltativi. "In testa" vuol dire prima del titolo.'),
           for (final symbol in LifeOsSymbol.values) _SymbolRow(symbol),
-          const _Heading('Le righe', 'Il tasto a capo, a destra dei simboli, mantiene il rientro. Invio salva.'),
+          const _Heading('Le righe', 'A destra dei simboli, due tasti: rientra la riga e vai a capo. Invio salva.'),
+          const _Note(Icons.keyboard_tab_rounded,
+              'Rientra: due spazi all\'inizio della riga, ovunque sia il cursore. Se selezioni più righe, le rientra tutte.'),
+          const _Note(Icons.keyboard_return_rounded,
+              'A capo: la riga nuova parte con lo stesso rientro.'),
+          const SizedBox(height: 8),
           for (final line in structure) _LineCard(line),
           _Commands(commands: CaptureReader.commands.keys.toList()),
           const _Heading('Tutto insieme', 'Quello che scrivi, e quello che diventa.'),

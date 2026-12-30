@@ -7,7 +7,8 @@ import 'package:solducci/features/life_os/presentation/widgets/capture_symbol_ba
 import 'package:solducci/features/life_os/presentation/widgets/life_os_guide.dart';
 
 /// Draws the symbols of the field being written in on the top edge of the
-/// keyboard, as part of it, and right above them the button of the guide. One for each window, in `MaterialApp.builder`.
+/// keyboard, as part of it, and the button of the guide: right above them, or
+/// where [GuidePlace] says. One for each window, in `MaterialApp.builder`.
 ///
 /// To everything below, the keyboard is simply taller by that much: pages keep
 /// their fields and buttons above it as they do for any keyboard.
@@ -23,16 +24,20 @@ class _KeyboardDockState extends State<KeyboardDock> {
   /// The field being written in, and the last one while its symbols go away.
   _DockedSymbolsState? _owner;
   DockedSymbols? _shown;
+  LayerLink? _guidePlace;
 
   void attach(_DockedSymbolsState owner) {
     final before = _shown;
     _shown = owner.widget;
     if (_owner == owner &&
         before?.symbols == owner.widget.symbols &&
-        (before?.onNewLine == null) == (owner.widget.onNewLine == null)) {
+        (before?.onNewLine == null) == (owner.widget.onNewLine == null) &&
+        (before?.onIndent == null) == (owner.widget.onIndent == null) &&
+        _guidePlace == owner.guidePlace) {
       return;
     }
     _owner = owner;
+    _guidePlace = owner.guidePlace;
     _changed();
   }
 
@@ -58,6 +63,9 @@ class _KeyboardDockState extends State<KeyboardDock> {
   /// For the page above the keyboard.
   static const _leastRoom = 160.0;
 
+  /// The same, where the guide takes none of it: for the guide and its place.
+  static const _leastRoomOverPlace = 112.0;
+
   /// Elsewhere there is no keyboard on the screen to wait for: the symbols sit
   /// at the bottom of the window.
   static bool get _onScreenKeyboard =>
@@ -69,10 +77,13 @@ class _KeyboardDockState extends State<KeyboardDock> {
     final media = MediaQuery.of(context);
     final keyboard = media.viewInsets.bottom;
     const height = CaptureSymbolBar.height;
-    // The guide has a strip of its own, so that it never covers anything. On a
-    // very small screen it gives it up for the text, and becomes a key.
+    final place = _guidePlace;
+    // Without a place of its own the guide has a strip, so that it never covers
+    // anything. On a very small screen it gives it up for the text, and becomes
+    // a key.
+    final room = media.size.height - media.padding.top - keyboard - height;
     final roomy =
-        media.size.height - media.padding.top - keyboard - height - _guideRoom >= _leastRoom;
+        place != null ? room >= _leastRoomOverPlace : room - _guideRoom >= _leastRoom;
     return TweenAnimationBuilder<double>(
       tween: Tween(end: _owner == null ? 0 : 1),
       duration: media.disableAnimations ? Duration.zero : const Duration(milliseconds: 160),
@@ -82,7 +93,15 @@ class _KeyboardDockState extends State<KeyboardDock> {
         // Comes out with the first points of the keyboard and goes in with the last
         final shown = presence * (_onScreenKeyboard ? math.min(height, keyboard) : height);
         final out = shown / height;
-        final guideRoom = roomy ? _guideRoom * out : 0.0;
+        final guideRoom = roomy && place == null ? _guideRoom * out : 0.0;
+        final guide = Opacity(
+          opacity: out,
+          child: TextFieldTapRegion(
+            child: ExcludeFocus(
+              child: _GuideBubble(onTap: () => _owner?.openGuide()),
+            ),
+          ),
+        );
         return Stack(
           fit: StackFit.expand,
           children: [
@@ -97,20 +116,27 @@ class _KeyboardDockState extends State<KeyboardDock> {
               Overlay.wrap(
                 child: Stack(
                   children: [
-                    if (roomy)
+                    if (roomy && place != null)
+                      Positioned(
+                        left: 0,
+                        top: 0,
+                        width: _guideRoom,
+                        height: _guideRoom,
+                        child: CompositedTransformFollower(
+                          link: place,
+                          showWhenUnlinked: false,
+                          targetAnchor: Alignment.topCenter,
+                          followerAnchor: Alignment.bottomCenter,
+                          child: guide,
+                        ),
+                      )
+                    else if (roomy)
                       Positioned(
                         right: media.padding.right + 4,
                         bottom: keyboard + shown,
                         width: _guideRoom,
                         height: guideRoom,
-                        child: Opacity(
-                          opacity: out,
-                          child: TextFieldTapRegion(
-                            child: ExcludeFocus(
-                              child: _GuideBubble(onTap: () => _owner?.openGuide()),
-                            ),
-                          ),
-                        ),
+                        child: guide,
                       ),
                     Positioned(
                       left: 0,
@@ -130,6 +156,9 @@ class _KeyboardDockState extends State<KeyboardDock> {
                                 onNewLine: _shown?.onNewLine == null
                                     ? null
                                     : () => _owner?.widget.onNewLine?.call(),
+                                onIndent: _shown?.onIndent == null
+                                    ? null
+                                    : () => _owner?.widget.onIndent?.call(),
                                 onGuide: roomy ? null : () => _owner?.openGuide(),
                               ),
                             ),
@@ -181,6 +210,16 @@ class _GuideBubble extends StatelessWidget {
   }
 }
 
+/// Around a field that has a free place for the button of the guide: over the
+/// target of [link], which must stay clear. No strip is kept for it then.
+class GuidePlace extends InheritedWidget {
+  final LayerLink link;
+  const GuidePlace({super.key, required this.link, required super.child});
+
+  @override
+  bool updateShouldNotify(GuidePlace oldWidget) => oldWidget.link != link;
+}
+
 /// Puts [symbols] on the keyboard while [focusNode] has the focus.
 class DockedSymbols extends StatefulWidget {
   final FocusNode focusNode;
@@ -189,6 +228,9 @@ class DockedSymbols extends StatefulWidget {
 
   /// Where the text can have more lines: writes a new one.
   final VoidCallback? onNewLine;
+
+  /// Moves the line one step to the right, under the one above.
+  final VoidCallback? onIndent;
   final Widget child;
 
   const DockedSymbols({
@@ -197,6 +239,7 @@ class DockedSymbols extends StatefulWidget {
     required this.symbols,
     required this.onInsert,
     this.onNewLine,
+    this.onIndent,
     required this.child,
   });
 
@@ -206,6 +249,7 @@ class DockedSymbols extends StatefulWidget {
 
 class _DockedSymbolsState extends State<DockedSymbols> {
   _KeyboardDockState? _dock;
+  LayerLink? guidePlace;
 
   @override
   void initState() {
@@ -217,6 +261,7 @@ class _DockedSymbolsState extends State<DockedSymbols> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     _dock = context.findAncestorStateOfType<_KeyboardDockState>();
+    guidePlace = context.dependOnInheritedWidgetOfExactType<GuidePlace>()?.link;
     _sync();
   }
 

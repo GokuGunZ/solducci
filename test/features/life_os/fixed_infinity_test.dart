@@ -9,6 +9,8 @@ import 'package:solducci/features/life_os/external_capture/capture_session.dart'
 import 'package:solducci/features/life_os/external_capture/capture_store.dart';
 import 'package:solducci/features/life_os/external_capture/fixed_infinity.dart';
 import 'package:solducci/features/life_os/presentation/widgets/dynamic_capture_bar.dart';
+import 'package:solducci/features/life_os/presentation/widgets/keyboard_dock.dart';
+import 'package:solducci/features/life_os/presentation/widgets/life_os_guide.dart';
 
 import 'external_capture_fakes.dart';
 import 'seed_capture_fakes.dart';
@@ -62,9 +64,9 @@ void main() {
   });
 
   /// A phone 400 × 800, its system bar 24 tall.
-  Future<void> start(WidgetTester tester) async {
+  Future<void> start(WidgetTester tester, {Size size = const Size(400, 800)}) async {
     tester.view
-      ..physicalSize = const Size(800, 1600)
+      ..physicalSize = size * 2
       ..devicePixelRatio = 2
       ..padding = const FakeViewPadding(bottom: 48);
     addTearDown(tester.view.reset);
@@ -80,14 +82,16 @@ void main() {
     final navigatorKey = GlobalKey<NavigatorState>();
     await tester.pumpWidget(MaterialApp(
       navigatorKey: navigatorKey,
-      builder: (context, child) => FixedInfinityFrame(
-        navigatorKey: navigatorKey,
-        routeChanges: path,
-        currentPath: () => path.value,
-        controller: () => controller,
-        bridge: bridge,
-        openEntity: opened.add,
-        child: child!,
+      builder: (context, child) => KeyboardDock(
+        child: FixedInfinityFrame(
+          navigatorKey: navigatorKey,
+          routeChanges: path,
+          currentPath: () => path.value,
+          controller: () => controller,
+          bridge: bridge,
+          openEntity: opened.add,
+          child: child!,
+        ),
       ),
       home: const Scaffold(body: SizedBox.expand(key: Key('page'))),
     ));
@@ -147,6 +151,53 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.descendant(of: bar, matching: find.text('A metà')), findsOneWidget);
   });
+
+  for (final size in const [Size(400, 800), Size(720, 800), Size(412, 480)]) {
+    testWidgets('the guide is over the icon, with no empty strip under the field ($size)',
+        (tester) async {
+      await start(tester, size: size);
+      await tester.tap(field);
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 480);
+      tester.view.padding = FakeViewPadding.zero;
+      await tester.pumpAndSettle();
+
+      final guide = find.byKey(const Key('capture_guide'));
+      final text = tester.widget<TextField>(find.byType(TextField));
+      final symbols = tester.getRect(find.byKey(const Key('capture_symbol_bar')));
+      final bubble = find.byKey(const Key('capture_bubble'));
+      final container = find.byKey(const ValueKey('capture_container'));
+      for (final written in ['', 'Viaggio\n?Dove\n[ ] Voli', List.filled(30, 'riga').join('\n')]) {
+        text.controller!.text = written;
+        await tester.pumpAndSettle();
+        final area = tester.getRect(guide);
+        final circle = tester.getRect(bubble);
+        expect(area.size, const Size(48, 48));
+        expect(area.center.dx, moreOrLessEquals(circle.center.dx));
+        expect(area.bottom, moreOrLessEquals(circle.top));
+        expect(area.top, greaterThanOrEqualTo(0));
+        // The margin the bar has under it at rest too, and nothing more
+        expect(symbols.top - circle.bottom, moreOrLessEquals(8));
+        expect(symbols.top - tester.getRect(container).bottom, lessThanOrEqualTo(8.5));
+        expect(tester.getRect(container).overlaps(area), isFalse);
+        final feedback = find.byKey(const Key('capture_feedback'));
+        if (feedback.evaluate().isNotEmpty) {
+          expect(tester.getRect(feedback).overlaps(area), isFalse);
+        }
+      }
+
+      text.controller!.text = 'Viaggio';
+      await tester.pumpAndSettle();
+      await tester.tap(guide);
+      await tester.pumpAndSettle();
+      expect(find.byType(LifeOsGuide), findsOneWidget);
+      await tester.tap(find.byKey(const Key('life_os_guide_close')));
+      await tester.pumpAndSettle();
+      expect(text.controller!.text, 'Viaggio');
+      expect(text.focusNode!.hasFocus, isTrue);
+      expect(guide.hitTestable(), findsOneWidget);
+    });
+  }
 
   testWidgets('back closes it too', (tester) async {
     await start(tester);

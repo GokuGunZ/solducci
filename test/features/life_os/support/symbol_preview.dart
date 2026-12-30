@@ -5,7 +5,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/domain/services/meta_entities.dart';
+import 'package:solducci/features/life_os/external_capture/capture_controller.dart';
+import 'package:solducci/features/life_os/external_capture/capture_session.dart';
+import 'package:solducci/features/life_os/external_capture/capture_store.dart';
+import 'package:solducci/features/life_os/external_capture/fixed_infinity.dart';
 import 'package:solducci/features/life_os/presentation/widgets/capture_symbol_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/dynamic_capture_bar.dart';
 import 'package:solducci/features/life_os/presentation/widgets/keyboard_dock.dart';
@@ -13,6 +19,34 @@ import 'package:solducci/features/life_os/presentation/widgets/life_os_guide.dar
 import 'package:solducci/features/life_os/presentation/widgets/life_os_symbol.dart';
 import 'package:solducci/features/life_os/presentation/widgets/meta_entity_access_row.dart';
 import 'package:solducci/theme/app_theme.dart';
+
+import '../external_capture_fakes.dart';
+import '../seed_capture_fakes.dart';
+
+class _Entities extends FakeEntityRepository {
+  _Entities(super.server);
+
+  @override
+  Future<List<LifeEntity>> getEntities({
+    String? groupId,
+    List<String>? groupIds,
+    bool isPersonal = false,
+    SemanticRole? role,
+    LifecycleState? lifecycle,
+  }) async =>
+      const [];
+}
+
+class _User implements CaptureIdentity {
+  @override
+  Future<String?> currentUserId() async => 'user-1';
+
+  @override
+  CaptureSessionFailure? get lastFailure => null;
+
+  @override
+  void reset() {}
+}
 
 /// Draws the symbols without a phone. Not a test: run it by hand, with
 /// `flutter test test/features/life_os/support/symbol_preview.dart`.
@@ -85,6 +119,53 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     await save(tester, 'simboli_barra');
     await press.cancel();
+  });
+
+  testWidgets('fixed bar', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    debugDisableShadows = false;
+    tester.view
+      ..physicalSize = const Size(824, 1400)
+      ..devicePixelRatio = 2;
+    addTearDown(tester.view.reset);
+    final server = FakeServer();
+    final bridge = AppCaptureBridge();
+    final controller = CaptureController(
+      session: _User(),
+      store: CaptureStore.app(),
+      destinationRepository: FakeDestinations(),
+      entityRepository: _Entities(server),
+      relationRepository: server.relationRepository,
+      bridge: bridge,
+    );
+    final navigatorKey = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(RepaintBoundary(
+      key: root,
+      child: MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.darkTheme,
+        navigatorKey: navigatorKey,
+        builder: (context, child) => KeyboardDock(
+          child: FixedInfinityFrame(
+            navigatorKey: navigatorKey,
+            routeChanges: ValueNotifier(0),
+            currentPath: () => '/home',
+            controller: () => controller,
+            bridge: bridge,
+            openEntity: (_) {},
+            child: child!,
+          ),
+        ),
+        home: const Scaffold(),
+      ),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('fixed_infinity_field')));
+    await tester.pumpAndSettle();
+    tester.widget<TextField>(find.byType(TextField)).controller!.text =
+        '!progetto\nViaggio\n?Dove andiamo\n  In Grecia';
+    tester.view.viewInsets = const FakeViewPadding(bottom: 480);
+    await save(tester, 'barra_fissa');
   });
 
   testWidgets('guide', (tester) async {

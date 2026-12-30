@@ -10,6 +10,7 @@ import 'package:solducci/features/life_os/external_capture/capture_controller.da
 import 'package:solducci/features/life_os/external_capture/capture_modes.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/capture_kind_grid.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/entity_capture_bar.dart';
+import 'package:solducci/features/life_os/presentation/widgets/keyboard_dock.dart';
 import 'package:solducci/features/life_os/presentation/widgets/ring_carousel.dart';
 import 'package:solducci/features/life_os/presentation/widgets/seed_capture_flow.dart';
 
@@ -66,6 +67,10 @@ class BubbleCaptureView extends StatefulWidget {
   /// Whether "(Life OS)" in the header opens the app: not when already in it.
   final bool opensApp;
 
+  /// Whether the button of the guide goes over the icon, where nothing else is,
+  /// rather than in a strip between the bar and the symbols.
+  final bool guideOverIcon;
+
   const BubbleCaptureView({
     super.key,
     required this.controller,
@@ -76,6 +81,7 @@ class BubbleCaptureView extends StatefulWidget {
     this.slideOut = true,
     this.held,
     this.opensApp = true,
+    this.guideOverIcon = false,
   });
 
   @override
@@ -94,6 +100,8 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
   /// One for each kind: a field taking the place of another with the same node
   /// would find it focused already, and leave the keyboard closed.
   final _focusNodes = {for (final kind in CaptureKind.values) kind: FocusNode()};
+
+  final _guidePlace = LayerLink();
 
   late double _height = widget.anchor.height;
 
@@ -426,7 +434,10 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
           key: const ValueKey('bubble'),
           left: docked.dx,
           top: y,
-          child: _buildBubble(screen, room, open),
+          child: CompositedTransformTarget(
+            link: _guidePlace,
+            child: _buildBubble(screen, room, open),
+          ),
         ),
       ],
     );
@@ -685,7 +696,7 @@ class _BubbleCaptureViewState extends State<BubbleCaptureView> with TickerProvid
       clipper: _BesideBubble(onRight: onRight),
       child: Transform.translate(
         offset: Offset((1 - slide) * (onRight ? hidden : -hidden), 0),
-        child: bar,
+        child: widget.guideOverIcon ? GuidePlace(link: _guidePlace, child: bar) : bar,
       ),
     );
     final extras = [

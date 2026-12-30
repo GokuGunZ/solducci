@@ -103,6 +103,32 @@ class CaptureSymbols {
     );
   }
 
+  /// [value] with the line of the cursor, or every line selected, one step (two
+  /// spaces) further right. Cursor and selection stay on the same characters.
+  static TextEditingValue indent(TextEditingValue value) {
+    const step = '  ';
+    final text = value.text;
+    final selection =
+        value.selection.isValid ? value.selection : TextSelection.collapsed(offset: text.length);
+    final starts = [selection.start == 0 ? 0 : text.lastIndexOf('\n', selection.start - 1) + 1];
+    // A line the selection only reaches the start of has nothing selected
+    for (var i = selection.start; i < selection.end - 1; i++) {
+      if (text[i] == '\n') starts.add(i + 1);
+    }
+    var out = text;
+    for (final at in starts.reversed) {
+      out = out.replaceRange(at, at, step);
+    }
+    int shift(int offset) => offset + step.length * starts.where((at) => at <= offset).length;
+    return TextEditingValue(
+      text: out,
+      selection: TextSelection(
+        baseOffset: shift(selection.baseOffset),
+        extentOffset: shift(selection.extentOffset),
+      ),
+    );
+  }
+
   /// [value] with [lines] added at the end, each on its own line; the
   /// cursor goes after the first `:` added, ready for its value.
   static TextEditingValue appendLines(TextEditingValue value, List<String> lines) {
@@ -162,16 +188,29 @@ class CaptureSymbolBar extends StatelessWidget {
   /// Starts a new line. Without it there is no key for it, as in a search.
   final VoidCallback? onNewLine;
 
+  /// Moves the line to the right; without it, no key either.
+  final VoidCallback? onIndent;
+
   /// Opens the guide. Here only where there is no room for it above the bar.
   final VoidCallback? onGuide;
 
   static const height = 48.0;
+
+  /// The room of each symbol. When they do not all fit, a little more, so that
+  /// the last one in sight is cut in half: there is more to scroll to.
+  double _pitch(double width) {
+    const least = 38.0;
+    final fitting = width / least;
+    if (fitting >= symbols.length) return least;
+    return width / (math.max(1, (fitting - 0.5).floor()) + 0.5);
+  }
 
   const CaptureSymbolBar({
     super.key,
     required this.onInsert,
     this.symbols = CaptureSymbols.all,
     this.onNewLine,
+    this.onIndent,
     this.onGuide,
   });
 
@@ -190,6 +229,7 @@ class CaptureSymbolBar extends StatelessWidget {
             Expanded(
               child: LayoutBuilder(
                 builder: (context, constraints) => SingleChildScrollView(
+                  key: const Key('capture_symbols_scroll'),
                   scrollDirection: Axis.horizontal,
                   padding: EdgeInsets.only(left: sides.left + 5, right: 5),
                   child: ConstrainedBox(
@@ -206,6 +246,7 @@ class CaptureSymbolBar extends StatelessWidget {
                             child: _SymbolKey(
                               key: Key('capture_symbol_${s.symbol}'),
                               symbol: LifeOsSymbol.of(s.symbol),
+                              width: _pitch(constraints.maxWidth - sides.left - 10),
                               onTap: () => onInsert(s),
                             ),
                           ),
@@ -222,6 +263,13 @@ class CaptureSymbolBar extends StatelessWidget {
                 icon: Icons.info_outline_rounded,
                 label: 'Guida ai simboli',
                 onTap: onGuide!,
+              ),
+            if (onIndent != null)
+              _FixedKey(
+                key: const Key('capture_indent'),
+                icon: Icons.keyboard_tab_rounded,
+                label: 'Rientra la riga',
+                onTap: onIndent!,
               ),
             if (onNewLine != null)
               _FixedKey(
@@ -270,9 +318,10 @@ class _FixedKey extends StatelessWidget {
 /// A key: as tall as the bar to the finger, smaller to the eye.
 class _SymbolKey extends StatefulWidget {
   final LifeOsSymbol symbol;
+  final double width;
   final VoidCallback onTap;
 
-  const _SymbolKey({super.key, required this.symbol, required this.onTap});
+  const _SymbolKey({super.key, required this.symbol, required this.width, required this.onTap});
 
   @override
   State<_SymbolKey> createState() => _SymbolKeyState();
@@ -301,7 +350,7 @@ class _SymbolKeyState extends State<_SymbolKey> {
           widget.onTap();
         },
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 7),
+          padding: EdgeInsets.symmetric(horizontal: (widget.width - 32) / 2, vertical: 7),
           child: AnimatedContainer(
             duration: const Duration(milliseconds: 90),
             constraints: const BoxConstraints(minWidth: 32),

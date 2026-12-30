@@ -586,6 +586,7 @@ class _DynamicCaptureBarState extends State<DynamicCaptureBar> with SingleTicker
       symbols: CaptureSymbols.all,
       onInsert: _insertSymbol,
       onNewLine: () => _edit(CaptureSymbols.newLine),
+      onIndent: () => _edit(CaptureSymbols.indent),
       child: bar,
     );
   }

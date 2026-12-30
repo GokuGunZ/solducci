@@ -321,6 +321,7 @@ class _FixedCapture extends StatelessWidget {
                 slideOut: false,
                 held: held,
                 opensApp: false,
+                guideOverIcon: true,
               )
             : const SizedBox.expand(),
       ),

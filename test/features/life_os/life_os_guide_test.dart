@@ -238,6 +238,45 @@ void main() {
       expect(sent, ['Uno\nXDue']);
     });
 
+    testWidgets('Tab indents where the cursor is, and typing goes on', (tester) async {
+      await open(tester);
+      final controller = field(tester).controller!;
+      controller.value = const TextEditingValue(
+        text: 'Uno\nDue',
+        selection: TextSelection.collapsed(offset: 5),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('capture_indent')));
+      await tester.pumpAndSettle();
+      expect(controller.text, 'Uno\n  Due');
+      expect(controller.selection, const TextSelection.collapsed(offset: 7));
+      expect(field(tester).focusNode!.hasFocus, isTrue);
+      expect(tester.testTextInput.isVisible, isTrue);
+      expect(sent, isEmpty);
+    });
+
+    for (final width in [360.0, 390.0, 412.0]) {
+      testWidgets('closed phone, $width wide: a symbol cut in half says there is more',
+          (tester) async {
+        await open(tester);
+        tester.view.physicalSize = Size(width, 800);
+        await tester.pumpAndSettle();
+        final edge = tester.getRect(find.byKey(const Key('capture_symbols_scroll'))).right;
+        Rect key(CaptureSymbol s) => tester.getRect(find.byKey(Key('capture_symbol_${s.symbol}')));
+        final cut = CaptureSymbols.all.map(key).where((r) => r.left < edge && r.right > edge);
+        expect(cut, hasLength(1));
+        expect(edge - cut.single.left, inInclusiveRange(12, 32));
+        expect(CaptureSymbols.all.map(key).where((r) => r.right <= edge).length,
+            greaterThanOrEqualTo(5));
+
+        await tester.drag(find.byKey(const Key('capture_symbol_#')), const Offset(-300, 0));
+        await tester.pumpAndSettle();
+        expect(key(CaptureSymbols.all.last).right, lessThanOrEqualTo(edge));
+        await tester.tap(find.byKey(const Key('capture_symbol_^')));
+        expect(field(tester).controller!.text, '^');
+      });
+    }
+
     testWidgets('↵ stays put while the symbols scroll', (tester) async {
       await open(tester);
       final before = tester.getRect(newLine);
@@ -246,6 +285,32 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.getRect(newLine), before);
       expect(before.right, lessThanOrEqualTo(400));
+    });
+  });
+
+  group('indent', () {
+    TextEditingValue at(String text, int base, [int? extent]) => TextEditingValue(
+          text: text,
+          selection: TextSelection(baseOffset: base, extentOffset: extent ?? base),
+        );
+
+    test('the line of the cursor, at its start, middle and end', () {
+      expect(CaptureSymbols.indent(at('A\nBcd\nE', 2)), at('A\n  Bcd\nE', 4));
+      expect(CaptureSymbols.indent(at('A\nBcd\nE', 3)), at('A\n  Bcd\nE', 5));
+      expect(CaptureSymbols.indent(at('A\nBcd\nE', 5)), at('A\n  Bcd\nE', 7));
+      expect(CaptureSymbols.indent(at('A', 0)), at('  A', 2));
+      expect(CaptureSymbols.indent(at('  A', 3)), at('    A', 5));
+      expect(CaptureSymbols.indent(at('A\n', 2)), at('A\n  ', 4));
+      expect(CaptureSymbols.indent(TextEditingValue.empty), at('  ', 2));
+      expect(CaptureSymbols.indent(const TextEditingValue(text: 'A\nB')), at('A\n  B', 5));
+    });
+
+    test('every line selected, in either direction', () {
+      expect(CaptureSymbols.indent(at('Ab\nCd\nEf', 1, 4)), at('  Ab\n  Cd\nEf', 3, 8));
+      expect(CaptureSymbols.indent(at('Ab\nCd\nEf', 4, 1)), at('  Ab\n  Cd\nEf', 8, 3));
+      expect(CaptureSymbols.indent(at('Ab\nCd\nEf', 0, 8)), at('  Ab\n  Cd\n  Ef', 2, 14));
+      expect(CaptureSymbols.indent(at('Ab\nCd', 0, 3)), at('  Ab\nCd', 2, 5),
+          reason: 'nothing of the second line is selected');
     });
   });
 
