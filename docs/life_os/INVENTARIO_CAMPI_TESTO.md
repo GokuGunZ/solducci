@@ -40,7 +40,8 @@ Stato al 2026-12-30. Regola: **tutti i form di inserimento di LifeOS usano lo st
 | Nome e valore delle proprietà (due finestre e la riga nella vetrina) | `views/entity_vitrine_view.dart` | Valore singolo |
 | Campi e viste dello schema | `widgets/collection_schema_panel.dart` | Nomi e valori dello schema |
 | Suggerimenti per natura | `views/customize_life_os_view.dart` | Nomi dello schema |
-| Bolla: task, prodotti, spese, note, link, asterischi | `capture_kinds/entity_capture_bar.dart` | Non sono LifeOS: vanno negli altri moduli, con un lettore proprio (importi, quantità, date) |
+| Bolla: task, prodotti, spese, entrate, eventi, note, link, asterischi | `capture_kinds/entity_capture_bar.dart` | Non sono LifeOS: vanno negli altri moduli, con un lettore proprio (importi, quantità, date e ore) |
+| Bolla: luogo di un evento | `capture_kinds/event_chips.dart` | Valore singolo di un evento, fuori da LifeOS |
 | Bolla: titolo di un task in catena | `capture_kinds/task_chain.dart` | Titolo di un task di una lista, non di un'entità |
 | Bolla: nome di una lista o cartella nuova | `capture_kinds/capture_list_sheet.dart` | Nome singolo, fuori da LifeOS |
 
@@ -73,4 +74,4 @@ Ogni punto è già così nell'app; si può cambiare.
 | Più righe semplici in "Aggiungi qualcosa a questa entità" | Un blocco per riga, come nel Centro | Un solo blocco con più righe |
 | Pensiero del flusso fatto solo di simboli o righe tipizzate | Va sul seme (o sul pensiero scelto con "Aggiungi dentro"), senza creare un figlio | Creare sempre un figlio, con la prima riga come titolo |
 | "Cerca o crea una collezione" nel pannello Collezioni | Il testo resta letterale: è una ricerca per nome | Leggere i simboli quando si crea |
-| Task, note, spese e liste della bolla | Restano con il loro lettore: vanno negli altri moduli | Una sintassi comune anche lì, come lavoro a parte |
+| Task, note, spese, entrate, eventi e liste della bolla | Restano con il loro lettore: vanno negli altri moduli | Una sintassi comune anche lì, come lavoro a parte |
