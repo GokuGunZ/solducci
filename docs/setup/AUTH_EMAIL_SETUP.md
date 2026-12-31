@@ -69,7 +69,7 @@ Con un indirizzo **che non è nel team Supabase**:
 Se le email non arrivano: Supabase → Logs → Auth.
 
 ## 8. Eliminazione account
-Funziona dopo la migrazione `20261227_account_management.sql`; prima, l'app risponde
+Funziona dopo la migrazione `20270101_account_management.sql`; prima, l'app risponde
 "Funzione non ancora disponibile". Se al database mancano i permessi necessari la
 migrazione si ferma senza cambiare nulla. Per saperlo prima, in Supabase → SQL Editor
 (sola lettura, devono essere tutti `true`):
