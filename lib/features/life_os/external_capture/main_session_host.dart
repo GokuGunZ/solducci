@@ -62,7 +62,8 @@ class MainSessionHost {
     }, onError: (_) {});
   }
 
-  /// For a sign-out asked by the user: leaves nothing of theirs on the device.
+  /// For a sign-out asked by the user: deletes what they captured and did not store.
+  /// The rest is up to `DeviceDataService`.
   static Future<void> clearForSignOut({CaptureBridge bridge = const CaptureBridge()}) async {
     // The window first: it could write the draft again.
     await bridge.signedOut();

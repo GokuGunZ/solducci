@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solducci/service/auth_service.dart';
+import 'package:solducci/service/device_data_service.dart';
 import 'package:solducci/widgets/auth/auth_form.dart';
 
 /// Sets a new password with the code received by email.
 class ResetPasswordPage extends StatefulWidget {
   final String email;
   final AuthService? authService;
+  final DeviceDataService? deviceData;
 
-  const ResetPasswordPage({super.key, required this.email, this.authService});
+  const ResetPasswordPage({super.key, required this.email, this.authService, this.deviceData});
 
   @override
   State<ResetPasswordPage> createState() => _ResetPasswordPageState();
@@ -42,6 +44,7 @@ class _ResetPasswordPageState extends State<ResetPasswordPage> {
         _codeAccepted = true;
       }
       final othersSignedOut = await _authService.updatePassword(_passwordController.text);
+      if (await (widget.deviceData ?? DeviceDataService()).claimAfterSignIn()) return;
       if (!mounted) return;
       showAuthMessage(
         context,

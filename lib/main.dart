@@ -12,6 +12,7 @@ import 'package:solducci/features/time_management/views/alarm_ringing_screen.dar
 import 'package:solducci/routes/app_router.dart';
 import 'package:solducci/service/account_deletion_service.dart';
 import 'package:solducci/service/context_manager.dart';
+import 'package:solducci/service/device_data_service.dart';
 import 'package:solducci/service/task_service.dart';
 import 'package:solducci/service/income_service.dart';
 import 'package:solducci/service/time_management_service.dart';
@@ -127,6 +128,7 @@ void main() async {
     );
     // Before anything reads what a deleted account left on this device
     await AccountDeletionService().finishInterrupted();
+    await DeviceDataService().settle();
     sessionHost.watchAuth();
     ExternalSeedChanges.expenses.addListener(() async {
       await ExpenseServiceCached().refreshAfterOutsideChanges();
@@ -151,7 +153,7 @@ void main() async {
     // Initialize ContextManager if user is already logged in
     final session = Supabase.instance.client.auth.currentSession;
     await _syncNativeAlarmAuth(config.url, config.anonKey, session);
-    if (session != null) {
+    if (session != null && !DeviceDataService.isForeign(session.user.id)) {
       await ContextManager().initialize();
       // Fire-and-forget: re-register routine alarms on this device.
       unawaited(TimeManagementService().resyncAllRoutineAlarms());
@@ -160,6 +162,8 @@ void main() async {
     // Listen to auth state changes
     Supabase.instance.client.auth.onAuthStateChange.listen((data) async {
       final session = data.session;
+      // About to restart: until then the data here is of another user
+      if (DeviceDataService.isForeign(session?.user.id)) return;
       await _syncNativeAlarmAuth(config.url, config.anonKey, session);
       if (session != null) {
         // User logged in or token refreshed
@@ -295,7 +299,8 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
       return;
     }
     _lastAlarmResync = now;
-    if (Supabase.instance.client.auth.currentSession != null) {
+    final session = Supabase.instance.client.auth.currentSession;
+    if (session != null && !DeviceDataService.isForeign(session.user.id)) {
       unawaited(TimeManagementService().resyncAllRoutineAlarms());
     }
   }
@@ -321,7 +326,8 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
     if (!mounted) return;
     final auth = Supabase.instance.client.auth;
     _signInSubscription?.cancel();
-    if (auth.currentSession != null) {
+    final session = auth.currentSession;
+    if (session != null && !DeviceDataService.isForeign(session.user.id)) {
       AppRouter.router.push(route);
       return;
     }
@@ -330,6 +336,7 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
           data.event != AuthChangeEvent.passwordRecovery) {
         return;
       }
+      if (DeviceDataService.isForeign(data.session?.user.id)) return;
       _signInSubscription?.cancel();
       // After the router has left the login page
       WidgetsBinding.instance.addPostFrameCallback((_) {

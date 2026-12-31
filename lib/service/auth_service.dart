@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:solducci/features/life_os/external_capture/main_session_host.dart';
 import 'package:solducci/features/time_management/services/alarm_platform.dart';
 import 'package:solducci/features/time_management/services/routine_alarm_scheduler.dart';
@@ -116,11 +117,18 @@ class AuthService {
   /// credentials. A passive session drop must not clear alarms (handled in
   /// `main.dart`).
   Future<void> signOut() async {
-    if (_onClearAlarms == null) {
-      await MainSessionHost.clearForSignOut();
+    for (final step in [
+      if (_onClearAlarms == null) MainSessionHost.clearForSignOut,
+      _onClearAlarms ?? RoutineAlarmScheduler().clearDevice,
+      _onClearSyncConfig ?? const AlarmPlatform().clearSyncConfig,
+    ]) {
+      try {
+        await step();
+      } catch (e) {
+        // Must not leave the user signed in
+        debugPrint('Sign-out cleanup step failed: $e');
+      }
     }
-    await (_onClearAlarms?.call() ?? RoutineAlarmScheduler().replaceAll(const []));
-    await (_onClearSyncConfig?.call() ?? const AlarmPlatform().clearSyncConfig());
     return await _supabaseClient.auth.signOut();
   }
 

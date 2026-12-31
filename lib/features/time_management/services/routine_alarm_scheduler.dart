@@ -303,6 +303,12 @@ class RoutineAlarmScheduler {
     }
   }
 
+  /// For a sign-out: removes the snoozed alarms too, which [replaceAll] leaves.
+  Future<void> clearDevice() async {
+    await replaceAll(const []);
+    await _apply('snooze:', const [], askPermissions: false);
+  }
+
   Future<void> _apply(
     String prefix,
     List<PlannedAlarm> planned, {

@@ -1,13 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solducci/service/auth_service.dart';
+import 'package:solducci/service/device_data_service.dart';
 import 'package:solducci/views/confirm_email_page.dart';
 import 'package:solducci/widgets/auth/auth_form.dart';
 
 class SignupPage extends StatefulWidget {
   final AuthService? authService;
+  final DeviceDataService? deviceData;
 
-  const SignupPage({super.key, this.authService});
+  const SignupPage({super.key, this.authService, this.deviceData});
 
   @override
   State<SignupPage> createState() => _SignupPageState();
@@ -41,6 +43,7 @@ class _SignupPageState extends State<SignupPage> {
         _passwordController.text,
         nickname: _nicknameController.text.trim(),
       );
+      if (signedIn && await (widget.deviceData ?? DeviceDataService()).claimAfterSignIn()) return;
       if (!mounted) return;
       if (signedIn) {
         context.go('/home');

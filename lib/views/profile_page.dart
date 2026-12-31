@@ -11,6 +11,7 @@ import 'package:solducci/widgets/solducci_app_bar.dart';
 import 'package:solducci/features/csv_importer/views/merchant_rules_manager_view.dart';
 import 'package:solducci/features/life_os/external_capture/capture_bridge.dart';
 import 'package:solducci/utils/app_image_helper.dart';
+import 'package:solducci/widgets/auth/sign_out_dialog.dart';
 import 'package:solducci/widgets/common/app_image_viewer.dart';
 
 /// Profile page with user info, settings, and links to additional features
@@ -396,6 +397,15 @@ class _ProfilePageState extends State<ProfilePage> {
                     subtitle: 'Scollega anche gli altri dispositivi',
                     color: Colors.indigo,
                     onTap: () => context.push('/change_password'),
+                  ),
+
+                  _buildListTile(
+                    context: context,
+                    icon: Icons.logout,
+                    title: 'Esci',
+                    subtitle: 'Solo da questo dispositivo',
+                    color: Colors.blueGrey,
+                    onTap: () => showSignOutDialog(context),
                   ),
 
                   _buildListTile(

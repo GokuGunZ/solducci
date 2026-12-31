@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solducci/service/auth_service.dart';
+import 'package:solducci/service/device_data_service.dart';
 import 'package:solducci/widgets/auth/auth_form.dart';
 
 class ConfirmEmailArgs {
@@ -19,8 +20,9 @@ class ConfirmEmailArgs {
 class ConfirmEmailPage extends StatefulWidget {
   final ConfirmEmailArgs args;
   final AuthService? authService;
+  final DeviceDataService? deviceData;
 
-  const ConfirmEmailPage({super.key, required this.args, this.authService});
+  const ConfirmEmailPage({super.key, required this.args, this.authService, this.deviceData});
 
   @override
   State<ConfirmEmailPage> createState() => _ConfirmEmailPageState();
@@ -47,6 +49,8 @@ class _ConfirmEmailPageState extends State<ConfirmEmailPage> {
         _codeController.text,
         password: widget.args.password,
       );
+      // Even if the router has already left this page
+      if (await (widget.deviceData ?? DeviceDataService()).claimAfterSignIn()) return;
       if (mounted) context.go('/home');
     } catch (e) {
       if (mounted) showAuthError(context, e);

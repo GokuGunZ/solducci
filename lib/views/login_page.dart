@@ -1,14 +1,16 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solducci/service/auth_service.dart';
+import 'package:solducci/service/device_data_service.dart';
 import 'package:solducci/views/confirm_email_page.dart';
 import 'package:solducci/widgets/auth/auth_form.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class LoginPage extends StatefulWidget {
   final AuthService? authService;
+  final DeviceDataService? deviceData;
 
-  const LoginPage({super.key, this.authService});
+  const LoginPage({super.key, this.authService, this.deviceData});
 
   @override
   State<LoginPage> createState() => _LoginPageState();
@@ -34,6 +36,8 @@ class _LoginPageState extends State<LoginPage> {
     final email = _emailController.text.trim();
     try {
       await _authService.signInWithPassword(email, _passwordController.text);
+      // Even if the router has already left this page
+      if (await (widget.deviceData ?? DeviceDataService()).claimAfterSignIn()) return;
       if (mounted) context.go('/home');
     } catch (e) {
       if (!mounted) return;

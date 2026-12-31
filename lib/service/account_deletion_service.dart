@@ -1,22 +1,17 @@
-import 'dart:io';
-
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:solducci/service/auth_service.dart';
+import 'package:solducci/service/device_data_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Deletes the account of the signed-in user, then every trace of it on the device.
 class AccountDeletionService {
-  static const _channel = MethodChannel('com.gokugunz.solducci/intent');
-
   /// Set from the request to the end of the local cleanup, so that a lost answer or
   /// a closed app does not leave the data on the device.
   static const _pendingKey = 'account_deletion_pending';
 
   /// Every Hive box of the app: `deleteFromDisk` only knows the open ones.
-  @visibleForTesting
   static const boxNames = [
     'expenses_cache',
     'expenses_cache_metadata',
@@ -107,11 +102,7 @@ class AccountDeletionService {
   /// they have read, and the next person to sign in must not see it.
   Future<void> leaveDevice() async {
     await _wipe();
-    try {
-      await _channel.invokeMethod<void>('restartApp');
-    } on MissingPluginException {
-      exit(0);
-    }
+    await DeviceDataService.restartApp();
   }
 
   Future<void> _wipe() async {

@@ -8,6 +8,7 @@ import 'package:solducci/views/splash_screen.dart';
 import 'package:solducci/views/login_page.dart';
 import 'package:solducci/views/signup_page.dart';
 import 'package:solducci/routes/auth_redirect.dart';
+import 'package:solducci/service/device_data_service.dart';
 import 'package:solducci/views/change_email_page.dart';
 import 'package:solducci/views/change_password_page.dart';
 import 'package:solducci/views/delete_account_page.dart';
@@ -81,6 +82,11 @@ import 'package:solducci/features/life_os/presentation/views/life_os_explorer_vi
 /// Global router configuration for the app
 /// Handles authentication state and navigation
 class AppRouter {
+  static bool get _isSignedIn {
+    final session = Supabase.instance.client.auth.currentSession;
+    return session != null && !DeviceDataService.isForeign(session.user.id);
+  }
+
   static final GoRouter router = GoRouter(
     initialLocation: '/',
     debugLogDiagnostics: true,
@@ -91,14 +97,11 @@ class AppRouter {
       final uriStr = state.uri.toString();
       if (uriStr.startsWith('content://') || uriStr.startsWith('file://')) {
         // Native code handles these via MethodChannel, so fallback to a safe route to avoid GoException
-        final isAuth = Supabase.instance.client.auth.currentSession != null;
-        return isAuth ? '/home' : '/';
+        return _isSignedIn ? '/home' : '/';
       }
 
-      final isAuthenticated =
-          Supabase.instance.client.auth.currentSession != null;
       return authRedirect(
-        isAuthenticated: isAuthenticated,
+        isAuthenticated: _isSignedIn,
         location: state.matchedLocation,
       );
     },
