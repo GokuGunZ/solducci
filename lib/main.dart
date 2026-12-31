@@ -384,6 +384,8 @@ class _SolducciAppState extends State<SolducciApp> with WidgetsBindingObserver {
         navigatorKey: AppRouter.router.routerDelegate.navigatorKey,
         routeChanges: AppRouter.router.routerDelegate,
         currentPath: () => AppRouter.router.routerDelegate.currentConfiguration.uri.path,
+        currentPlace: () =>
+            AppRouter.router.routerDelegate.currentConfiguration.lastOrNull?.matchedLocation ?? '',
         controller: FixedInfinity.controller,
         bridge: FixedInfinity.bridge,
         openEntity: (id) => AppRouter.router.push(entityRoute(id)),

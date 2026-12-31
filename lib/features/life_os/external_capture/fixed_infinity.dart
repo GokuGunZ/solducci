@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:solducci/core/di/service_locator.dart';
+import 'package:solducci/features/feedback/feedback.dart';
+import 'package:solducci/features/feedback/feedback_origin.dart';
 import 'package:solducci/features/life_os/data/capture_kinds/entity_capture_gateway.dart';
 import 'package:solducci/features/life_os/data/repositories/task_service_entity_tasks.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
@@ -16,6 +18,7 @@ import 'package:solducci/features/life_os/external_capture/capture_session.dart'
 import 'package:solducci/features/life_os/external_capture/capture_store.dart';
 import 'package:solducci/features/life_os/external_capture/capture_week.dart';
 import 'package:solducci/features/life_os/external_capture/external_seed_changes.dart';
+import 'package:solducci/service/context_manager.dart';
 import 'package:solducci/service/task_service.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -98,7 +101,14 @@ class FixedInfinity {
       gateway: EntityCaptureGateway(client),
       taskStore: TaskServiceEntityTasks(taskService: getIt<TaskService>()),
       bridge: bridge,
+      feedbackSender: SupabaseFeedbackSender(client),
+      feedbackOrigin: AppFeedbackOrigin(activeContext: _activeContext),
     );
+  }
+
+  static Map<String, Object?> _activeContext() {
+    final active = ContextManager();
+    return {'name': active.contextDisplayName, 'group_id': active.currentGroupId};
   }
 
   /// After a sign-out asked by the user: nothing of theirs stays in memory.
@@ -119,6 +129,9 @@ class FixedInfinityFrame extends StatefulWidget {
   final Listenable routeChanges;
   final String Function() currentPath;
 
+  /// The page on screen, also when [currentPath] is still the one under it.
+  final String Function()? currentPlace;
+
   final CaptureController Function() controller;
   final AppCaptureBridge bridge;
 
@@ -137,6 +150,7 @@ class FixedInfinityFrame extends StatefulWidget {
     required this.navigatorKey,
     required this.routeChanges,
     required this.currentPath,
+    this.currentPlace,
     required this.controller,
     required this.bridge,
     required this.openEntity,
@@ -159,6 +173,7 @@ class _FixedInfinityFrameState extends State<FixedInfinityFrame> {
   @override
   void initState() {
     super.initState();
+    _noteVisit();
     widget.routeChanges.addListener(_routeChanged);
     widget.bridge
       ..onClose = _closed
@@ -185,7 +200,12 @@ class _FixedInfinityFrameState extends State<FixedInfinityFrame> {
     super.dispose();
   }
 
+  void _noteVisit() {
+    if (_isAvailable()) AppTrail.instance.visit((widget.currentPlace ?? widget.currentPath)());
+  }
+
   void _routeChanged() {
+    _noteVisit();
     final available = _isAvailable();
     if (available != _available && mounted) setState(() => _available = available);
   }
@@ -198,6 +218,8 @@ class _FixedInfinityFrameState extends State<FixedInfinityFrame> {
     final icon = _iconKey.currentContext?.findRenderObject() as RenderBox?;
     if (_route != null || navigator == null || icon == null || !icon.attached) return;
     final corner = icon.localToGlobal(Offset.zero);
+    final controller = widget.controller();
+    if (controller.feedbackOrigin case final AppFeedbackOrigin origin) origin.look(navigator.context);
     final view = View.of(context);
     final screen = MediaQueryData.fromView(view);
     final room = screen.size.height - screen.viewPadding.vertical - InfinityIcon.size;
@@ -206,7 +228,6 @@ class _FixedInfinityFrameState extends State<FixedInfinityFrame> {
       height: room <= 0 ? 1 : ((corner.dy - screen.viewPadding.top) / room).clamp(0.0, 1.0),
       offset: corner * view.devicePixelRatio,
     );
-    final controller = widget.controller();
     final route = PageRouteBuilder<void>(
       opaque: false,
       barrierColor: Colors.transparent,

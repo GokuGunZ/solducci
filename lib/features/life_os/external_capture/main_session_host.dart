@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:solducci/features/feedback/feedback_origin.dart';
 import 'package:solducci/features/life_os/external_capture/capture_bridge.dart';
 import 'package:solducci/features/life_os/external_capture/capture_store.dart';
 import 'package:solducci/features/life_os/external_capture/external_seed_changes.dart';
@@ -68,6 +69,7 @@ class MainSessionHost {
     await CaptureStore().clear();
     FixedInfinity.forget();
     await CaptureStore.app().clear();
+    await AppTrail.instance.clear();
   }
 
   /// Completes what a capture window left unfinished, e.g. when Android closed it.

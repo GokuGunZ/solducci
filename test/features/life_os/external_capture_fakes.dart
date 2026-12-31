@@ -22,6 +22,9 @@ class FakeNative {
 
   Map<String, Object?> bubble = {'supported': true, 'enabled': false, 'permitted': false};
 
+  /// The app and the device, as Android tells them.
+  Map<String, Object?>? info;
+
   /// Where the floating icon is; null when there is none.
   Map<String, Object?>? anchor;
 
@@ -50,6 +53,8 @@ class FakeNative {
         return main(call.arguments as bool);
       case 'bubbleAnchor':
         return anchor;
+      case 'appInfo':
+        return info;
       case 'bubbleState':
         return bubble;
       case 'setBubbleEnabled':

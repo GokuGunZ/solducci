@@ -1,5 +1,6 @@
 import 'package:solducci/widgets/solducci_app_bar.dart';
 import 'package:flutter/material.dart';
+import 'package:solducci/features/feedback/feedback_origin.dart';
 import 'package:solducci/views/bento_dashboard_page.dart';
 import 'package:solducci/views/hubs/economy_hub_view.dart';
 import 'package:solducci/views/hubs/action_hub_view.dart';
@@ -48,6 +49,9 @@ class ShellWithNavState extends State<ShellWithNav> {
     SpaceHomeView(),
   ];
 
+  /// As they are called in a feedback.
+  static const _tabNames = ['feed', 'economia', 'azione', 'spazio'];
+
   void onItemTapped(int index, {bool recordHistory = true}) {
     if (index == _selectedIndex) return;
     setState(() {
@@ -60,6 +64,7 @@ class ShellWithNavState extends State<ShellWithNav> {
       }
       _selectedIndex = index;
     });
+    AppTrail.instance.homeTab(_tabNames[index]);
   }
 
   void _closeOmniMenu() {

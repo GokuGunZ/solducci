@@ -3,6 +3,8 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:solducci/core/config/supabase_config.dart';
 import 'package:solducci/core/input/touch_cursor_fix.dart';
+import 'package:solducci/features/feedback/feedback.dart';
+import 'package:solducci/features/feedback/feedback_origin.dart';
 import 'package:solducci/features/life_os/data/capture_kinds/entity_capture_gateway.dart';
 import 'package:solducci/features/life_os/data/repositories/repositories.dart';
 import 'package:solducci/features/life_os/data/repositories/supabase_captured_tasks.dart';
@@ -38,6 +40,8 @@ Future<void> runCaptureApp() async {
     week: SupabaseCaptureWeek(client),
     gateway: EntityCaptureGateway(client),
     taskStore: SupabaseCapturedTasks(client),
+    feedbackSender: SupabaseFeedbackSender(client),
+    feedbackOrigin: const BubbleFeedbackOrigin(),
   );
   runApp(CaptureApp(controller: controller));
   await controller.start();

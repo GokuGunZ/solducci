@@ -6,6 +6,7 @@ import 'package:solducci/features/life_os/domain/capture/capture_reader.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
 import 'package:solducci/features/life_os/domain/models/models.dart';
 import 'package:solducci/features/life_os/external_capture/capture_controller.dart';
+import 'package:solducci/features/life_os/external_capture/feedback_form.dart';
 import 'package:solducci/features/life_os/presentation/capture_kinds/capture_kind_grid.dart';
 import 'package:solducci/features/life_os/presentation/widgets/life_os_role_style.dart';
 
@@ -58,6 +59,14 @@ enum CaptureMode {
     purpose: 'Ricorda la direzione',
     explanation: 'I due o tre fuochi che hai scelto per la settimana: '
         'binari da seguire, non un\'agenda da rispettare. Sono gli stessi del Weekly Rail.',
+  ),
+  feedback(
+    name: 'Invia feedback',
+    icon: Icons.feedback_outlined,
+    color: Color(0xFF38BDF8),
+    purpose: 'Aiuta a migliorare Solducci',
+    explanation: 'Racconta un\'idea o qualcosa che non va. Con il messaggio partono anche '
+        'la pagina in cui sei e i dati tecnici che servono a capire.',
   );
 
   const CaptureMode({
@@ -179,6 +188,7 @@ class _CaptureModePanelState extends State<CaptureModePanel> {
 
   CaptureController get _controller => widget.controller;
   CaptureMode get _mode => widget.mode;
+  final _feedbackForm = GlobalKey();
 
   @override
   void dispose() {
@@ -203,7 +213,7 @@ class _CaptureModePanelState extends State<CaptureModePanel> {
             shrinkWrap: true,
             padding: EdgeInsets.zero,
             children: [
-              _buildExplanation(),
+              if (!_writingFeedback) _buildExplanation(),
               if (_failure != null) _message(_failure!, color: const Color(0xFFF87171)),
               ..._buildContent(),
             ],
@@ -212,6 +222,10 @@ class _CaptureModePanelState extends State<CaptureModePanel> {
       ),
     );
   }
+
+  /// On a folded phone the keyboard leaves room for the form only.
+  bool get _writingFeedback =>
+      _mode == CaptureMode.feedback && View.of(context).viewInsets.bottom > 0;
 
   Widget _buildExplanation() {
     return Padding(
@@ -268,6 +282,15 @@ class _CaptureModePanelState extends State<CaptureModePanel> {
         CaptureMode.review => _buildReview(),
         CaptureMode.resume => _buildResume(),
         CaptureMode.week => _buildWeek(),
+        CaptureMode.feedback => [
+            FeedbackForm(
+              // The same one when what is above it comes and goes
+              key: _feedbackForm,
+              controller: _controller,
+              color: _mode.color,
+              typing: _writingFeedback,
+            ),
+          ],
       };
 
   /// [entities], or why there are none.

@@ -90,6 +90,9 @@ class CaptureBridge {
   Future<void> openOverlaySettings() => _call<void>('openOverlaySettings');
   Future<void> openAppInfo() => _call<void>('openAppInfo');
 
+  /// `version`, `package`, `device` and `system`; empty where not known.
+  Future<Map<String, Object?>> appInfo() async => await _callMap('appInfo', null) ?? const {};
+
   // --- Called by the capture window ---------------------------------------
 
   /// Null when there is no icon on screen. Waits for the window to be in place.

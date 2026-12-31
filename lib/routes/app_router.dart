@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import 'package:solducci/features/feedback/feedback.dart';
+import 'package:solducci/features/feedback/feedback_board_view.dart';
 import 'package:solducci/views/expense_list.dart';
 import 'package:solducci/views/splash_screen.dart';
 import 'package:solducci/views/login_page.dart';
@@ -145,6 +147,11 @@ class AppRouter {
       GoRoute(
         path: '/profile',
         builder: (context, state) => const ProfilePage(),
+      ),
+      GoRoute(
+        path: '/feedback',
+        builder: (context, state) =>
+            FeedbackBoardView(board: SupabaseFeedbackBoard(Supabase.instance.client)),
       ),
       GoRoute(
         path: '/bento_dashboard',

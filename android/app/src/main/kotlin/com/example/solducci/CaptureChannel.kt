@@ -1,6 +1,7 @@
 package com.gokugunz.solducci
 
 import android.content.Context
+import android.os.Build
 import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -27,6 +28,16 @@ class CaptureChannel(context: Context, messenger: BinaryMessenger, private val i
         }
     }
 
+    /** Goes with the feedback on the app: nothing here identifies the device. */
+    private fun appInfo() = mapOf(
+        "version" to runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull(),
+        "package" to context.packageName,
+        "device" to "${Build.MANUFACTURER} ${Build.MODEL}",
+        "system" to "Android ${Build.VERSION.RELEASE}",
+    )
+
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "acquire" -> {
@@ -48,6 +59,7 @@ class CaptureChannel(context: Context, messenger: BinaryMessenger, private val i
             }
             "bubbleState" -> return result.success(CaptureBubble.state(context))
             "setBubbleEnabled" -> CaptureBubble.setEnabled(context, call.arguments == true)
+            "appInfo" -> return result.success(appInfo())
             "openOverlaySettings" -> CaptureBubble.openPermissionSettings(context)
             "openAppInfo" -> CaptureBubble.openAppInfo(context)
             "release" -> SessionBroker.release(call.arguments as Int)

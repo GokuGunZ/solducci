@@ -4,6 +4,8 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:solducci/features/feedback/feedback.dart';
+import 'package:solducci/features/feedback/feedback_origin.dart';
 import 'package:solducci/features/life_os/data/capture_kinds/entity_capture_gateway.dart';
 import 'package:solducci/features/life_os/data/capture_kinds/expense_capture_gateway.dart';
 import 'package:solducci/features/life_os/domain/capture_kinds/capture_kind.dart';
@@ -74,6 +76,10 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
 
   /// Stores the `[ ]` lines of a seed as tasks. Without it they stay text.
   final CapturedTaskStore? taskStore;
+
+  /// Sends feedback on the app, from where [feedbackOrigin] says.
+  final FeedbackSender? feedbackSender;
+  final FeedbackOrigin? feedbackOrigin;
   late final SeedCaptureService _service = SeedCaptureService(
     entityRepository: entityRepository,
     relationRepository: relationRepository,
@@ -148,6 +154,11 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
   bool _busy = false;
   int _openings = 0;
 
+  FeedbackDraft feedbackDraft = FeedbackDraft.fresh();
+  bool sendingFeedback = false;
+  bool feedbackSent = false;
+  String? feedbackFailure;
+
   /// Identifies the window on screen.
   int get windowId => _openings;
   bool _windowFocused = false;
@@ -161,6 +172,8 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     this.week,
     this.gateway,
     this.taskStore,
+    this.feedbackSender,
+    this.feedbackOrigin,
     CaptureBridge bridge = const CaptureBridge(),
   })  : _session = session,
         _store = store,
@@ -257,6 +270,8 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     opened = null;
     receipt = null;
     entityFailure = null;
+    feedbackSent = false;
+    feedbackFailure = null;
     tasks = const [];
     if (gateway == null && kind != CaptureKind.seed) draft = draft.as(CaptureKind.seed);
     barId++;
@@ -287,6 +302,7 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
     if (userId != user) {
       // Another account signed in: nothing of the previous one may remain.
       _writers.clear();
+      feedbackDraft = FeedbackDraft.fresh();
       draft = const CaptureDraft();
       entities = const [];
       destinations = const [];
@@ -445,6 +461,59 @@ class CaptureController extends ChangeNotifier implements SeedCaptureHost {
   }
 
   Future<void> reloadWeek() => _loadWeek();
+
+  // --- Feedback -------------------------------------------------------------
+
+  void changeFeedback(FeedbackDraft changed) {
+    feedbackDraft = changed;
+    feedbackFailure = null;
+    notifyListeners();
+  }
+
+  void writeAnotherFeedback() {
+    feedbackSent = false;
+    notifyListeners();
+  }
+
+  /// What goes with a feedback. Of what is being captured only the kind, never
+  /// the text.
+  Future<Map<String, Object?>> describeFeedback() async => {
+        ...?await feedbackOrigin?.describe(),
+        'capture': {
+          'kind': kind.label,
+          'destination': destinationName,
+          'has_draft': !draft.isEmpty,
+        },
+      };
+
+  Future<bool> sendFeedback() async {
+    final sending = feedbackDraft;
+    if (sendingFeedback || sending.isEmpty) return false;
+    sendingFeedback = true;
+    feedbackFailure = null;
+    // Closing the window must not interrupt it
+    _capturing++;
+    _updateBusy();
+    notifyListeners();
+    try {
+      final context = await describeFeedback();
+      await feedbackSender!.send(sending, context).timeout(const Duration(seconds: 20));
+      if (feedbackDraft.id == sending.id) feedbackDraft = FeedbackDraft.fresh();
+      feedbackSent = true;
+      return true;
+    } catch (e) {
+      debugPrint('Feedback not sent: $e');
+      feedbackFailure = _session.lastFailure == CaptureSessionFailure.signInNeeded
+          ? 'Accesso scaduto: apri Solducci per accedere. Il testo è ancora qui.'
+          : 'Non inviato: controlla la connessione e riprova. Il testo è ancora qui.';
+      return false;
+    } finally {
+      sendingFeedback = false;
+      _capturing--;
+      _updateBusy();
+      notifyListeners();
+    }
+  }
 
   Future<void> retryFailed() async {
     _resuming = true;

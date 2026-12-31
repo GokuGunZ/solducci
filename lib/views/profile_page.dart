@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:solducci/models/user_profile.dart';
 import 'package:solducci/models/group.dart';
+import 'package:solducci/features/feedback/feedback.dart';
 import 'package:solducci/service/profile_service.dart';
 import 'package:solducci/service/group_service.dart';
 import 'package:solducci/service/context_manager.dart';
@@ -30,10 +31,14 @@ class _ProfilePageState extends State<ProfilePage> {
   int _pendingInviteCount = 0;
   bool _isLoading = true;
 
+  /// Only the test account: the database decides, here it is just not shown.
+  bool _canReadFeedback = false;
+
   @override
   void initState() {
     super.initState();
     _loadProfileData();
+    _askFeedbackBoard();
     // Listen to context changes to reload groups list
     _contextManager.addListener(_onContextChanged);
   }
@@ -47,6 +52,15 @@ class _ProfilePageState extends State<ProfilePage> {
   void _onContextChanged() {
     // Reload profile data when groups change (e.g., after leaving a group)
     _loadProfileData();
+  }
+
+  Future<void> _askFeedbackBoard() async {
+    try {
+      final allowed = await SupabaseFeedbackBoard(Supabase.instance.client).canRead();
+      if (mounted && allowed) setState(() => _canReadFeedback = true);
+    } catch (e) {
+      debugPrint('Feedback board not available: $e');
+    }
   }
 
   Future<void> _loadProfileData() async {
@@ -456,6 +470,16 @@ class _ProfilePageState extends State<ProfilePage> {
                   // Info Section
                   _buildSectionTitle('Info & Supporto'),
                   const SizedBox(height: 8),
+
+                  if (_canReadFeedback)
+                    _buildListTile(
+                      context: context,
+                      icon: Icons.feedback_outlined,
+                      title: 'Segnalazioni',
+                      subtitle: 'Idee e problemi inviati dagli utenti',
+                      color: const Color(0xFF38BDF8),
+                      onTap: () => context.push('/feedback'),
+                    ),
 
                   // Mosaico Design System - visible only in dev mode
                   if (const String.fromEnvironment('ENVIRONMENT') == 'development')
